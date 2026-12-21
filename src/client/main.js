@@ -1,7 +1,7 @@
 // Klienten: tegner verdenen, sender styring til serveren og interpolerer øyeblikksbildene den får tilbake.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, UPGRADES, GRAVITY, shipStats, cannonRange, windFactor, makeIslands } from '../shared.js';
+import { WORLD, UPGRADES, UPGRADE_KEYS, SHIP, SHIP_CLASSES, GRAVITY, shipStats, levelCap, cannonRange, windFactor, makeIslands } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife } from './world.js';
 import { buildShip } from './ship.js';
@@ -106,6 +106,10 @@ const barrelGeo = (() => {
   return g.rotateZ(Math.PI / 2);
 })();
 const barrelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+// Krutttønner er mørke med en rød glød, så de kan skilles fra vanlige tønner. Brannkuler gløder.
+const mineMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x6a5a5a, roughness: 0.7, emissive: 0x5a0a00 });
+const mineGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff3b1f, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const fireBallMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1a).multiplyScalar(2.2) });
 
 // Siktestriper på vannet der bredsidene lander.
 const aimMat = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.3, depthTest: false, fog: false }));
@@ -126,11 +130,12 @@ const state = {
   ships: new Map(),
   coins: new Map(),
   barrels: new Map(),
+  mines: new Map(),
   balls: new Map(),
   pending: [], // hendelser som venter på at visningstiden skal ta dem igjen
   timeOffset: null,
-  reload: [0, 0, 0, 0], // klart-tidspunkt for babord, styrbord, baug og akter
-  reloadTime: [1, 1, 1, 1], // og ladetiden
+  reload: [0, 0, 0, 0, 0], // klart-tidspunkt for babord, styrbord, baug, akter og krutttønner
+  reloadTime: [1, 1, 1, 1, 1], // og ladetiden
   deadUntil: 0,
   killedBy: '',
   wind: 0, // retningen vinden blåser mot, glattet
@@ -219,7 +224,7 @@ function setMeta(m) {
   if (!s) {
     s = {
       id: m.i, buf: [], alive: false, sinking: -1, gone: false, x: 0, z: 0, rot: 0, speed: 0, hp: 1, label: makeLabel(), view: null, viewKey: '',
-      wake: 0, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0,
+      wake: 0, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0, burning: 0,
     };
     state.ships.set(m.i, s);
   }
@@ -304,7 +309,8 @@ function updateShip(s, rt, t, dt) {
   const f = { x: Math.sin(s.rot), z: Math.cos(s.rot) };
   const wind = { x: Math.sin(state.wind) * 5, z: Math.cos(state.wind) * 5 }; // røyken driver med vinden
   // Et punkt på skipet (lx mot babord, lz mot baugen) i verdenskoordinater.
-  const at = (lx, lz) => [s.x + f.x * lz + f.z * lx, s.z + f.z * lz - f.x * lx];
+  const size = s.stats.size;
+  const at = (lx, lz) => [s.x + (f.x * lz + f.z * lx) * size, s.z + (f.z * lz - f.x * lx) * size];
   const y = view.root.position.y;
 
   if (s.sinking >= 0) {
@@ -383,6 +389,13 @@ function updateShip(s, rt, t, dt) {
     }
   }
 
+  // Brannkuler har satt fyr på skipet: flammer langs dekket til brannen brenner ut.
+  if (s.burning && Math.random() < dt * 22) {
+    const [x, z] = at(rand(-2, 2), rand(-6, 6));
+    fx.fire(x, y + 3.2 * size, z);
+    if (Math.random() < 0.3) fx.smoke(x, y + 4 * size, z, true, wind.x, wind.z);
+  }
+
   // Kjølvann bak akterenden, og skum og sprut der baugen kløyver bølgene.
   const [sx, sz] = at(0, -7.6);
   wakes.track(s.trail, sx, sz, s.rot, s.speed, t);
@@ -433,6 +446,21 @@ function addBarrel(id, x, z) {
   state.barrels.set(id, { x, z, mesh, phase: (id * 0.9) % 6.28 });
 }
 
+function addMine(id, x, z) {
+  if (state.mines.has(id)) return;
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(barrelGeo, mineMat);
+  mesh.rotation.z = Math.PI / 2; // står oppreist i vannet
+  mesh.castShadow = true;
+  const glow = new THREE.Sprite(mineGlowMat);
+  glow.scale.setScalar(5);
+  glow.position.y = 1.6;
+  group.add(mesh, glow);
+  group.position.set(x, 0, z);
+  scene.add(group);
+  state.mines.set(id, { x, z, group, glow, phase: (id * 1.3) % 6.28 });
+}
+
 function removeBall(id) {
   const b = state.balls.get(id);
   if (!b) return;
@@ -479,7 +507,7 @@ function handleEvent(e, time, fresh) {
       break;
     }
     case 'b': {
-      const [, owner, side, reload, balls] = e;
+      const [, owner, side, reload, balls, burn] = e;
       if (owner === state.myId) {
         const i = [1, -1, 2, -2].indexOf(side);
         state.reload[i] = performance.now() + reload * 1000;
@@ -487,10 +515,10 @@ function handleEvent(e, time, fresh) {
       }
       if (!fresh) break;
       for (const [id, x, y, z, vx, vy, vz] of balls) {
-        const mesh = new THREE.Mesh(ballGeo, ballMat);
+        const mesh = new THREE.Mesh(ballGeo, burn ? fireBallMat : ballMat);
         mesh.castShadow = true;
         scene.add(mesh);
-        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner });
+        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner, burn });
         const sp = Math.hypot(vx, vz);
         fx.muzzle(x, y - 0.6, z, vx / sp, vz / sp);
       }
@@ -502,7 +530,7 @@ function handleEvent(e, time, fresh) {
       break;
     }
     case 'h': {
-      const [, id, kind, x, y, z, victimId, dmg] = e;
+      const [, id, kind, x, y, z, victimId, dmg, by] = e; // `by` er eieren når skaden kom fra en krutttønne
       const ball = state.balls.get(id);
       removeBall(id);
       if (!fresh) break;
@@ -521,8 +549,32 @@ function handleEvent(e, time, fresh) {
       victim.flash = 1;
       const side = (x - victim.x) * Math.cos(victim.rot) - (z - victim.z) * Math.sin(victim.rot) > 0 ? 1 : -1;
       victim.joltV += side * (0.7 + dmg * 0.03);
-      showDamage(x, y, z, dmg, mine ? 'me' : ball && ball.owner === state.myId ? 'mine' : '');
+      showDamage(x, y, z, dmg, mine ? 'me' : (ball ? ball.owner : by) === state.myId ? 'mine' : '');
       if (mine) hurtFlash(1.1);
+      break;
+    }
+    case 'n+':
+      addMine(e[1], e[2], e[3]);
+      if (e[4] === state.myId) {
+        state.reload[4] = performance.now() + e[5] * 1000;
+        state.reloadTime[4] = e[5] * 1000;
+        if (fresh) sfx.splash(e[2], e[3]);
+      }
+      break;
+    case 'n-': {
+      const m = state.mines.get(e[1]);
+      if (!m) break;
+      if (fresh && e[2]) {
+        fx.explosion(m.x, 1.5, m.z);
+        fx.splash(m.x, 0.2, m.z);
+        fx.ring(m.x, m.z, 5);
+        debris.burst(m.x, 1.5, m.z, 10, 12);
+        sfx.cannon(m.x, m.z);
+        sfx.hit(m.x, m.z, false);
+        if (camera.position.distanceTo(m.group.position) < 160) cam.shake = Math.max(cam.shake, 0.8);
+      }
+      scene.remove(m.group);
+      state.mines.delete(e[1]);
       break;
     }
     case 'k': {
@@ -600,6 +652,7 @@ function onMessage(msg) {
     for (const m of msg.ships) setMeta(m);
     for (const c of msg.coins) addCoin(...c);
     for (const b of msg.barrels) addBarrel(...b);
+    for (const m of msg.mines) addMine(...m);
     state.joined = true;
     cam.dist = 78;
     cam.pitch = 0.42;
@@ -611,10 +664,11 @@ function onMessage(msg) {
     const off = msg.time - now;
     state.timeOffset = state.timeOffset === null || off > state.timeOffset ? off : state.timeOffset + (off - state.timeOffset) * 0.01;
     state.windTarget = msg.w;
-    for (const [id, x, z, rot, speed, hp, aground] of msg.s) {
+    for (const [id, x, z, rot, speed, hp, aground, burning] of msg.s) {
       if (id === state.myId) setAground(aground);
       const s = state.ships.get(id);
       if (!s) continue;
+      s.burning = burning;
       s.buf.push([msg.time, x, z, rot, speed, hp]);
       if (s.buf.length > 60) s.buf.shift();
     }
@@ -678,7 +732,7 @@ function sendInput() {
   if (!state.joined || ws.readyState !== 1) return;
   const tu = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   const both = keys.has('Space');
-  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyF'), fb: keys.has('KeyR') });
+  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyF'), fb: keys.has('KeyR'), fm: keys.has('KeyG') });
   if (msg !== lastInput) ws.send((lastInput = msg));
 }
 
@@ -693,7 +747,8 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyS' || e.code === 'ArrowDown') changeSail(-1);
   else if (e.code === 'KeyM') toggleSound();
   else if (e.code === 'KeyT') cycleFollow();
-  else if (/^Digit[1-6]$/.test(e.code)) buy(Number(e.code[5]) - 1);
+  else if (e.code === 'Escape') openShop(false);
+  else if (UPGRADE_CODES.includes(e.code)) buy(UPGRADE_CODES.indexOf(e.code));
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   keys.add(e.code);
   sendInput();
@@ -741,6 +796,7 @@ holdKey('left', 'KeyQ');
 holdKey('right', 'KeyE');
 holdKey('bow', 'KeyF');
 holdKey('aft', 'KeyR');
+holdKey('mine', 'KeyG');
 holdKey('steerl', 'KeyA');
 holdKey('steerr', 'KeyD');
 $('sailup').addEventListener('pointerdown', () => changeSail(1));
@@ -754,6 +810,7 @@ addEventListener('pointerdown', (e) => {
   if (touch || e.pointerType !== 'touch') return;
   touch = true;
   document.body.classList.add('touch');
+  setCompact();
 }, true);
 
 function toggleSound() {
@@ -835,10 +892,11 @@ $('joinform').addEventListener('submit', (e) => {
 // ---------- HUD ----------
 
 let boardDirty = false;
+const UPGRADE_CODES = UPGRADE_KEYS.map((k) => (k >= '0' && k <= '9' ? `Digit${k}` : `Key${k}`));
 const shopRows = UPGRADES.map((up, i) => {
   const row = document.createElement('button');
-  row.className = 'up';
-  row.innerHTML = `<kbd>${i + 1}</kbd><span>${up.name}<small>${up.desc}</small><span class="pips">${'<i></i>'.repeat(up.costs.length)}</span></span><span class="cost"></span>`;
+  row.className = i === SHIP ? 'up ship' : 'up';
+  row.innerHTML = `<kbd>${UPGRADE_KEYS[i]}</kbd><span><span class="name">${up.name}</span><small>${up.desc}</small><span class="pips">${'<i></i>'.repeat(up.costs.length)}</span></span><span class="cost"></span>`;
   row.addEventListener('click', () => buy(i));
   $('uplist').append(row);
   return row;
@@ -847,17 +905,41 @@ const shopRows = UPGRADES.map((up, i) => {
 function updateShop() {
   const me = myShip();
   if (!me) return;
+  const lvs = me.meta.l;
   $('goldv').textContent = me.meta.g;
+  $('shopgold').textContent = `${me.meta.g} gull`;
+  let any = false;
   UPGRADES.forEach((up, i) => {
-    const lv = me.meta.l[i];
+    const lv = lvs[i];
     const cost = up.costs[lv];
     const row = shopRows[i];
+    // Nivåer over taket for skipsklassen er låst til man har kjøpt større skute.
+    const locked = cost !== undefined && lv >= levelCap(lvs, i);
+    const can = cost !== undefined && !locked && me.meta.g >= cost;
+    any ||= can;
     row.classList.toggle('max', cost === undefined);
-    row.classList.toggle('can', cost !== undefined && me.meta.g >= cost);
-    row.querySelector('.cost').textContent = cost === undefined ? 'MAKS' : cost;
-    row.querySelectorAll('.pips i').forEach((p, j) => p.classList.toggle('on', j < lv));
+    row.classList.toggle('locked', locked);
+    row.classList.toggle('can', can);
+    row.querySelector('.cost').textContent = cost === undefined ? 'MAKS' : locked ? 'Større skute' : cost;
+    row.querySelectorAll('.pips i').forEach((p, j) => {
+      p.classList.toggle('on', j < lv);
+      p.classList.toggle('off', j >= levelCap(lvs, i));
+    });
+    if (i === SHIP) row.querySelector('.name').textContent = cost === undefined ? SHIP_CLASSES[lv] : `Kjøp ${SHIP_CLASSES[lv + 1].toLowerCase()}`;
   });
+  $('shopbtn').classList.toggle('can', any);
 }
+
+// På små skjermer og berøringsskjermer er verftet et panel som åpnes med en knapp.
+const smallScreen = matchMedia('(max-width: 1000px), (max-height: 720px)');
+const setCompact = () => document.body.classList.toggle('compact', touch || smallScreen.matches);
+smallScreen.addEventListener('change', setCompact);
+setCompact();
+function openShop(open = !document.body.classList.contains('shop')) {
+  document.body.classList.toggle('shop', open);
+}
+$('shopbtn').addEventListener('click', () => openShop());
+$('shopclose').addEventListener('click', () => openShop(false));
 
 function updateBoard() {
   boardDirty = false;
@@ -883,8 +965,9 @@ function updateHud(now) {
   const frac = clamp(me.hp / me.stats.maxHp, 0, 1);
   $('hp').firstElementChild.style.width = `${frac * 100}%`;
   $('hp').classList.toggle('low', frac < 0.35);
-  $('hptext').textContent = `Skrog ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
-  ['left', 'right', 'bow', 'aft'].forEach((id, i) => {
+  $('hp').classList.toggle('burn', !!me.burning);
+  $('hptext').textContent = `${me.burning ? 'Brann!' : SHIP_CLASSES[me.stats.cls]} ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
+  ['left', 'right', 'bow', 'aft', 'mine'].forEach((id, i) => {
     const k = clamp(1 - (state.reload[i] - now) / state.reloadTime[i], 0, 1);
     if (k >= 1 && !$(id).classList.contains('ready') && state.reload[i]) sfx.loaded(i === 0 ? 1 : i === 1 ? -1 : 0);
     $(id).classList.toggle('ready', k >= 1);
@@ -894,6 +977,7 @@ function updateHud(now) {
   // Jaktkanonene vises først når skipet har dem.
   $('bow').hidden = !me.stats.bow;
   $('aft').hidden = !me.stats.stern;
+  $('mine').hidden = !me.stats.mines;
   $('sails').querySelectorAll('.lv i').forEach((el, i) => el.classList.toggle('on', i < sail));
   $('sails').classList.toggle('back', sail < 0);
 
@@ -1002,6 +1086,8 @@ function drawMap({ ctx: map, S, names, tags }) {
   const dot = Math.round(m);
   map.fillStyle = '#9a6a3c';
   for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot, dot);
+  map.fillStyle = '#ff4a2a';
+  for (const b of state.mines.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot * 2, dot * 2);
   map.fillStyle = '#ffd24a';
   for (const c of state.coins.values()) {
     const r = (c.v >= 40 ? 2 : 1) * dot;
@@ -1108,7 +1194,8 @@ renderer.setAnimationLoop(() => {
         continue;
       }
       b.mesh.position.set(x, y, z);
-      fx.trail(x, y, z);
+      if (b.burn) fx.fire(x, y, z);
+      else fx.trail(x, y, z);
     }
 
     const me = myShip();
@@ -1159,6 +1246,12 @@ renderer.setAnimationLoop(() => {
     b.mesh.position.y = waveHeight(b.x, b.z, t) + 0.15;
     b.mesh.rotation.x = Math.sin(t * 1.1 + b.phase) * 0.25;
     b.mesh.rotation.z = Math.cos(t * 0.9 + b.phase) * 0.15;
+  }
+
+  for (const m of state.mines.values()) {
+    m.group.position.y = waveHeight(m.x, m.z, t) + 0.5;
+    m.group.rotation.x = Math.sin(t * 1.3 + m.phase) * 0.18;
+    m.glow.material.opacity = 0.6 + 0.4 * Math.sin(t * 5);
   }
 
   const yaw = cam.heading + Math.PI + cam.yaw;

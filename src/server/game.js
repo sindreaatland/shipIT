@@ -6,11 +6,15 @@ import {
   CANNON_Y,
   SHIP_HALF_LEN,
   UPGRADES,
+  SHIP,
+  SHIP_CLASSES,
+  BURN_TIME,
   PLAYER_COLORS,
+  levelCap,
+  gunOffset,
   shipStats,
   windFactor,
   cannonRange,
-  cannonOffset,
   makeIslands,
   islandBlockRadius,
 } from '../shared.js';
@@ -22,8 +26,12 @@ const NPC_RESPAWN_TIME = 20;
 const WANTED_SCORE = 150;
 const NPC_TYPES = {
   m: { name: 'Handelsskip', lv: [1, 0, 0, 0, 0, 0], reward: 120, count: 6 },
-  n: { name: 'Marinen', lv: [3, 1, 1, 1, 0, 1], reward: 300, count: 3 },
+  n: { name: 'Marinen', lv: [2, 1, 0, 1, 0, 1, 0, 0, 0, 0, 1], reward: 300, count: 3 }, // en fregatt
 };
+const MINE_ARM = 1.5; // sekunder før en krutttønne er skarp
+const MINE_LIFE = 90;
+const MINE_MAX = 6; // per skip
+const MINE_BLAST = 9;
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -40,6 +48,13 @@ const HULL_STEP = 4.2;
 const HULL_R = 2.9;
 // Kanonsidene: 1 = babord (venstre), -1 = styrbord (høyre), 2 = baug, -2 = akter.
 const RELOAD = { 1: 'reloadL', [-1]: 'reloadR', 2: 'reloadF', [-2]: 'reloadB' };
+// Avstanden fra et punkt til midtlinjen i skroget.
+const hullDist = (s, x, z) => {
+  const fx = Math.sin(s.rot);
+  const fz = Math.cos(s.rot);
+  const along = clamp((x - s.x) * fx + (z - s.z) * fz, -SHIP_HALF_LEN * s.st.size, SHIP_HALF_LEN * s.st.size);
+  return Math.hypot(x - s.x - fx * along, z - s.z - fz * along);
+};
 
 export class Game {
   constructor() {
@@ -48,6 +63,7 @@ export class Game {
     this.balls = [];
     this.coins = new Map();
     this.barrels = new Map();
+    this.mines = new Map();
     this.npcRespawns = [];
     this.events = [];
     this.nextId = 1;
@@ -118,14 +134,15 @@ export class Game {
     this.events.push(['r+', b.id, b.x, b.z]);
   }
 
-  makeShip(kind, name, lv, color, pos) {
+  makeShip(kind, name, levels, color, pos) {
+    const lv = UPGRADES.map((_, i) => levels[i] || 0);
     const st = shipStats(lv);
     const s = {
       id: this.nextId++,
       kind,
       name,
       color,
-      lv: lv.slice(),
+      lv,
       st,
       x: pos.x,
       z: pos.z,
@@ -134,11 +151,16 @@ export class Game {
       hp: st.maxHp,
       gold: 0,
       score: 0,
-      input: { th: 0, tu: 0, fl: false, fr: false, ff: false, fb: false },
+      input: { th: 0, tu: 0, fl: false, fr: false, ff: false, fb: false, fm: false },
       reloadL: 0,
       reloadR: 0,
       reloadF: 0,
       reloadB: 0,
+      reloadM: 0,
+      latchM: false,
+      burnUntil: 0, // brenner etter treff av brannkuler
+      burnDps: 0,
+      burnBy: 0,
       ramAt: -100,
       aground: 0, // 1 = står på grunn med baugen (må rygge), -1 = med hekken (må forover)
       lastHit: -100,
@@ -178,6 +200,12 @@ export class Game {
     const color = PLAYER_COLORS[this.colorIdx++ % PLAYER_COLORS.length];
     const whole = (v) => Math.max(0, Math.floor(Number(v) || 0));
     const lv = UPGRADES.map((up, i) => Math.min(up.costs.length, whole(saved?.lv?.[i])));
+    // Skip lagret før skipsklassene fantes kan ha høyere nivåer enn en korvett tåler. De får klassen
+    // som skal til, så ingen mister noe de har kjøpt.
+    const top = SHIP_CLASSES.length - 1;
+    UPGRADES.forEach((up, i) => {
+      if (i !== SHIP) lv[SHIP] = Math.max(lv[SHIP], lv[i] - (up.costs.length - top));
+    });
     const s = this.makeShip('p', name, lv, color, this.safeSpot());
     s.gold = whole(saved?.gold);
     s.score = Math.max(s.gold, whole(saved?.score));
@@ -188,7 +216,7 @@ export class Game {
     if (this.ships.delete(id)) this.events.push(['g', id]);
   }
 
-  setInput(id, th, tu, fl, fr, ff, fb) {
+  setInput(id, th, tu, fl, fr, ff, fb, fm) {
     const s = this.ships.get(id);
     if (!s || s.kind !== 'p') return;
     s.input.th = clamp(Number(th) || 0, -1, 1);
@@ -198,6 +226,8 @@ export class Game {
     // Et kjapt tastetrykk kan være over før neste tick, så avfyring huskes til den er behandlet.
     s.input.ff = !!ff;
     s.input.fb = !!fb;
+    s.input.fm = !!fm;
+    if (fm) s.latchM = true;
     if (fl) s.latchL = true;
     if (fr) s.latchR = true;
     if (ff) s.latchF = true;
@@ -209,7 +239,7 @@ export class Game {
     const up = UPGRADES[idx];
     if (!s || s.kind !== 'p' || s.dead || !up) return;
     const cost = up.costs[s.lv[idx]];
-    if (cost === undefined || s.gold < cost) return;
+    if (cost === undefined || s.gold < cost || s.lv[idx] >= levelCap(s.lv, idx)) return;
     s.gold -= cost;
     s.lv[idx]++;
     const oldMax = s.st.maxHp;
@@ -238,6 +268,7 @@ export class Game {
       ships: [...this.ships.values()].map((s) => this.meta(s)),
       coins: [...this.coins.values()].map((c) => [c.id, c.x, c.z, c.v]),
       barrels: [...this.barrels.values()].map((b) => [b.id, b.x, b.z]),
+      mines: [...this.mines.values()].map((m) => [m.id, m.x, m.z, m.owner]),
     };
   }
 
@@ -267,13 +298,20 @@ export class Game {
       if ((s.input.fr || s.latchR) && s.reloadR <= 0) this.fire(s, -1);
       if ((s.input.ff || s.latchF) && s.reloadF <= 0 && s.st.bow) this.fire(s, 2);
       if ((s.input.fb || s.latchB) && s.reloadB <= 0 && s.st.stern) this.fire(s, -2);
-      s.latchL = s.latchR = s.latchF = s.latchB = false;
-      if (s.hp < s.st.maxHp && this.time - s.lastHit > 6) {
-        s.hp = Math.min(s.st.maxHp, s.hp + 5 * dt);
+      s.reloadM -= dt;
+      if ((s.input.fm || s.latchM) && s.reloadM <= 0 && s.st.mines) this.dropMine(s);
+      s.latchL = s.latchR = s.latchF = s.latchB = s.latchM = false;
+      if (this.time < s.burnUntil) {
+        this.damage(s, s.burnDps * dt, s.burnBy);
+        if (s.dead) continue;
+      }
+      if (s.hp < s.st.maxHp && this.time - s.lastHit > s.st.regenDelay) {
+        s.hp = Math.min(s.st.maxHp, s.hp + s.st.regen * dt);
       }
     }
     this.collideShips();
     this.updateBalls(dt);
+    this.updateMines();
     this.collectCoins();
     this.replenish(dt);
     for (const s of this.ships.values()) {
@@ -287,7 +325,7 @@ export class Game {
   snapshot() {
     const s = [];
     for (const o of this.ships.values()) {
-      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground]);
+      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground, this.time < o.burnUntil ? 1 : 0]);
     }
     const msg = { t: 's', time: Math.round(this.time * 1000) / 1000, w: r2(this.wind), s, e: this.events };
     this.events = [];
@@ -318,8 +356,8 @@ export class Game {
       const block = islandBlockRadius(o) + 2;
       if (Math.abs(o.x - s.x) > block + 10 || Math.abs(o.z - s.z) > block + 10) continue;
       for (let k = -1; k <= 1; k++) {
-        const px = s.x + fx * k * SHIP_HALF_LEN;
-        const pz = s.z + fz * k * SHIP_HALF_LEN;
+        const px = s.x + fx * k * SHIP_HALF_LEN * st.size;
+        const pz = s.z + fz * k * SHIP_HALF_LEN * st.size;
         const dx = px - o.x;
         const dz = pz - o.z;
         const d = Math.hypot(dx, dz) || 1;
@@ -358,13 +396,17 @@ export class Game {
         let nz = 0;
         let ka = 0;
         let kb = 0;
+        // Større skipsklasser har større skrog.
+        const sa = HULL_STEP * a.st.size;
+        const sb = HULL_STEP * b.st.size;
+        const reach = HULL_R * (a.st.size + b.st.size);
         for (let p = -1; p <= 1; p++) {
           for (let q = -1; q <= 1; q++) {
-            const dx = b.x + fb.x * q * HULL_STEP - (a.x + fa.x * p * HULL_STEP);
-            const dz = b.z + fb.z * q * HULL_STEP - (a.z + fa.z * p * HULL_STEP);
+            const dx = b.x + fb.x * q * sb - (a.x + fa.x * p * sa);
+            const dz = b.z + fb.z * q * sb - (a.z + fa.z * p * sa);
             const d = Math.hypot(dx, dz) || 1;
-            if (HULL_R * 2 - d > deep) {
-              deep = HULL_R * 2 - d;
+            if (reach - d > deep) {
+              deep = reach - d;
               nx = dx / d;
               nz = dz / d;
               ka = p;
@@ -396,8 +438,8 @@ export class Game {
         const bBow = kb === 1 && vb > 2 && fb.x * nx + fb.z * nz < -0.6;
         const toA = Math.max(1, Math.round(impact * (bBow ? b.st.ram : 0.5) * (aBow ? 0.5 / a.st.ram : 1)));
         const toB = Math.max(1, Math.round(impact * (aBow ? a.st.ram : 0.5) * (bBow ? 0.5 / b.st.ram : 1)));
-        const cx = (a.x + fa.x * ka * HULL_STEP + b.x + fb.x * kb * HULL_STEP) / 2;
-        const cz = (a.z + fa.z * ka * HULL_STEP + b.z + fb.z * kb * HULL_STEP) / 2;
+        const cx = (a.x + fa.x * ka * sa + b.x + fb.x * kb * sb) / 2;
+        const cz = (a.z + fa.z * ka * sa + b.z + fb.z * kb * sb) / 2;
         this.events.push(['k', a.id, b.id, r1(cx), r1(cz), toA, toB]);
         a.speed *= 0.5;
         b.speed *= 0.5;
@@ -419,7 +461,7 @@ export class Game {
     const out = [];
     for (let i = 0; i < n; i++) {
       // Bredsidene står på rekke langs skroget, jaktkanonene side om side i baugen eller akter.
-      const off = chase ? Math.sign(side) * (SHIP_HALF_LEN + 0.5) : cannonOffset(i, n);
+      const off = (chase ? Math.sign(side) * (SHIP_HALF_LEN + 0.5) : gunOffset(i, n)) * st.size;
       const lat = chase ? (i - (n - 1) / 2) * 1.4 : 0;
       const a = s.rot + dir + rand(-0.045, 0.045);
       const v = st.ballSpeed * rand(0.95, 1.05);
@@ -427,6 +469,7 @@ export class Game {
         id: this.nextId++,
         owner: s.id,
         dmg: st.damage,
+        burn: st.burn,
         age: 0,
         x: s.x + fx * off + fz * lat + Math.sin(a) * 3,
         y: CANNON_Y,
@@ -438,7 +481,54 @@ export class Game {
       this.balls.push(b);
       out.push([b.id, r1(b.x), b.y, r1(b.z), r1(b.vx), b.vy, r1(b.vz)]);
     }
-    this.events.push(['b', s.id, side, r2(st.reload), out]);
+    this.events.push(['b', s.id, side, r2(st.reload), out, st.burn ? 1 : 0]);
+  }
+
+  // ---------- krutttønner ----------
+
+  // Slippes bak hekken og blir skarp litt etter. Eieren selv kan seile over sine egne.
+  dropMine(s) {
+    s.reloadM = s.st.mineReload;
+    const back = SHIP_HALF_LEN * s.st.size + 3;
+    const m = {
+      id: this.nextId++,
+      owner: s.id,
+      x: r1(s.x - Math.sin(s.rot) * back),
+      z: r1(s.z - Math.cos(s.rot) * back),
+      dmg: s.st.mineDamage,
+      armAt: this.time + MINE_ARM,
+      until: this.time + MINE_LIFE,
+    };
+    const mine = [...this.mines.values()].filter((o) => o.owner === s.id);
+    if (mine.length >= MINE_MAX) this.removeMine(mine[0], false);
+    this.mines.set(m.id, m);
+    this.events.push(['n+', m.id, m.x, m.z, m.owner, s.st.mineReload]);
+  }
+
+  removeMine(m, boom) {
+    if (!this.mines.delete(m.id)) return;
+    this.events.push(['n-', m.id, boom ? 1 : 0]);
+    if (!boom) return;
+    for (const s of [...this.ships.values()]) {
+      if (s.dead || s.id === m.owner || hullDist(s, m.x, m.z) > MINE_BLAST) continue;
+      this.events.push(['h', 0, 1, r1(s.x), 3, r1(s.z), s.id, m.dmg, m.owner]);
+      this.damage(s, m.dmg, m.owner);
+    }
+  }
+
+  updateMines() {
+    for (const m of [...this.mines.values()]) {
+      if (this.time > m.until) {
+        this.removeMine(m, false);
+        continue;
+      }
+      if (this.time < m.armAt) continue;
+      for (const s of this.ships.values()) {
+        if (s.dead || s.id === m.owner || hullDist(s, m.x, m.z) > 3.2 * s.st.size + 1.2) continue;
+        this.removeMine(m, true);
+        break;
+      }
+    }
   }
 
   updateBalls(dt) {
@@ -468,17 +558,30 @@ export class Game {
         const fz = Math.cos(s.rot);
         const dx = b.x - s.x;
         const dz = b.z - s.z;
-        const along = clamp(dx * fx + dz * fz, -SHIP_HALF_LEN - 1, SHIP_HALF_LEN + 1);
+        const size = s.st.size;
+        const along = clamp(dx * fx + dz * fz, (-SHIP_HALF_LEN - 1) * size, (SHIP_HALF_LEN + 1) * size);
         const px = dx - fx * along;
         const pz = dz - fz * along;
-        if (px * px + pz * pz < 3.5 * 3.5) {
+        if (px * px + pz * pz < 3.5 * 3.5 * size * size) {
           this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z), s.id, b.dmg]);
+          if (b.burn) {
+            s.burnUntil = this.time + BURN_TIME;
+            s.burnDps = b.burn;
+            s.burnBy = b.owner;
+          }
           this.damage(s, b.dmg, b.owner);
           return true;
         }
       }
     }
     if (b.y < 3.5) {
+      for (const m of this.mines.values()) {
+        if (Math.abs(m.x - b.x) < 2.8 && Math.abs(m.z - b.z) < 2.8) {
+          this.events.push(['h', b.id, 3, m.x, 0.8, m.z]);
+          this.removeMine(m, true);
+          return true;
+        }
+      }
       for (const r of this.barrels.values()) {
         if (Math.abs(r.x - b.x) < 2.8 && Math.abs(r.z - b.z) < 2.8) {
           this.barrels.delete(r.id);
@@ -541,7 +644,8 @@ export class Game {
     s.rot = rand(-Math.PI, Math.PI);
     s.speed = 0;
     s.hp = s.st.maxHp;
-    s.reloadL = s.reloadR = s.reloadF = s.reloadB = 0;
+    s.reloadL = s.reloadR = s.reloadF = s.reloadB = s.reloadM = 0;
+    s.burnUntil = 0;
     s.aground = 0;
     s.lastHit = -100;
     s.dead = false;
@@ -554,7 +658,7 @@ export class Game {
       for (const c of this.coins.values()) {
         const dx = c.x - s.x;
         const dz = c.z - s.z;
-        if (dx * dx + dz * dz < 64) {
+        if (dx * dx + dz * dz < s.st.pickup * s.st.pickup) {
           this.coins.delete(c.id);
           this.events.push(['c-', c.id, s.id]);
           this.addGold(s, c.v);

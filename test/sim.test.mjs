@@ -1,7 +1,7 @@
 // Røyktest av simuleringen: kjøres med `npm test`.
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
-import { cannonRange, shipStats, UPGRADES } from '../src/shared.js';
+import { cannonRange, shipStats, levelCap, UPGRADES, SHIP } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -61,17 +61,122 @@ const run = (g, secs) => {
 // lagringen gir et vanlig nytt skip.
 {
   const g = new Game();
-  const a = g.addPlayer('A', { lv: [2, 1, 4, 0, 0, 1], gold: 340, score: 900 });
-  assert.deepEqual(a.lv, [2, 1, 4, 0, 0, 1]);
+  const a = g.addPlayer('A', { lv: [2, 1, 2, 0, 0, 1, 3, 0, 1, 0, 1], gold: 340, score: 900 });
+  assert.deepEqual(a.lv, [2, 1, 2, 0, 0, 1, 3, 0, 1, 0, 1]);
   assert.equal(a.gold, 340);
   assert.equal(a.score, 900);
   assert.equal(a.hp, shipStats(a.lv).maxHp);
-  assert.equal(a.st.bow, 2);
+  assert.equal(a.st.cls, 1);
   const b = g.addPlayer('B', { lv: [99, -3, 'x', 2.7], gold: -50, score: NaN });
-  assert.deepEqual(b.lv, [UPGRADES[0].costs.length, 0, 0, 2, 0, 0]);
+  assert.equal(b.lv[0], UPGRADES[0].costs.length);
+  assert.deepEqual(b.lv.slice(1, 4), [0, 0, 2]);
   assert.equal(b.gold, 0);
   assert.equal(b.score, 0);
-  assert.deepEqual(g.addPlayer('C').lv, [0, 0, 0, 0, 0, 0]);
+  assert.ok(g.addPlayer('C').lv.every((v) => v === 0));
+  // Et skip lagret før skipsklassene fantes beholder nivåene sine og får klassen som skal til.
+  const d = g.addPlayer('D', { lv: [2, 1, 4, 0, 0, 1], gold: 0, score: 0 });
+  assert.deepEqual(d.lv.slice(0, 6), [2, 1, 4, 0, 0, 1]);
+  assert.equal(d.lv[SHIP], 2);
+  assert.equal(d.st.bow, 2);
+}
+
+// En korvett tåler ikke de høyeste nivåene: de krever større skute. Den koster, og gir større skrog.
+{
+  const g = new Game();
+  const a = g.addPlayer('A');
+  a.gold = 1e6;
+  for (let i = 0; i < 10; i++) g.buy(a.id, 0);
+  assert.equal(a.lv[0], levelCap(a.lv, 0));
+  assert.equal(a.lv[0], UPGRADES[0].costs.length - 2);
+  const before = a.st;
+  g.buy(a.id, SHIP);
+  assert.equal(a.st.cls, 1);
+  assert.ok(a.st.maxHp > before.maxHp && a.st.cannons > before.cannons && a.st.size > before.size);
+  g.buy(a.id, SHIP);
+  for (let i = 0; i < 10; i++) g.buy(a.id, 0);
+  for (let i = 0; i < 10; i++) g.buy(a.id, SHIP);
+  assert.equal(a.lv[0], UPGRADES[0].costs.length);
+  assert.equal(a.lv[SHIP], 2);
+}
+
+// Tømmermann: skroget repareres tidligere og raskere. Håv: gull plukkes på lengre hold.
+{
+  const hpAfter = (lv, secs) => {
+    const g = new Game();
+    const a = g.addPlayer('A', { lv });
+    for (const s of [...g.ships.values()]) if (s.ai) g.ships.delete(s.id);
+    g.islands.length = 0;
+    g.damage(a, 60, 0);
+    run(g, secs);
+    return a.hp;
+  };
+  assert.equal(hpAfter([], 4), 40, 'uten tømmermann skjer ingenting de første sekundene');
+  assert.ok(hpAfter([0, 0, 0, 0, 0, 0, 3], 4) > 45, 'med tømmermann er reparasjonen i gang');
+
+  const g = new Game();
+  const a = g.addPlayer('A');
+  const b = g.addPlayer('B', { lv: [0, 0, 0, 0, 0, 0, 0, 3] });
+  for (const s of [...g.ships.values()]) if (s.ai) g.ships.delete(s.id);
+  g.islands.length = 0;
+  g.coins.clear();
+  g.barrels.clear();
+  g.spawnTimer = -1e9;
+  Object.assign(a, { x: 0, z: 0 });
+  Object.assign(b, { x: 300, z: 0 });
+  g.spawnCoin(13, 0, 5);
+  g.spawnCoin(313, 0, 5);
+  run(g, 0.2);
+  assert.equal(a.gold, 0);
+  assert.equal(b.gold, 5);
+}
+
+// Brannkuler: et treff setter fyr på offeret, som tar skade en stund etterpå.
+{
+  const g = new Game();
+  const a = g.addPlayer('A', { lv: [0, 0, 0, 0, 0, 0, 0, 0, 2] });
+  const b = g.addPlayer('B');
+  for (const s of [...g.ships.values()]) if (s.ai) g.ships.delete(s.id);
+  g.islands.length = 0;
+  g.barrels.clear();
+  Object.assign(a, { x: 0, z: -300, rot: 0, speed: 0 });
+  Object.assign(b, { x: 25, z: -300, rot: 0, speed: 0 });
+  g.setInput(a.id, 0, 0, true, false);
+  const ev = run(g, 1.2);
+  g.setInput(a.id, 0, 0, false, false);
+  const hits = ev.filter((e) => e[0] === 'h' && e[6] === b.id).length;
+  assert.ok(hits > 0, 'bredsiden treffer');
+  assert.equal(g.snapshot().s.find((s) => s[0] === b.id)[7], 1, 'B brenner');
+  const direct = hits * a.st.damage;
+  run(g, 5.5);
+  assert.ok(b.hp < b.st.maxHp - direct - 15, 'brannen gjør skade etter treffet');
+  assert.equal(g.snapshot().s.find((s) => s[0] === b.id)[7], 0, 'brannen slukner');
+}
+
+// Krutttønner: slippes bak hekken, skader den som seiler på dem, men ikke eieren.
+{
+  const g = new Game();
+  const a = g.addPlayer('A', { lv: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1] });
+  const b = g.addPlayer('B');
+  const c = g.addPlayer('C');
+  for (const s of [...g.ships.values()]) if (s.ai) g.ships.delete(s.id);
+  g.islands.length = 0;
+  Object.assign(a, { x: 0, z: 0, rot: 0, speed: 0 });
+  Object.assign(b, { x: 200, z: 200 });
+  Object.assign(c, { x: -200, z: 200 });
+  g.setInput(c.id, 0, 0, false, false, false, false, true);
+  g.setInput(a.id, 0, 0, false, false, false, false, true);
+  let ev = run(g, 3);
+  assert.equal(g.mines.size, 1, 'bare den som har oppgraderingen kan slippe tønner');
+  assert.equal(ev.filter((e) => e[0] === 'n+').length, 1, 'én tønne per ladetid');
+  g.setInput(a.id, 0, 0, false, false, false, false, false);
+  const [m] = g.mines.values();
+  assert.ok(m.z < -6, 'tønna ligger bak hekken');
+  assert.equal(a.hp, a.st.maxHp, 'eieren tar ikke skade');
+  Object.assign(b, { x: m.x, z: m.z, speed: 0 });
+  ev = run(g, 0.2);
+  assert.ok(ev.some((e) => e[0] === 'n-' && e[1] === m.id && e[2] === 1), 'tønna smeller');
+  assert.equal(b.hp, b.st.maxHp - a.st.mineDamage);
+  assert.equal(g.mines.size, 0);
 }
 
 // Kulene lander omtrent der cannonRange sier.

@@ -44,7 +44,7 @@ export function createSolo(name, deliver, resync) {
     },
     send(data) {
       const m = JSON.parse(data);
-      if (m.t === 'in') game.setInput(me.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb);
+      if (m.t === 'in') game.setInput(me.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm);
       else if (m.t === 'buy') game.buy(me.id, m.k | 0);
     },
     // Kalles hvert bilde: kjører simuleringen i faste steg fram til nå.

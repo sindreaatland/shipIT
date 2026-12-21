@@ -37,7 +37,9 @@ npm run deploy
 | Q / E | Bredside til babord / styrbord |
 | Mellomrom | Begge sider |
 | F / R | Jaktkanoner forover / akterut (kanonnivå 2 og 4) |
-| 1–6 | Kjøp oppgraderinger |
+| G | Slipp krutttønne bak skipet (krever oppgraderingen) |
+| 1–9, 0 | Kjøp oppgraderinger |
+| B | Kjøp større skute |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
 | M | Lyd av og på |
@@ -47,11 +49,24 @@ Vinden dreier sakte: medvind gir 125 % fart, motvind 55 %. Skip som støter samm
 som renner baugen inn i den andre gir mest og tar minst. Skrogoppgraderinger gjør rambukken sterkere.
 Renner du inn i en øy, står skipet på grunn til du rygger løs.
 
+## Verftet
+
+Ti oppgraderinger og tre skipsklasser, alle definert i `src/shared.js`:
+
+- **Skrog, Seil, Kanoner, Kaliber, Mannskap, Krutt:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
+- **Tømmermann:** skroget repareres tidligere og raskere etter et treff.
+- **Håv:** gull plukkes opp på lengre hold.
+- **Brannkuler:** treff setter fyr på fienden, som tar skade i fem sekunder etterpå.
+- **Krutttønner:** miner som slippes bak hekken og smeller når et annet skip seiler på dem. Eieren kan
+  seile over sine egne, og de kan skytes i lufta.
+- **Større skute:** korvett → fregatt → galeon. Hver klasse er større, har mer skrog og én kanon til per
+  side, og lar de andre oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
+
 ### Mobil og nettbrett
 
 På berøringsskjerm står knappene på skjermen: pilene i hjørnene styrer, «Fyr» over dem skyter bredsiden
-på samme side, og seilene heises og reves i midten. Trykk på en flis i verftet for å kjøpe, og på kartet
-for å se hele havet. Dra med én finger for å se rundt, knip med to for å zoome. Spillet virker både på
+på samme side, og seilene heises og reves i midten. Verft-knappen åpner verftet (den lyser når du har råd til noe), og
+et trykk på kartet viser hele havet. Dra med én finger for å se rundt, knip med to for å zoome. Spillet virker både på
 høykant og på tvers.
 
 ## Musikk

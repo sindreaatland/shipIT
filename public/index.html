@@ -75,6 +75,8 @@
   #hp.low > div { background: var(--bad); box-shadow: inset 0 -3px 0 #c93a2a; animation: blink 0.5s steps(2) infinite; }
   @keyframes blink { 50% { opacity: 0.55; } }
   #hptext { margin-top: 4px; font-size: 16px; color: var(--muted); }
+  #hp.burn > div { background: #ff9a3c; box-shadow: inset 0 -3px 0 #c9541a; animation: blink 0.3s steps(2) infinite; }
+  #hp.burn + #hptext { color: #ffb070; }
 
   #wind { position: absolute; left: 14px; top: 114px; width: 220px; display: flex; align-items: center; gap: 12px; padding: 7px 12px; }
   #windarrow { flex: none; width: 34px; height: 34px; }
@@ -103,15 +105,24 @@
   body.solo #board { display: none; }
   body.solo #toggles { right: 14px; }
 
-  #upgrades { position: absolute; right: 14px; bottom: 14px; width: 270px; padding: 8px 8px 6px; pointer-events: auto; }
-  .up { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; width: 100%; margin-top: 4px;
-    padding: 4px 8px; text-align: left; color: var(--text); cursor: default; background: #0c2136;
-    border: 2px solid transparent; border-radius: 0; opacity: 0.6; }
-  .up small { display: block; color: var(--muted); font-size: 15px; }
-  .up .pips { display: flex; gap: 3px; margin-top: 3px; }
-  .up .pips i { width: 14px; height: 4px; background: #24445c; }
+  #upgrades { position: absolute; right: 14px; bottom: 14px; width: 280px; padding: 8px 8px 6px; pointer-events: auto; }
+  #upgrades header { display: flex; align-items: baseline; gap: 10px; }
+  #upgrades header h3 { flex: 1; }
+  #shopgold, #shopclose, #shopbtn { display: none; }
+  .up { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; width: 100%; margin-top: 3px;
+    padding: 2px 8px 3px; text-align: left; color: var(--text); cursor: default; background: #0c2136;
+    border: 2px solid transparent; border-radius: 0; opacity: 0.6; line-height: 1.05; }
+  .up > span:nth-child(2) { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; min-width: 0; }
+  .up small { grid-column: 1 / -1; grid-row: 2; display: block; color: var(--muted); font-size: 14px; overflow: hidden;
+    white-space: nowrap; text-overflow: ellipsis; }
+  .up .pips { display: flex; gap: 2px; }
+  .up .pips i { width: 9px; height: 5px; background: #24445c; }
+  .up .pips i.off { background: #16293a; outline: 1px solid #24445c; outline-offset: -1px; }
   .up .pips i.on { background: var(--gold); }
-  .up .cost { font-size: 22px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .up .cost { min-width: 34px; text-align: right; font-size: 21px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .up.locked .cost { width: 44px; font-size: 13px; line-height: 1; }
+  .up.ship { margin-top: 7px; }
+  .up.ship .name { color: var(--gold); }
   .up.can { opacity: 1; cursor: pointer; border-color: var(--gold-dim); background: #2a2a1c; }
   .up.can .cost { color: var(--gold); }
   .up.can:hover { background: #3d3a1f; border-color: var(--gold); }
@@ -203,7 +214,7 @@
 
   /* Kompakt oppsett for smale eller lave vinduer: verftet blir en rad med små fliser over
      styrepanelet, og resten krymper, så skipet midt i bildet alltid er synlig. */
-  @media (max-width: 1000px), (max-height: 640px) {
+  @media (max-width: 1000px), (max-height: 720px) {
     #me { left: 8px; top: 8px; width: 150px; padding: 6px 9px; }
     #gold { gap: 7px; font-size: 28px; }
     #gold i { width: 16px; height: 16px; }
@@ -227,25 +238,12 @@
     #minimap kbd { display: none; }
     #minimap .mapnames { inset: 3px; font-size: 12px; --gap: 4px; }
 
-    #upgrades { right: auto; left: 50%; bottom: 68px; transform: translateX(-50%);
-      width: min(400px, calc(100vw - 16px)); padding: 4px; }
-    #upgrades h3 { display: none; }
-    #uplist { display: flex; gap: 4px; }
-    .up { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 2px; min-width: 0; margin: 0;
-      padding: 3px 2px; text-align: center; font-size: 14px; }
-    .up kbd, .up small { display: none; }
-    .up > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .up .pips { justify-content: center; gap: 2px; }
-    .up .pips i { width: 6px; height: 3px; }
-    .up .cost { font-size: 17px; }
-
     #start h1 { font-size: 64px; }
     #start .card { padding: 16px 20px 14px; }
     #dead h2 { font-size: 46px; }
   }
-  /* Så smalt at verftsraden fyller bredden: kartet flyttes opp over den. */
   @media (max-width: 720px) {
-    #minimap { bottom: 132px; }
+    #minimap { bottom: 76px; }
     #feed { top: 136px; width: max-content; max-width: calc(100vw - 16px); }
     #toggles { right: 8px; top: 96px; }
     body.solo #toggles { top: 8px; }
@@ -253,14 +251,31 @@
     .side.chase { width: 40px; }
     #helm { gap: 6px; }
     #sails { width: 84px; }
-    .up { font-size: 13px; }
   }
+
+  /* Små skjermer og berøringsskjermer: verftet er et panel midt på skjermen som åpnes med Verft-knappen.
+     Knappen lyser når du har råd til noe. */
+  body.compact #shopbtn { display: block; position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%);
+    padding: 3px 14px; font-size: 18px; color: var(--text); cursor: pointer; pointer-events: auto; touch-action: none;
+    background: var(--panel); border: 2px solid var(--edge); border-radius: 0; }
+  body.compact #shopbtn.can { color: #2a1a05; background: var(--gold); border-color: #fff0b0; animation: blink 1s steps(2) infinite; }
+  body.compact #upgrades { display: none; }
+  body.compact.shop #upgrades { display: block; left: 50%; top: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%);
+    width: min(500px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; touch-action: pan-y; z-index: 3; }
+  body.compact #shopgold { display: block; color: var(--gold); }
+  body.compact #shopclose { display: block; padding: 2px 12px; color: var(--text); cursor: pointer; background: #1b3a52;
+    border: 1px solid #3d6a88; border-radius: 0; }
+  body.compact #uplist { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px; }
+  body.compact .up { margin: 0; padding: 4px 8px; }
+  body.compact .up.ship { margin: 0; }
+  body.compact .up kbd { display: inline-block; }
+  body.compact.touch .up { grid-template-columns: 1fr auto; padding: 6px 8px; }
 
   /* Berøringsskjerm: styrepanelet blir knapper langs bunnen. Venstre tommel styrer og fyrer til babord,
      høyre til styrbord, og seilene heises og reves i midten. */
   body.touch #hud kbd { display: none; }
   body.touch #helm { left: 8px; right: 8px; bottom: 8px; transform: none; display: grid; gap: 8px; align-items: stretch;
-    grid-template: "left bow aft right" 56px "steerl sails sails steerr" 60px / 76px 1fr 1fr 76px;
+    grid-template: "left bow mine aft right" 56px "steerl sails sails sails steerr" 60px / 76px 1fr 1fr 1fr 76px;
     padding: 0; font-size: 16px; background: none; border: 0; box-shadow: none; }
   body.touch .pad, body.touch .side, body.touch #sailmid { display: grid; place-content: center; width: auto; padding: 2px 6px;
     color: var(--text); background: rgba(10, 26, 44, 0.72); border: 2px solid var(--edge); border-radius: 0;
@@ -273,19 +288,18 @@
   body.touch .side.ready b { color: var(--gold); }
   body.touch .side .bar { width: 56px; height: 8px; margin: 3px auto 0; }
   body.touch .side.chase span { display: inline; }
-  #left { grid-area: left; } #right { grid-area: right; } #bow { grid-area: bow; } #aft { grid-area: aft; }
+  #left { grid-area: left; } #right { grid-area: right; } #bow { grid-area: bow; } #aft { grid-area: aft; } #mine { grid-area: mine; }
   #steerl { grid-area: steerl; } #steerr { grid-area: steerr; } #sails { grid-area: sails; }
   body.touch #sails { display: grid; grid-template-columns: 60px 1fr 60px; gap: 8px; width: auto; }
   body.touch #sailmid { pointer-events: none; color: inherit; }
-  body.touch #upgrades { right: auto; left: 50%; bottom: 140px; transform: translateX(-50%); }
-  body.touch #minimap { bottom: 204px; }
+  body.touch #shopbtn { left: auto; right: 8px; bottom: 140px; transform: none; width: 76px; padding: 8px 0; }
+  body.touch #minimap { bottom: 140px; }
   body.touch #minimap canvas { width: 104px; height: 104px; }
-  body.touch .up { padding: 6px 1px; letter-spacing: 0; }
   /* Telefonen på tvers: knappene i hjørnene, seil og verft i midten, kartet oppe til venstre. */
   @media (orientation: landscape) {
-    body.touch #helm { grid-template: "left . . . . . right" 56px "steerl . bow sails aft . steerr" 60px
-      / 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px; }
-    body.touch #upgrades { bottom: 76px; width: min(400px, calc(100vw - 200px)); }
+    body.touch #helm { grid-template: "left . . . . . mine right" 56px "steerl . bow sails aft . . steerr" 60px
+      / 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px 76px; }
+    body.touch #shopbtn { left: 50%; right: auto; bottom: 76px; transform: translateX(-50%); width: auto; padding: 6px 22px; }
     body.touch #wind { left: 166px; top: 8px; }
     body.touch #minimap { top: 96px; bottom: auto; }
     body.touch #minimap canvas { width: 96px; height: 96px; }
@@ -327,7 +341,11 @@
   <div id="feed"></div>
   <div id="aground" class="panel" hidden></div>
 
-  <div id="upgrades" class="panel"><h3>Verft</h3><div id="uplist"></div></div>
+  <button id="shopbtn" type="button">Verft</button>
+  <div id="upgrades" class="panel">
+    <header><h3>Verft</h3><span id="shopgold"></span><button id="shopclose" type="button">Lukk</button></header>
+    <div id="uplist"></div>
+  </div>
 
   <div id="minimap" class="panel"><canvas id="map" width="128" height="128"></canvas><div id="mapnames" class="mapnames"></div><kbd>Tab</kbd></div>
   <div id="bigmap" class="panel" hidden><canvas id="bigmapcv" width="512" height="512"></canvas><div id="bigmapnames" class="mapnames"></div></div>
@@ -342,6 +360,7 @@
       <button id="sailup" class="pad" type="button" aria-label="Heis seil"><svg viewBox="0 0 10 10"><polygon points="0,8 10,8 5,1"/></svg></button>
     </div>
     <div id="aft" class="side chase" hidden><b>Fyr</b><span>Akter</span> <kbd>R</kbd><div class="bar"><div></div></div></div>
+    <div id="mine" class="side chase" hidden><b>Slipp</b><span>Tønne</span> <kbd>G</kbd><div class="bar"><div></div></div></div>
     <div id="right" class="side"><b>Fyr</b>Styrbord <kbd>E</kbd><div class="bar"><div></div></div></div>
     <button id="steerl" class="pad" type="button" aria-label="Styr til babord"><svg viewBox="0 0 10 10"><polygon points="8,0 8,10 1,5"/></svg></button>
     <button id="steerr" class="pad" type="button" aria-label="Styr til styrbord"><svg viewBox="0 0 10 10"><polygon points="2,0 2,10 9,5"/></svg></button>
@@ -365,7 +384,7 @@
       <span>Pilene</span><span>Styr til babord og styrbord</span>
       <span>Seil</span><span>Heis og rev seil. Rev en gang til for å rygge</span>
       <span>Fyr</span><span>Bredside til den siden knappen står på</span>
-      <span>Verft</span><span>Trykk på en flis for å kjøpe oppgraderingen</span>
+      <span>Verft</span><span>Åpne verftet og trykk på det du vil kjøpe</span>
       <span>Kart</span><span>Trykk på kartet for å se hele havet</span>
       <span>Kamera</span><span>Dra for å se rundt, knip for å zoome</span>
     </div>
@@ -375,7 +394,8 @@
       <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Fyr av bredside til venstre og høyre</span>
       <span><kbd>Mellomrom</kbd></span><span>Fyr av begge sider</span>
       <span><kbd>F</kbd> <kbd>R</kbd></span><span>Jaktkanoner forover og akterut (kanonnivå 2 og 4)</span>
-      <span><kbd>1</kbd>–<kbd>6</kbd></span><span>Kjøp oppgraderinger for gullet</span>
+      <span><kbd>G</kbd></span><span>Slipp krutttønne bak skipet (krever oppgraderingen)</span>
+      <span><kbd>1</kbd>–<kbd>0</kbd> <kbd>B</kbd></span><span>Kjøp oppgraderinger og større skute for gullet</span>
       <span><kbd>Tab</kbd></span><span>Hold inne for stort kart</span>
       <span><kbd>T</kbd></span><span>Velg hvilken spiller pila peker mot</span>
       <span><kbd>M</kbd></span><span>Lyd av og på</span>
