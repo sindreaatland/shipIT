@@ -260,32 +260,34 @@ function updateShip(s, rt, t, dt) {
   }
 
   const f = { x: Math.sin(s.rot), z: Math.cos(s.rot) };
-  const hb = waveHeight(s.x + f.x * 5, s.z + f.z * 5, t);
-  const hs = waveHeight(s.x - f.x * 5, s.z - f.z * 5, t);
-  const hl = waveHeight(s.x + f.z * 2.2, s.z - f.x * 2.2, t);
-  const hr = waveHeight(s.x - f.z * 2.2, s.z + f.x * 2.2, t);
+  const hb = waveHeight(s.x + f.x * 6, s.z + f.z * 6, t);
+  const hs = waveHeight(s.x - f.x * 6, s.z - f.z * 6, t);
+  const hl = waveHeight(s.x + f.z * 2.7, s.z - f.x * 2.7, t);
+  const hr = waveHeight(s.x - f.z * 2.7, s.z + f.x * 2.7, t);
   const k = 1 - Math.exp(-dt * 5);
   const turn = Math.atan2(Math.sin(s.rot - s.prevRot), Math.cos(s.rot - s.prevRot)) / Math.max(dt, 0.001);
   s.prevRot = s.rot;
   s.lean = lerp(s.lean, clamp(turn, -1.2, 1.2) * 0.16 * (s.speed / s.stats.maxSpeed), k);
   view.root.position.set(s.x, lerp(view.root.position.y, ((hb + hs + hl + hr) / 4) * 0.85, k * 1.5), s.z);
   view.root.rotation.y = s.rot;
-  view.tilt.rotation.x = lerp(view.tilt.rotation.x, Math.atan2(hs - hb, 10) * 0.8, k);
-  view.tilt.rotation.z = lerp(view.tilt.rotation.z, Math.atan2(hl - hr, 4.4) * 0.6 + s.lean, k);
+  view.tilt.rotation.x = lerp(view.tilt.rotation.x, Math.atan2(hs - hb, 12) * 0.8, k);
+  view.tilt.rotation.z = lerp(view.tilt.rotation.z, Math.atan2(hl - hr, 5.4) * 0.6 + s.lean, k);
 
   const full = clamp(s.speed / s.stats.maxSpeed, 0, 1);
   for (const m of view.sails) m.scale.z = lerp(m.scale.z, 0.2 + 0.8 * full, k * 0.5);
-  view.flag.rotation.y = Math.PI / 2 + Math.sin(t * 3.1 + s.id) * 0.3;
-  view.pennant.rotation.y = Math.PI / 2 + Math.sin(t * 4.3 + s.id * 2) * 0.35;
+  view.flags.forEach((flag, i) => {
+    // Vinden kommer aktenfra og fyller seilene, så flaggene blåser framover og litt til siden.
+    flag.rotation.y = -Math.PI / 2 + 0.45 + Math.sin(t * (3.1 + i * 0.6) + s.id + i * 2) * 0.28;
+  });
   drawLabel(s);
 
   // Kjølvann: skum akter og ved baugen, tettere jo fortere det går.
   s.wake += Math.abs(s.speed) * dt * 0.9;
   while (s.wake > 1) {
     s.wake -= 1;
-    fx.wake(s.x - f.x * 7, s.z - f.z * 7, 1.2);
+    fx.wake(s.x - f.x * 8.6, s.z - f.z * 8.6, 1.3);
     const side = Math.random() < 0.5 ? 1 : -1;
-    fx.wake(s.x + f.x * 4 + f.z * side * 2.4, s.z + f.z * 4 - f.x * side * 2.4, 0.5);
+    fx.wake(s.x + f.x * 5.5 + f.z * side * 2.7, s.z + f.z * 5.5 - f.x * side * 2.7, 0.5);
   }
 }
 
@@ -380,7 +382,7 @@ function handleEvent(e, time, fresh) {
         scene.add(mesh);
         state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh });
         const sp = Math.hypot(vx, vz);
-        fx.muzzle(x, y + 0.4, z, vx / sp, vz / sp);
+        fx.muzzle(x, y - 0.6, z, vx / sp, vz / sp);
       }
       sfx.cannon(distToMe(balls[0][1], balls[0][3]));
       break;

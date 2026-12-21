@@ -4,7 +4,7 @@ export const WORLD = 600; // halv bredde på kartet
 export const GRAVITY = 30;
 export const BALL_VY = 10; // startfart oppover for kanonkuler
 export const CANNON_Y = 2.3; // høyde kanonene skyter fra
-export const SHIP_HALF_LEN = 5.5;
+export const SHIP_HALF_LEN = 6.5;
 export const MAX_PLAYERS = 24;
 
 // Rekkefølgen her er også rekkefølgen i nivå-arrayet (lv) og hurtigtastene 1–6.
@@ -37,7 +37,7 @@ export function cannonRange(st) {
 
 // Kanonenes plassering langs skroget (lokal z), likt på server og klient.
 export function cannonOffset(i, n) {
-  return n === 1 ? 0 : -3.8 + (7.2 * i) / (n - 1);
+  return (i - (n - 1) / 2) * 1.9 - 0.2;
 }
 
 export function mulberry32(seed) {

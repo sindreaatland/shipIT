@@ -298,8 +298,8 @@ export class Game {
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const d = Math.hypot(dx, dz) || 1;
-        if (d < 9) {
-          const push = (9 - d) / 2;
+        if (d < 10.5) {
+          const push = (10.5 - d) / 2;
           a.x -= (dx / d) * push;
           a.z -= (dz / d) * push;
           b.x += (dx / d) * push;
@@ -326,9 +326,9 @@ export class Game {
         owner: s.id,
         dmg: st.damage,
         age: 0,
-        x: s.x + fx * off + Math.sin(a) * 2.4,
+        x: s.x + fx * off + Math.sin(a) * 3,
         y: CANNON_Y,
-        z: s.z + fz * off + Math.cos(a) * 2.4,
+        z: s.z + fz * off + Math.cos(a) * 3,
         vx: Math.sin(a) * v,
         vy: BALL_VY,
         vz: Math.cos(a) * v,
@@ -369,7 +369,7 @@ export class Game {
         const along = clamp(dx * fx + dz * fz, -SHIP_HALF_LEN - 1, SHIP_HALF_LEN + 1);
         const px = dx - fx * along;
         const pz = dz - fz * along;
-        if (px * px + pz * pz < 3.2 * 3.2) {
+        if (px * px + pz * pz < 3.5 * 3.5) {
           this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z)]);
           this.damage(s, b.dmg, b.owner);
           return true;
