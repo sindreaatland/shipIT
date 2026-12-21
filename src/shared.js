@@ -19,7 +19,7 @@ export const UPGRADES = [
   { key: 'repair', name: 'Tømmermann', desc: 'Reparerer skroget raskere', costs: [50, 120, 240, 420, 700] },
   // Forråd (`stock`): nivået er hvor mange man har om bord. De kjøpes én og én og brukes opp.
   { key: 'kegs', name: 'Krutttønne', desc: 'Mine du slipper bak skipet', costs: [40, 40, 40, 40, 40], stock: true },
-  { key: 'oil', name: 'Brennende olje', desc: 'Flammer i kjølvannet ditt', costs: [80], stock: true },
+  { key: 'oil', name: 'Brennende olje', desc: 'Flammer i kjølvannet ditt', costs: [200], stock: true },
   { key: 'ship', name: 'Større skute', desc: 'Flere kanoner, høyere tak', costs: [1000, 2500] },
 ];
 export const UPGRADE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B'];

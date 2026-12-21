@@ -60,7 +60,8 @@ Sju oppgraderinger, to slags forråd og tre skipsklasser, alle definert i `src/s
   skip seiler på dem. Eieren kan seile over sine egne, og de kan skytes i lufta.
 - **Brennende olje:** bare én om bord om gangen. Oljen renner ut bak skipet i fem sekunder og legger et
   brennende spor, halvannen skipsbredde bredt. Hver bit brenner i fem sekunder, og skip som ligger i
-  flammene mister skrog til de er ute av dem.
+  flammene mister skrog til de er ute av dem. Én olje koster som fem tønner og gjør omtrent like mye
+  skade på ett skip som følger etter, men den tar alle som seiler i sølet.
 - **Større skute:** korvett → fregatt → galeon. Hver klasse er større, har mer skrog og én kanon til per
   side, og lar oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
 

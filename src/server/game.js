@@ -35,7 +35,9 @@ const MINE_LIFE = 90;
 const MINE_BLAST = 9;
 const MINE_DAMAGE = 60;
 const MINE_RELOAD = 1; // sekunder mellom hver tønne
-const OIL_DPS = 12; // skade per sekund for skip som ligger i flammene
+// Én olje skal være verdt omtrent like mye som fem krutttønner. Et skip som følger rett bak gjennom
+// hele sølet tar rundt 150, som to–tre tønnetreff, men oljen tar alle som seiler i den.
+const OIL_DPS = 25; // skade per sekund for skip som ligger i flammene
 const OIL_STEP = 3; // avstand mellom flekkene i sølet
 
 const rand = (a, b) => a + Math.random() * (b - a);

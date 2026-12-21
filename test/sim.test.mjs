@@ -177,12 +177,12 @@ const run = (g, secs) => {
   ev.push(...run(g, 6));
   assert.ok(ev.filter((e) => e[0] === 'o').length > 15, 'oljen legger et spor bak skipet');
   assert.ok(g.oil.length > 0 && g.oil.every((o) => o.z > 5), 'de første flekkene har brent ut, og det kommer ingen nye');
-  assert.ok(b.hp < b.st.maxHp - 20, 'skipet bak tar skade i flammene');
+  assert.ok(b.dead || b.hp < b.st.maxHp - 60, 'skipet bak tar stor skade i flammene');
   assert.equal(a.hp, a.st.maxHp, 'den som helte ut oljen går fri');
   assert.equal(c.hp, c.st.maxHp, 'skip utenfor sølet går fri');
   run(g, 6);
   assert.equal(g.oil.length, 0, 'sølet brenner ut');
-  assert.equal(g.snapshot().s.find((s) => s[0] === b.id)[7], 0, 'brannen slukner utenfor flammene');
+  assert.ok(!g.snapshot().s.find((s) => s[0] === b.id)?.[7], 'brannen slukner utenfor flammene');
 }
 
 // Kulene lander omtrent der cannonRange sier.
