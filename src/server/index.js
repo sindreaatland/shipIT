@@ -52,7 +52,7 @@ export class GameRoom extends DurableObject {
         this.timer = setInterval(() => this.tick(), TICK_MS);
       }
     } else if (c.id && m.t === 'in') {
-      this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr);
+      this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb);
     } else if (c.id && m.t === 'buy') {
       this.game.buy(c.id, m.k | 0);
     }

@@ -1,6 +1,7 @@
 // Hav med Gerstner-bølger. Den samme bølgesummen brukes i shaderen og i waveHeight(),
 // slik at skip, mynter og tønner flyter på bølgene som faktisk tegnes.
 import * as THREE from 'three';
+import { sceneColor } from './pixel.js';
 
 const G = 9.8;
 const STEEP = 0.55;
@@ -75,13 +76,15 @@ void main() {
 
 const FRAG = /* glsl */ `
 ${COMMON}
+#define NT 6
 uniform samplerCube uEnv;
 uniform vec3 uSunDir;
-uniform vec3 uSunColor;
 uniform vec3 uIslands[NI]; // x, z, radius
-uniform vec3 uDeep;
-uniform vec3 uScatter;
-uniform vec3 uShallow;
+uniform vec3 uTones[NT]; // dypt vann, mørk → lys
+uniform vec3 uFoam;
+uniform vec3 uGlint;
+
+const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -94,17 +97,14 @@ float vnoise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-float fbm(vec2 p) {
-  float s = 0.0, a = 0.5;
-  for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + 17.0; a *= 0.5; }
-  return s;
-}
 
 void main() {
   vec3 toCam = cameraPosition - vWorld;
   float dist = length(toCam);
   vec3 V = toCam / dist;
   float hd = length(vBase - cameraPosition.xz);
+  ivec2 px = ivec2(mod(gl_FragCoord.xy, 4.0));
+  float dith = (BAYER[px.y * 4 + px.x] + 0.5) / 16.0;
 
   // Analytisk normal fra bølgesummen, per piksel.
   vec3 n = vec3(0.0, 1.0, 0.0);
@@ -120,61 +120,46 @@ void main() {
     crest += q;
     h += w.w * fade * s;
   }
-
-  // Små krusninger: to lag støy som driver i hver sin retning.
-  float df = 1.0 / (1.0 + dist * 0.012);
-  vec2 q1 = vBase * 0.4 + uTime * vec2(0.32, 0.2);
-  vec2 q2 = vBase * 1.3 + uTime * vec2(-0.45, 0.55);
-  const float e = 0.12;
-  float a0 = fbm(q1), b0 = fbm(q2);
-  vec2 g = vec2(fbm(q1 + vec2(e, 0.0)) - a0, fbm(q1 + vec2(0.0, e)) - a0)
-         + vec2(fbm(q2 + vec2(e, 0.0)) - b0, fbm(q2 + vec2(0.0, e)) - b0) * 0.45;
-  n.xz -= g / e * 0.32 * df;
   n = normalize(n);
 
-  // Grunt vann og brenning rundt øyene.
-  float shallow = 0.0, shore = 0.0;
+  // Brenning rundt øyene.
+  float area = vnoise(vBase * 0.02 + uTime * 0.012);
+  float shore = 0.0;
   for (int i = 0; i < NI; i++) {
     vec3 isl = uIslands[i];
     if (isl.z <= 0.0) continue;
     float d = length(vWorld.xz - isl.xy);
-    shallow = max(shallow, 1.0 - smoothstep(isl.z * 0.8, isl.z * 1.75, d));
-    float lap = d - isl.z * 0.9 - 2.0 - sin(uTime * 0.9 + d * 0.35 + a0 * 6.0) * 1.6;
-    shore = max(shore, (1.0 - smoothstep(0.0, 5.0, lap)) * step(-6.0, lap));
+    // To skumlinjer som ruller inn mot stranda.
+    float lap = d - isl.z * 0.9 - 1.5 - sin(uTime * 0.9 + d * 0.35 + area * 12.0) * 1.6;
+    shore = max(shore, step(0.0, lap) * step(lap, 1.6) + step(4.2, lap) * step(lap, 5.0) * step(0.5, vnoise(vBase * 0.3 + uTime * 0.2)));
   }
 
-  vec3 skyUp = textureCube(uEnv, vec3(0.0, 1.0, 0.0)).rgb;
-  float sunUp = max(uSunDir.y, 0.05);
-  vec3 light = skyUp + uSunColor * sunUp * 0.35;
+  // Lysheten velger tone: bølgetopper og sider som vender mot sola er lyse, daler og skyggesider mørke.
+  // Små krusninger tegnes som korte streker på tvers av vinden.
+  float near = 1.0 - smoothstep(120.0, 420.0, hd);
+  float ripple = vnoise(vec2(vBase.x * 0.26 + vBase.y * 0.1, vBase.y * 1.15 - vBase.x * 0.3) + uTime * vec2(0.5, 0.3));
+  float lit = dot(n.xz, normalize(uSunDir.xz));
+  float fres = pow(1.0 - max(dot(n, V), 0.0), 3.0);
+  float v = 0.34 + h * 0.13 + lit * 0.7 + (area - 0.5) * 0.3 + fres * 0.3
+          + step(0.74, ripple) * 0.17 * near - step(ripple, 0.2) * 0.12 * near;
+  v = clamp(v, 0.0, 0.999) * float(NT - 1);
+  float base = floor(v);
+  int tone = int(base) + (clamp((v - base - 0.5) * 2.4 + 0.5, 0.0, 1.0) > dith ? 1 : 0);
+  vec3 col = uTones[tone];
 
-  // Vannets egenfarge: mørkt i dypet, lysere der sola skinner gjennom bølgetoppene.
-  float toSun = max(dot(-V.xz, normalize(uSunDir.xz)), 0.0);
-  float lift = clamp(h * 0.4 + 0.3, 0.0, 1.0) * (0.45 + 0.9 * toSun * toSun);
-  vec3 body = (uDeep + uScatter * lift) * light;
-  body = mix(body, uShallow * light, shallow * 0.85);
-
-  float ndv = max(dot(n, V), 0.0);
-  float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-  fres *= 1.0 - shallow * 0.35;
-  vec3 R = reflect(-V, n);
-  R.y = abs(R.y) + 0.03 + min(dist * 0.00012, 0.2);
-  vec3 refl = textureCube(uEnv, normalize(R)).rgb;
-  vec3 col = mix(body, refl, fres);
-
+  // Solglimt: enkeltpiksler som blinker i solgata.
   vec3 H = normalize(V + uSunDir);
-  float nh = max(dot(n, H), 0.0);
-  col += uSunColor * (pow(nh, 500.0) * 1.6 + pow(nh, 60.0) * 0.012);
+  vec3 ng = normalize(n + vec3(ripple - 0.5, 0.0, area - 0.5) * 0.25);
+  if (pow(max(dot(ng, H), 0.0), 220.0) > 0.55) col = uGlint;
 
-  // Skum på bølgetopper og langs strendene.
-  float fn = fbm(vBase * 0.55 + uTime * 0.06);
-  float foam = smoothstep(0.2, 0.42, crest + (fn - 0.5) * 0.4) * (0.55 + 0.45 * vnoise(vBase * 2.6 + uTime * 0.3));
-  foam *= 1.0 - smoothstep(150.0, 500.0, hd);
-  foam = max(foam, shore * (0.5 + 0.5 * fn));
-  col = mix(col, light * 0.95, clamp(foam, 0.0, 1.0) * 0.9);
+  // Skum på bølgetoppene og langs strendene, med hard kant.
+  float fn = vnoise(vBase * 0.45 + uTime * 0.07);
+  float foam = crest + (fn - 0.5) * 0.42 - smoothstep(180.0, 520.0, hd) * 0.3;
+  if (foam > 0.34 + dith * 0.07 || shore > 0.5) col = uFoam;
 
   // Gli over i himmelen ved horisonten så havkanten ikke synes.
   vec3 hz = textureCube(uEnv, normalize(vec3(-V.x, 0.035, -V.z))).rgb;
-  col = mix(col, hz, smoothstep(500.0, 3000.0, dist));
+  col = mix(col, hz, smoothstep(600.0, 3000.0, dist));
 
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -212,7 +197,7 @@ function oceanGeometry(rings = 256, segs = 256, radius = 3600) {
   return g;
 }
 
-export function createOcean({ envMap, sunDir, sunColor, islands }) {
+export function createOcean({ envMap, sunDir, islands }) {
   const isl = [];
   for (let i = 0; i < MAX_ISLANDS; i++) {
     const o = islands[i];
@@ -227,11 +212,10 @@ export function createOcean({ envMap, sunDir, sunColor, islands }) {
       uWaves: { value: WAVES.map((w) => new THREE.Vector4(w.dx, w.dz, w.k, w.a)) },
       uEnv: { value: envMap },
       uSunDir: { value: sunDir },
-      uSunColor: { value: sunColor },
       uIslands: { value: isl },
-      uDeep: { value: new THREE.Color(0.012, 0.075, 0.13) },
-      uScatter: { value: new THREE.Color(0.02, 0.3, 0.3) },
-      uShallow: { value: new THREE.Color(0.08, 0.62, 0.55) },
+      uTones: { value: ['#0d2b55', '#123c73', '#18508f', '#2168ab', '#3284c6', '#58a8de'].map(sceneColor) },
+      uFoam: { value: sceneColor('#eaf6ff') },
+      uGlint: { value: sceneColor('#fff6d8') },
     },
   });
   const mesh = new THREE.Mesh(oceanGeometry(), material);

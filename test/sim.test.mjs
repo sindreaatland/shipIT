@@ -28,6 +28,8 @@ const run = (g, secs) => {
   const a = g.addPlayer('A');
   const b = g.addPlayer('B');
   g.coins.clear();
+  g.barrels.clear(); // ingen tønner eller nye mynter som tilfeldig gir gull underveis
+  g.spawnTimer = -1e9;
   for (const s of [...g.ships.values()]) if (s.ai) g.ships.delete(s.id);
   const place = () => {
     Object.assign(a, { x: 0, z: -300, rot: 0, speed: 0 });
@@ -138,4 +140,107 @@ const run = (g, secs) => {
   assert.ok(fired, 'marinen skyter på en ettersøkt pirat');
 }
 
+// Medvind gir høyere toppfart enn motvind.
+{
+  const top = (wind) => {
+    const g = new Game();
+    g.islands.length = 0;
+    g.ships.clear();
+    g.wind = g.windTarget = wind;
+    g.windHold = 1e9;
+    const a = g.addPlayer('A');
+    Object.assign(a, { x: 0, z: 0, rot: 0 });
+    g.setInput(a.id, 1, 0, false, false);
+    run(g, 12);
+    return a.speed;
+  };
+  const tail = top(0);
+  const head = top(Math.PI);
+  assert.ok(Math.abs(tail - 20) < 0.5, `medvind ga ${tail}`);
+  assert.ok(Math.abs(head - 8.8) < 0.5, `motvind ga ${head}`);
+}
+
 console.log('ok');
+
+// Å renne baugen inn i siden på et annet skip skader begge, mest den som blir truffet, og et
+// sterkere skrog gjør rambukken hardere og mer hardfør.
+{
+  const ram = (hull) => {
+    const g = new Game();
+    g.islands.length = 0;
+    g.ships.clear();
+    g.coins.clear();
+    g.wind = g.windTarget = 0;
+    g.windHold = 1e9;
+    const a = g.addPlayer('A');
+    const b = g.addPlayer('B');
+    a.lv[0] = hull;
+    a.st = shipStats(a.lv);
+    a.hp = a.st.maxHp;
+    Object.assign(a, { x: 0, z: -40, rot: 0, speed: 18 });
+    Object.assign(b, { x: 0, z: 0, rot: Math.PI / 2, speed: 0 }); // ligger på tvers foran A
+    g.setInput(a.id, 1, 0, false, false);
+    const hit = run(g, 4).filter((e) => e[0] === 'k');
+    assert.equal(hit.length, 1, 'ett støt, ikke ny skade mens A blir liggende og skyve');
+    assert.deepEqual(hit[0].slice(1, 3), [a.id, b.id]);
+    return { toA: hit[0][5], toB: hit[0][6], a, b };
+  };
+  const weak = ram(0);
+  const strong = ram(4);
+  assert.ok(weak.toB > weak.toA * 2, `rammeren skal ta minst skade (${weak.toA} mot ${weak.toB})`);
+  assert.ok(weak.b.hp < weak.b.st.maxHp && weak.a.hp < weak.a.st.maxHp, 'begge tar skade');
+  assert.ok(strong.toB > weak.toB * 1.8, `sterkere skrog rammer hardere (${weak.toB} -> ${strong.toB})`);
+  assert.ok(strong.toA < weak.toA, `og tåler støtet bedre (${weak.toA} -> ${strong.toA})`);
+}
+
+// Jaktkanoner: én forover fra kanonnivå 2, to forover og én akterut på nivå 4.
+{
+  const shots = (cannonLv) => {
+    const g = new Game();
+    g.islands.length = 0;
+    g.ships.clear();
+    const a = g.addPlayer('A');
+    a.lv[2] = cannonLv;
+    a.st = shipStats(a.lv);
+    Object.assign(a, { x: 0, z: 0, rot: 0 });
+    g.setInput(a.id, 0, 0, false, false, true, true);
+    const fired = run(g, 0.2).filter((e) => e[0] === 'b');
+    return Object.fromEntries(fired.map((e) => [e[2], e[4]]));
+  };
+  assert.deepEqual(shots(1), {}, 'ingen jaktkanoner før nivå 2');
+  const two = shots(2);
+  assert.equal(two[2].length, 1);
+  assert.ok(two[2][0][6] > 50 && Math.abs(two[2][0][4]) < 6, 'kula går rett forover');
+  assert.equal(two[-2], undefined);
+  const four = shots(4);
+  assert.equal(four[2].length, 2);
+  assert.equal(four[-2].length, 1);
+  assert.ok(four[-2][0][6] < -50, 'akterkanonen skyter bakover');
+}
+
+// Et skip som renner inn i en øy står på grunn: det kommer ikke forover og må rygge seg løs.
+{
+  const g = new Game();
+  g.ships.clear();
+  g.islands.length = 0;
+  g.islands.push({ x: 0, z: 0, r: 40, seed: 1 });
+  g.wind = g.windTarget = 0;
+  g.windHold = 1e9;
+  const a = g.addPlayer('A');
+  Object.assign(a, { x: 0, z: -70, rot: 0, speed: 0 });
+  g.setInput(a.id, 1, 0, false, false);
+  run(g, 8);
+  assert.equal(a.aground, 1, 'skipet står på grunn med baugen');
+  assert.equal(a.speed, 0);
+  const stuck = { x: a.x, z: a.z, rot: a.rot };
+  g.setInput(a.id, 1, 1, false, false);
+  run(g, 3);
+  assert.deepEqual({ x: a.x, z: a.z, rot: a.rot }, stuck, 'full fart forover og ror hjelper ikke');
+  g.setInput(a.id, -1, 0, false, false);
+  run(g, 3);
+  assert.equal(a.aground, 0, 'rygging får skipet løs');
+  assert.ok(a.z < stuck.z - 3 && a.speed < 0, 'og det går bakover');
+  g.setInput(a.id, 1, 1, false, false);
+  run(g, 3);
+  assert.ok(a.speed > 3 && a.rot !== stuck.rot, 'deretter seiler og svinger det som før');
+}

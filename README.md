@@ -28,12 +28,29 @@ npm run deploy
 
 | Tast | Handling |
 | --- | --- |
-| W / S | Heis og rev seil |
+| W / S | Heis og rev seil. S en gang til rygger |
 | A / D | Styr |
 | Q / E | Bredside til babord / styrbord |
 | Mellomrom | Begge sider |
+| F / R | Jaktkanoner forover / akterut (kanonnivå 2 og 4) |
 | 1–6 | Kjøp oppgraderinger |
+| M | Lyd av og på |
 | Mus | Dra for å se rundt, rull for å zoome |
+
+Vinden dreier sakte: medvind gir 125 % fart, motvind 55 %. Skip som støter sammen tar skade, og den
+som renner baugen inn i den andre gir mest og tar minst. Skrogoppgraderinger gjør rambukken sterkere.
+Renner du inn i en øy, står skipet på grunn til du rygger løs.
+
+## Musikk
+
+Bakgrunnsmusikken ligger ikke i repoet. Cloudflare tar maks 25 MiB per fil, så en MP3 deles i biter
+som spillet spiller etter hverandre i løkke:
+
+```bash
+node scripts/split-music.mjs sti/til/musikk.mp3
+```
+
+Bitene havner i `public/music/` (utelatt fra git) og følger med ved neste `npm run deploy`.
 
 ## Test
 

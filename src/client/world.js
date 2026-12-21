@@ -67,6 +67,8 @@ export function createSky(renderer, scene) {
   };
 }
 
+const BEACH_Y = 2.5;
+
 // Høydeprofil for en øy i lokale koordinater. Strandlinjen ligger rundt 0.9 r, som på serveren.
 function islandShape(isl) {
   const rnd = mulberry32(isl.seed);
@@ -74,23 +76,27 @@ function islandShape(isl) {
   const p2 = rnd() * 6.28;
   const p3 = rnd() * 6.28;
   const hill = isl.r * (0.26 + rnd() * 0.2);
-  const BEACH = 0.3;
+  const SHORE = 0.1; // strandkanten stiger bratt opp av sjøen
+  const HILL = 0.52; // innenfor ligger åsen, utenfor en bred sandstrand
   return (x, z) => {
     const d = Math.hypot(x, z);
     const ang = Math.atan2(z, x);
     const edge = isl.r * 0.9 * (1 + 0.045 * Math.sin(ang * 3 + p1) + 0.03 * Math.sin(ang * 5 + p2));
     const t = d / edge;
     if (t >= 1) return Math.max(-5, -(t - 1) * isl.r * 0.4);
-    if (t > 1 - BEACH) return ((1 - t) / BEACH) * 1.5;
-    const k = 1 - t / (1 - BEACH);
+    // Sanden ligger over de høyeste bølgene (BEACH_Y), så stranda er tørr og synlig.
+    if (t > 1 - SHORE) return ((1 - t) / SHORE) * BEACH_Y;
+    const dunes = 0.35 * Math.sin(x * 0.31 + p2) * Math.cos(z * 0.27 + p3);
+    if (t > HILL) return BEACH_Y + ((1 - SHORE - t) / (1 - SHORE - HILL)) * 0.9 + dunes * Math.min(1, (1 - SHORE - t) * 12);
+    const k = 1 - t / HILL;
     const bumps =
       1 + 0.28 * Math.sin(x * 0.19 + p3) * Math.cos(z * 0.16 + p1) + 0.12 * Math.sin(x * 0.47 + p2) * Math.sin(z * 0.41 + p3);
-    return 1.5 + hill * k * k * (3 - 2 * k) * bumps;
+    return BEACH_Y + 0.9 + dunes * (1 - k) + hill * k * k * (3 - 2 * k) * bumps;
   };
 }
 
-const SAND = new THREE.Color(0xe9d7a0);
-const WET = new THREE.Color(0xb9a274);
+const SAND = new THREE.Color(0xf0c768);
+const WET = new THREE.Color(0xc79a4e);
 const GRASS = new THREE.Color(0x5f9c3e);
 const JUNGLE = new THREE.Color(0x356f31);
 const ROCK = new THREE.Color(0x8b8475);
@@ -110,10 +116,10 @@ function islandGeometry(isl, height, rnd) {
       const z = Math.sin(a) * r;
       const h = height(x, z);
       pos.push(x, h, z);
-      if (h < 0.25) c.copy(WET);
-      else if (h < 1.7) c.copy(SAND);
-      else if (h < 3.4) c.copy(SAND).lerp(GRASS, (h - 1.7) / 1.7);
-      else c.copy(GRASS).lerp(JUNGLE, Math.min(1, (h - 3.4) / 8));
+      if (h < 0.8) c.copy(WET);
+      else if (h < 4.2) c.copy(SAND);
+      else if (h < 6) c.copy(SAND).lerp(GRASS, (h - 4.2) / 1.8);
+      else c.copy(GRASS).lerp(JUNGLE, Math.min(1, (h - 6) / 8));
       if (h > 15) c.lerp(ROCK, Math.min(1, (h - 15) / 5));
       c.multiplyScalar(0.92 + rnd() * 0.16);
       col.push(c.r, c.g, c.b);
@@ -124,7 +130,7 @@ function islandGeometry(isl, height, rnd) {
     for (let j = 0; j < SEGS; j++) {
       const a = i * SEGS + j;
       const b = i * SEGS + ((j + 1) % SEGS);
-      idx.push(a, a + SEGS, b, b, a + SEGS, b + SEGS);
+      idx.push(a, b, a + SEGS, b, b + SEGS, a + SEGS); // mot klokka sett ovenfra, så oversiden tegnes
     }
   }
   const g = new THREE.BufferGeometry();
@@ -207,11 +213,12 @@ export function createIslands(islands) {
     const palms = Math.floor(isl.r / 3.2);
     for (let i = 0; i < palms; i++) {
       const a = rnd() * 6.28;
-      const d = isl.r * (0.2 + rnd() * 0.52);
+      const d = isl.r * (0.4 + rnd() * 0.36);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
       const y = height(x, z);
-      if (y > 1.1 && y < 14) addPalm(isl.x + x, y, isl.z + z, rnd, trunks, leaves);
+      // Palmene står bare på tørr sand, aldri i vannkanten eller ute i sjøen.
+      if (y >= BEACH_Y && y < 6) addPalm(isl.x + x, y, isl.z + z, rnd, trunks, leaves);
     }
     const stones = 4 + Math.floor(rnd() * 5);
     for (let i = 0; i < stones; i++) {

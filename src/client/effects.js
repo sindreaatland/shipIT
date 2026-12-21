@@ -1,4 +1,4 @@
-// Partikler (røyk, ild, sprut, skum) i ett enkelt draw call, pluss syntetisk lyd.
+// Partikler (røyk, ild, sprut, skum) i ett enkelt draw call, og vrakrester som flyter på vannet.
 import * as THREE from 'three';
 import { waveHeight } from './ocean.js';
 
@@ -39,15 +39,19 @@ export class Particles {
       fragmentShader: /* glsl */ `
         varying vec4 vColor;
         varying float vAdd;
+        const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
         void main() {
           float d = length(gl_PointCoord - 0.5) * 2.0;
-          float a = smoothstep(1.0, 0.25, d) * vColor.a;
-          // Røyk og skum løftes til scenens lysnivå; ild (vAdd = 1) er allerede HDR.
-          gl_FragColor = vec4(vColor.rgb * mix(2.4, 1.0, vAdd), 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-          // Forhåndsmultiplisert alfa etter tonemapping: vAdd = 1 gir ren additiv blanding, 0 vanlig.
-          gl_FragColor = vec4(gl_FragColor.rgb * a, a * (1.0 - vAdd));
+          if (d > 1.0) discard;
+          if (vAdd > 0.5) {
+            // Ild og glimt legges oppå bildet (additivt) med hard kant.
+            gl_FragColor = vec4(vColor.rgb * vColor.a, 0.0);
+          } else {
+            // Røyk, skum og sprut er dekkende piksler i rutemønster i stedet for gjennomsiktige skyer.
+            ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0));
+            if (vColor.a * (1.25 - d * d * 0.6) < (BAYER[p.y * 4 + p.x] + 0.5) / 16.0) discard;
+            gl_FragColor = vec4(vColor.rgb * 2.4, 1.0);
+          }
         }`,
       transparent: !surface,
       depthTest: !surface,
@@ -116,8 +120,8 @@ export class Particles {
     for (let i = 0; i < 4; i++) {
       this.spawn(x + dx * i * 0.5, y, z + dz * i * 0.5, dx * 8, 0, dz * 8, 0.14, 1.6, 3.4 - i * 0.5, 3.0, 1.5, 0.4, 1, 1);
     }
-    for (let i = 0; i < 7; i++) {
-      const sp = rand(4, 16);
+    for (let i = 0; i < 10; i++) {
+      const sp = rand(4, 18);
       const g = rand(0.55, 0.85);
       this.spawn(x, y, z, dx * sp + rand(-2, 2), rand(0.5, 3), dz * sp + rand(-2, 2), rand(1.2, 2.4), 1.2, rand(4, 6.5), g, g, g, 0.5, 0, -0.6, 2.2);
     }
@@ -182,6 +186,37 @@ export class Particles {
     this.foam.spawn(x + rand(-4, 4), 0, z + rand(-5, 5), 0, 0, 0, rand(0.6, 1.4), 1, rand(2.5, 4), 0.92, 0.97, 1, 0.45, 0, 0, 0, 1);
   }
 
+  // Røyk fra et skadet skip: lys ved små skader, svart og tett når det brenner. Den stiger over mastene
+  // og driver av med vinden (wx, wz).
+  smoke(x, y, z, dark, wx, wz) {
+    const g = dark ? rand(0.012, 0.045) : rand(0.1, 0.17);
+    this.spawn(x + rand(-1, 1), y, z + rand(-1, 1), wx + rand(-1, 1), rand(5, 9), wz + rand(-1, 1), rand(2.6, 4.2), 1.6, rand(6, 10), g, g, g, dark ? 1 : 0.85, 0, -0.5, 0.35);
+  }
+
+  fire(x, y, z) {
+    this.spawn(x + rand(-0.7, 0.7), y, z + rand(-0.7, 0.7), rand(-0.6, 0.6), rand(4, 9), rand(-0.6, 0.6), rand(0.3, 0.6), rand(2.0, 3.0), 0.5, 3.2, rand(1.0, 1.9), 0.25, 1, 1);
+  }
+
+  // Sjøsprøyt som slår opp fra baugen.
+  spray(x, y, z, dx, dz) {
+    for (let i = 0; i < 3; i++) {
+      this.spawn(x, y, z, dx * rand(2, 7) + rand(-1.5, 1.5), rand(3, 8), dz * rand(2, 7) + rand(-1.5, 1.5), rand(0.4, 0.8), 0.6, rand(1.0, 1.7), 0.88, 0.95, 1, 0.8, 0, 24, 0.4);
+    }
+  }
+
+  // Vindkast: korte skumstriper som driver med vinden over vannflaten.
+  gust(x, z, vx, vz) {
+    this.foam.spawn(x, 0, z, vx, 0, vz, rand(0.9, 1.6), 0.5, 0.9, 0.86, 0.94, 1, 0.5, 0, 0, 0, 1);
+  }
+
+  // Skumring som brer seg der et skip går ned.
+  ring(x, z, r) {
+    for (let i = 0; i < 14; i++) {
+      const a = rand(0, 6.28);
+      this.foam.spawn(x + Math.cos(a) * r, 0, z + Math.sin(a) * r, Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5, rand(1, 1.8), 1.4, 3, 0.9, 0.96, 1, 0.6, 0, 0, 0.5, 1);
+    }
+  }
+
   sparkle(x, y, z) {
     for (let i = 0; i < 10; i++) {
       const a = rand(0, 6.28);
@@ -190,88 +225,65 @@ export class Particles {
   }
 }
 
-// ---------- lyd ----------
+// Planker og vrakgods: kastes ut ved treff og senkninger, flyter en stund og synker så.
+export class Debris {
+  constructor(max = 80) {
+    this.mesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1.7, 0.2, 0.45),
+      new THREE.MeshStandardMaterial({ color: 0x7c5632, roughness: 0.9 }),
+      max,
+    );
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
+    this.items = Array.from({ length: max }, () => ({ life: 0 }));
+    this.next = 0;
+    this.dummy = new THREE.Object3D();
+    this.dummy.scale.setScalar(0);
+    this.dummy.updateMatrix();
+    for (let i = 0; i < max; i++) this.mesh.setMatrixAt(i, this.dummy.matrix);
+  }
 
-let ctx = null;
-let noise = null;
+  burst(x, y, z, count, power) {
+    for (let n = 0; n < count; n++) {
+      const a = rand(0, 6.28);
+      const sp = rand(0.3, 1) * power;
+      Object.assign(this.items[this.next++ % this.items.length], {
+        life: rand(6, 11), floating: false, size: rand(0.5, 1.2),
+        x, y, z, vx: Math.cos(a) * sp, vy: rand(0.5, 1.2) * power, vz: Math.sin(a) * sp,
+        rx: rand(0, 6.28), ry: rand(0, 6.28), rz: rand(0, 6.28), spin: rand(-7, 7),
+      });
+    }
+  }
 
-export function initAudio() {
-  if (ctx) return;
-  try {
-    ctx = new AudioContext();
-    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  } catch {
-    ctx = null;
+  update(dt, t) {
+    const d = this.dummy;
+    this.items.forEach((it, i) => {
+      if (it.life <= 0) return;
+      it.life -= dt;
+      const sea = waveHeight(it.x, it.z, t);
+      if (!it.floating) {
+        it.vy -= 26 * dt;
+        it.x += it.vx * dt;
+        it.y += it.vy * dt;
+        it.z += it.vz * dt;
+        it.rx += it.spin * dt;
+        it.rz += it.spin * 0.6 * dt;
+        if (it.y < sea && it.vy < 0) it.floating = true;
+      } else {
+        // Flyter flatt, vugger litt, og glir under de siste sekundene.
+        it.x += it.vx * 0.1 * dt;
+        it.z += it.vz * 0.1 * dt;
+        it.y = sea + 0.08 - Math.max(0, 1.5 - it.life) * 1.2;
+        it.rx = Math.sin(t * 1.7 + i) * 0.2;
+        it.rz = Math.cos(t * 1.3 + i) * 0.2;
+      }
+      d.position.set(it.x, it.y, it.z);
+      d.rotation.set(it.rx, it.ry, it.rz);
+      d.scale.setScalar(it.life > 0 ? it.size : 0);
+      d.updateMatrix();
+      this.mesh.setMatrixAt(i, d.matrix);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
-
-function burst(vol, dur, f0, f1) {
-  const src = ctx.createBufferSource();
-  src.buffer = noise;
-  src.playbackRate.value = rand(0.7, 1.2);
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.setValueAtTime(f0, ctx.currentTime);
-  lp.frequency.exponentialRampToValueAtTime(f1, ctx.currentTime + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(vol, ctx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
-  src.connect(lp).connect(g).connect(ctx.destination);
-  src.start();
-  src.stop(ctx.currentTime + dur);
-}
-
-function tone(freq, vol, dur, delay = 0) {
-  const o = ctx.createOscillator();
-  o.type = 'sine';
-  o.frequency.value = freq;
-  const g = ctx.createGain();
-  const t = ctx.currentTime + delay;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(ctx.destination);
-  o.start(t);
-  o.stop(t + dur);
-}
-
-// dist er avstanden fra lytteren; lyder langt unna blir svakere.
-const falloff = (dist) => 1 / (1 + (dist / 70) ** 2);
-
-export const sfx = {
-  cannon(dist) {
-    if (!ctx) return;
-    const v = falloff(dist);
-    if (v < 0.02) return;
-    burst(0.7 * v, 0.7, 900, 60);
-    tone(rand(55, 70), 0.5 * v, 0.35);
-  },
-  hit(dist) {
-    if (!ctx) return;
-    const v = falloff(dist);
-    if (v > 0.02) burst(0.5 * v, 0.25, 2600, 300);
-  },
-  splash(dist) {
-    if (!ctx) return;
-    const v = falloff(dist);
-    if (v > 0.05) burst(0.12 * v, 0.4, 3000, 600);
-  },
-  sink(dist) {
-    if (!ctx) return;
-    const v = falloff(dist);
-    if (v > 0.02) burst(0.9 * v, 1.6, 700, 40);
-  },
-  coin() {
-    if (!ctx) return;
-    tone(1318, 0.12, 0.12);
-    tone(1760, 0.12, 0.25, 0.07);
-  },
-  buy() {
-    if (!ctx) return;
-    tone(523, 0.12, 0.15);
-    tone(659, 0.12, 0.15, 0.09);
-    tone(784, 0.14, 0.3, 0.18);
-  },
-};

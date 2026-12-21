@@ -1,3 +1,5 @@
 node_modules
 .wrangler
 public/game.js
+# Musikken er stor og ligger bare på Cloudflare, ikke i repoet (se scripts/split-music.mjs)
+public/music/

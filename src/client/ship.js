@@ -2,7 +2,7 @@
 // Skroget er et lukket skall: ytterhud, rekke, innside av skansekledningen, tre dekk, skott og akterspeil.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { cannonOffset, shipStats } from '../shared.js';
+import { cannonOffset, shipStats, mulberry32 } from '../shared.js';
 
 const LEN = 16;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -432,6 +432,35 @@ function sailTexture(base, stripe) {
   });
 }
 
+// Hull i seilene etter kuler: hvitt er duk, svart er borte. Nivå 2 er fillete også i underkant.
+function tornTexture(level) {
+  const tex = canvasTexture(`torn${level}`, 64, 64, (ctx) => {
+    const rnd = mulberry32(level * 77);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#000';
+    for (let i = 0; i < (level === 1 ? 5 : 11); i++) {
+      const x = 6 + rnd() * 52;
+      const y = 6 + rnd() * 52;
+      const r = 2.5 + rnd() * (level === 1 ? 2.5 : 5);
+      ctx.beginPath();
+      for (let k = 0; k < 7; k++) ctx.lineTo(x + Math.cos(k * 0.9) * r * (0.5 + rnd()), y + Math.sin(k * 0.9) * r * (0.5 + rnd()));
+      ctx.fill();
+    }
+    if (level === 2) {
+      for (let x = 0; x < 64; x += 7) {
+        ctx.beginPath();
+        ctx.moveTo(x, 64);
+        ctx.lineTo(x + 3.5, 64 - 5 - rnd() * 12);
+        ctx.lineTo(x + 7, 64);
+        ctx.fill();
+      }
+    }
+  });
+  tex.magFilter = THREE.NearestFilter;
+  return tex;
+}
+
 function flagTexture(kind) {
   return canvasTexture(`flag${kind}`, 128, 80, (ctx) => {
     if (kind === 'p') {
@@ -498,6 +527,7 @@ export function buildShip(kind, color, lv) {
   const root = new THREE.Group(); // posisjon og kurs
   const tilt = new THREE.Group(); // stamp og rull fra bølgene
   root.add(tilt);
+  let damage = 0;
   const owned = []; // geometri og materialer som må frigjøres med skipet
   const own = (material) => (owned.push(material), material);
   const add = (geometry, material, cast = true) => {
@@ -510,7 +540,8 @@ export function buildShip(kind, color, lv) {
   };
 
   // ----- skrog, akterspeil, dekk og skott -----
-  add(hullGeometry(), own(new THREE.MeshStandardMaterial({ map: hullTexture(kind, trim, st.cannons), roughness: 0.78, side: THREE.DoubleSide })));
+  const hullMat = own(new THREE.MeshStandardMaterial({ map: hullTexture(kind, trim, st.cannons), roughness: 0.78, side: THREE.DoubleSide }));
+  add(hullGeometry(), hullMat);
   add(
     transomGeometry(),
     own(
@@ -717,6 +748,16 @@ export function buildShip(kind, color, lv) {
       guns.push(new THREE.BoxGeometry(0.9, 0.36, 0.62).translate(sx * (x - 0.95), 1.36, z));
     }
   }
+  // Jaktkanoner: side om side på bakken forut, og én over hekken.
+  for (let i = 0; i < st.bow; i++) {
+    const x = (i - (st.bow - 1) / 2) * 1.4;
+    guns.push(spar([x, deckAt(5.4) + 0.55, 5.2], [x, deckAt(5.4) + 0.7, 7.3], 0.26, 0.18, 8));
+    guns.push(new THREE.BoxGeometry(0.62, 0.36, 0.9).translate(x, deckAt(5.4) + 0.3, 5.3));
+  }
+  for (let i = 0; i < st.stern; i++) {
+    guns.push(spar([0, deckAt(-6.2) + 0.55, -6.0], [0, deckAt(-6.2) + 0.7, -8.3], 0.26, 0.18, 8));
+    guns.push(new THREE.BoxGeometry(0.62, 0.36, 0.9).translate(0, deckAt(-6.2) + 0.3, -6.1));
+  }
   add(mergeGeometries(guns), MAT.iron);
 
   // ----- flagg: i stortoppen og på flaggstang akter, vimpel på fortoppen -----
@@ -738,7 +779,23 @@ export function buildShip(kind, color, lv) {
     tilt,
     sails,
     flags: [flag, ensign, pennant],
-    labelY: mainHead[1] + 3.2,
+    labelY: mainHead[1] + 2.2,
+    deckY: deckAt(0),
+    // Lyser opp skrog og seil et øyeblikk når skipet blir truffet (k fra 0 til 1).
+    flash(k) {
+      hullMat.emissive.setRGB(k, k * 0.8, k * 0.65);
+      plain.emissiveIntensity = striped.emissiveIntensity = 0.14 + k * 0.7;
+    },
+    // 0 er helt, 1 har kulehull i seilene, 2 har seilene i filler.
+    setDamage(level) {
+      if (level === damage) return;
+      damage = level;
+      for (const m of new Set([plain, striped])) {
+        m.alphaMap = level ? tornTexture(level) : null;
+        m.alphaTest = level ? 0.5 : 0;
+        m.needsUpdate = true;
+      }
+    },
     dispose() {
       for (const o of owned) o.dispose();
     },

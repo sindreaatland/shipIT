@@ -9,9 +9,9 @@ export const MAX_PLAYERS = 24;
 
 // Rekkefølgen her er også rekkefølgen i nivå-arrayet (lv) og hurtigtastene 1–6.
 export const UPGRADES = [
-  { key: 'hull', name: 'Skrog', desc: 'Tåler mer skade', costs: [60, 140, 280, 500, 850] },
+  { key: 'hull', name: 'Skrog', desc: 'Tåler mer, rammer hardere', costs: [60, 140, 280, 500, 850] },
   { key: 'sails', name: 'Seil', desc: 'Raskere og kvikkere', costs: [50, 120, 240, 420, 700] },
-  { key: 'cannons', name: 'Kanoner', desc: 'Flere kanoner per side', costs: [100, 250, 500, 900] },
+  { key: 'cannons', name: 'Kanoner', desc: 'Flere, pluss jaktkanoner', costs: [100, 250, 500, 900] },
   { key: 'power', name: 'Kaliber', desc: 'Mer skade per kule', costs: [70, 160, 320, 560, 900] },
   { key: 'reload', name: 'Mannskap', desc: 'Raskere lading', costs: [60, 140, 280, 480, 800] },
   { key: 'range', name: 'Krutt', desc: 'Lengre rekkevidde', costs: [40, 100, 200, 360, 600] },
@@ -23,6 +23,9 @@ export function shipStats(lv) {
     maxSpeed: 16 + 2.4 * lv[1],
     turn: 0.85 + 0.07 * lv[1],
     cannons: 2 + lv[2],
+    bow: lv[2] >= 4 ? 2 : lv[2] >= 2 ? 1 : 0, // jaktkanoner forover
+    stern: lv[2] >= 4 ? 1 : 0, // og akterut
+    ram: 1 + 0.3 * lv[0], // hvor hardt baugen rammer, og hvor godt den tåler støtet
     damage: 10 + 4 * lv[3],
     reload: 2.6 * Math.pow(0.85, lv[4]),
     ballSpeed: 60 + 8 * lv[5],
@@ -33,6 +36,12 @@ export function shipStats(lv) {
 export function cannonRange(st) {
   const t = (BALL_VY + Math.sqrt(BALL_VY * BALL_VY + 2 * GRAVITY * CANNON_Y)) / GRAVITY;
   return st.ballSpeed * t;
+}
+
+// Vinden blåser mot retningen `wind` (samme vinkelmål som skipets kurs). Medvind gir 125 % fart,
+// motvind 55 %, og sidevind omtrent normal fart.
+export function windFactor(rot, wind) {
+  return 0.9 + 0.35 * Math.cos(rot - wind);
 }
 
 // Kanonenes plassering langs skroget (lokal z), likt på server og klient.

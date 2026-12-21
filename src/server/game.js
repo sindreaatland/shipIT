@@ -8,6 +8,7 @@ import {
   UPGRADES,
   PLAYER_COLORS,
   shipStats,
+  windFactor,
   cannonRange,
   cannonOffset,
   makeIslands,
@@ -34,6 +35,12 @@ const wrap = (a) => {
 const r1 = (v) => Math.round(v * 10) / 10;
 const r2 = (v) => Math.round(v * 100) / 100;
 
+// Skroget i kollisjoner: tre sirkler (akter, midt, baug) med denne avstanden og radiusen.
+const HULL_STEP = 4.2;
+const HULL_R = 2.9;
+// Kanonsidene: 1 = babord (venstre), -1 = styrbord (høyre), 2 = baug, -2 = akter.
+const RELOAD = { 1: 'reloadL', [-1]: 'reloadR', 2: 'reloadF', [-2]: 'reloadB' };
+
 export class Game {
   constructor() {
     this.islands = makeIslands();
@@ -47,6 +54,9 @@ export class Game {
     this.time = 0;
     this.spawnTimer = 0;
     this.colorIdx = 0;
+    this.wind = rand(-Math.PI, Math.PI);
+    this.windTarget = this.wind;
+    this.windHold = 0;
     for (let i = 0; i < COIN_TARGET; i++) this.spawnCoin();
     for (let i = 0; i < BARREL_TARGET; i++) this.spawnBarrel();
     for (const kind of Object.keys(NPC_TYPES)) {
@@ -124,15 +134,21 @@ export class Game {
       hp: st.maxHp,
       gold: 0,
       score: 0,
-      input: { th: 0, tu: 0, fl: false, fr: false },
+      input: { th: 0, tu: 0, fl: false, fr: false, ff: false, fb: false },
       reloadL: 0,
       reloadR: 0,
+      reloadF: 0,
+      reloadB: 0,
+      ramAt: -100,
+      aground: 0, // 1 = står på grunn med baugen (må rygge), -1 = med hekken (må forover)
       lastHit: -100,
       dead: false,
       respawnAt: 0,
       ai: null,
       latchL: false,
       latchR: false,
+      latchF: false,
+      latchB: false,
       dirty: true,
     };
     this.ships.set(s.id, s);
@@ -142,7 +158,7 @@ export class Game {
   spawnNpc(kind) {
     const def = NPC_TYPES[kind];
     const s = this.makeShip(kind, def.name, def.lv, 0, this.freeSpot(30));
-    s.ai = { wx: 0, wz: 0, until: 0, aggro: 0 };
+    s.ai = { wx: 0, wz: 0, until: 0, aggro: 0, back: 0 };
     this.newWaypoint(s);
     return s;
   }
@@ -165,16 +181,20 @@ export class Game {
     if (this.ships.delete(id)) this.events.push(['g', id]);
   }
 
-  setInput(id, th, tu, fl, fr) {
+  setInput(id, th, tu, fl, fr, ff, fb) {
     const s = this.ships.get(id);
     if (!s || s.kind !== 'p') return;
-    s.input.th = clamp(Number(th) || 0, 0, 1);
+    s.input.th = clamp(Number(th) || 0, -1, 1);
     s.input.tu = clamp(Number(tu) || 0, -1, 1);
     s.input.fl = !!fl;
     s.input.fr = !!fr;
     // Et kjapt tastetrykk kan være over før neste tick, så avfyring huskes til den er behandlet.
+    s.input.ff = !!ff;
+    s.input.fb = !!fb;
     if (fl) s.latchL = true;
     if (fr) s.latchR = true;
+    if (ff) s.latchF = true;
+    if (fb) s.latchB = true;
   }
 
   buy(id, idx) {
@@ -207,6 +227,7 @@ export class Game {
       t: 'init',
       id,
       time: this.time,
+      wind: this.wind,
       ships: [...this.ships.values()].map((s) => this.meta(s)),
       coins: [...this.coins.values()].map((c) => [c.id, c.x, c.z, c.v]),
       barrels: [...this.barrels.values()].map((b) => [b.id, b.x, b.z]),
@@ -217,6 +238,13 @@ export class Game {
 
   tick(dt) {
     this.time += dt;
+    // Vinden dreier sakte mot et nytt mål med ujevne mellomrom.
+    const turn = wrap(this.windTarget - this.wind);
+    this.wind = wrap(this.wind + clamp(turn, -0.05 * dt, 0.05 * dt));
+    if (Math.abs(turn) < 0.02 && (this.windHold -= dt) <= 0) {
+      this.windTarget = wrap(this.wind + rand(-1.6, 1.6));
+      this.windHold = rand(25, 60);
+    }
     for (const s of this.ships.values()) {
       if (s.dead) {
         if (this.time >= s.respawnAt) this.respawn(s);
@@ -226,14 +254,18 @@ export class Game {
       this.moveShip(s, dt);
       s.reloadL -= dt;
       s.reloadR -= dt;
+      s.reloadF -= dt;
+      s.reloadB -= dt;
       if ((s.input.fl || s.latchL) && s.reloadL <= 0) this.fire(s, 1);
       if ((s.input.fr || s.latchR) && s.reloadR <= 0) this.fire(s, -1);
-      s.latchL = s.latchR = false;
+      if ((s.input.ff || s.latchF) && s.reloadF <= 0 && s.st.bow) this.fire(s, 2);
+      if ((s.input.fb || s.latchB) && s.reloadB <= 0 && s.st.stern) this.fire(s, -2);
+      s.latchL = s.latchR = s.latchF = s.latchB = false;
       if (s.hp < s.st.maxHp && this.time - s.lastHit > 6) {
         s.hp = Math.min(s.st.maxHp, s.hp + 5 * dt);
       }
     }
-    this.separateShips();
+    this.collideShips();
     this.updateBalls(dt);
     this.collectCoins();
     this.replenish(dt);
@@ -248,30 +280,36 @@ export class Game {
   snapshot() {
     const s = [];
     for (const o of this.ships.values()) {
-      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp)]);
+      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground]);
     }
-    const msg = { t: 's', time: Math.round(this.time * 1000) / 1000, s, e: this.events };
+    const msg = { t: 's', time: Math.round(this.time * 1000) / 1000, w: r2(this.wind), s, e: this.events };
     this.events = [];
     return msg;
   }
 
   moveShip(s, dt) {
     const st = s.st;
-    const target = st.maxSpeed * s.input.th;
+    // Forover driver vinden skipet. Bakover går det sakte, med seilene bakket.
+    const th = s.input.th;
+    let target = th >= 0 ? st.maxSpeed * th * windFactor(s.rot, this.wind) : st.maxSpeed * 0.35 * th;
+    // På grunn står skipet fast og kommer bare løs samme vei som det kom.
+    if (s.aground) target = s.aground > 0 ? Math.min(target, 0) : Math.max(target, 0);
     const acc = target > s.speed ? 5 : 4;
     s.speed += clamp(target - s.speed, -acc * dt, acc * dt);
-    // Roret biter dårligere uten fart, men skipet kan alltid snu litt.
-    const bite = 0.35 + 0.65 * Math.min(1, Math.abs(s.speed) / (st.maxSpeed * 0.5));
+    // Roret biter dårligere uten fart, men skipet kan alltid snu litt, unntatt når det står på grunn.
+    const bite = s.aground ? 0 : 0.35 + 0.65 * Math.min(1, Math.abs(s.speed) / (st.maxSpeed * 0.5));
     s.rot = wrap(s.rot + s.input.tu * st.turn * bite * dt);
     const fx = Math.sin(s.rot);
     const fz = Math.cos(s.rot);
     s.x += fx * s.speed * dt;
     s.z += fz * s.speed * dt;
 
-    // Øyer: test baug, midt og akter som tre sirkler.
+    // Øyer: test baug, midt og akter som tre sirkler. Skipet som renner inn i stranda setter seg fast.
+    let hit = false;
+    let near = false;
     for (const o of this.islands) {
-      const block = islandBlockRadius(o) + 3;
-      if (Math.abs(o.x - s.x) > block + 8 || Math.abs(o.z - s.z) > block + 8) continue;
+      const block = islandBlockRadius(o) + 2;
+      if (Math.abs(o.x - s.x) > block + 10 || Math.abs(o.z - s.z) > block + 10) continue;
       for (let k = -1; k <= 1; k++) {
         const px = s.x + fx * k * SHIP_HALF_LEN;
         const pz = s.z + fz * k * SHIP_HALF_LEN;
@@ -281,54 +319,111 @@ export class Game {
         if (d < block) {
           s.x += (dx / d) * (block - d);
           s.z += (dz / d) * (block - d);
-          s.speed *= 0.9;
+          hit = true;
         }
+        if (d < block + 1.5) near = true;
       }
+    }
+    if (hit) {
+      if (!s.aground && Math.abs(s.speed) > 0.5) s.aground = Math.sign(s.speed);
+      if (s.speed * s.aground >= 0) s.speed = 0;
+    } else if (!near) {
+      s.aground = 0;
     }
     s.x = clamp(s.x, -WORLD, WORLD);
     s.z = clamp(s.z, -WORLD, WORLD);
   }
 
-  separateShips() {
+  // Skip som støter sammen skyves fra hverandre og tar skade etter hvor hardt de møtes. Den som
+  // treffer med baugen er rambukken: den gir mer og tar mindre skade for hvert skrognivå.
+  collideShips() {
     const list = [...this.ships.values()].filter((s) => !s.dead);
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i];
         const b = list[j];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const d = Math.hypot(dx, dz) || 1;
-        if (d < 10.5) {
-          const push = (10.5 - d) / 2;
-          a.x -= (dx / d) * push;
-          a.z -= (dz / d) * push;
-          b.x += (dx / d) * push;
-          b.z += (dz / d) * push;
+        if (a.dead || b.dead || Math.abs(b.x - a.x) > 20 || Math.abs(b.z - a.z) > 20) continue;
+        const fa = { x: Math.sin(a.rot), z: Math.cos(a.rot) };
+        const fb = { x: Math.sin(b.rot), z: Math.cos(b.rot) };
+        // Finn de to sirklene som overlapper mest.
+        let deep = 0;
+        let nx = 0;
+        let nz = 0;
+        let ka = 0;
+        let kb = 0;
+        for (let p = -1; p <= 1; p++) {
+          for (let q = -1; q <= 1; q++) {
+            const dx = b.x + fb.x * q * HULL_STEP - (a.x + fa.x * p * HULL_STEP);
+            const dz = b.z + fb.z * q * HULL_STEP - (a.z + fa.z * p * HULL_STEP);
+            const d = Math.hypot(dx, dz) || 1;
+            if (HULL_R * 2 - d > deep) {
+              deep = HULL_R * 2 - d;
+              nx = dx / d;
+              nz = dz / d;
+              ka = p;
+              kb = q;
+            }
+          }
         }
+        if (!deep) continue;
+        a.x -= nx * deep * 0.5;
+        a.z -= nz * deep * 0.5;
+        b.x += nx * deep * 0.5;
+        b.z += nz * deep * 0.5;
+
+        // Farten skipene møtes med langs støtretningen. Lette dytt og skip som ligger og gnisser
+        // mot hverandre gir ingen skade, og NPC-er skader ikke hverandre.
+        const va = (fa.x * nx + fa.z * nz) * a.speed;
+        const vb = -(fb.x * nx + fb.z * nz) * b.speed;
+        const closing = va + vb;
+        // Den som presser på mister farten, så et nytt støt krever ny fart: man kan ikke ligge og
+        // skyve på et skip og skade det hvert sekund.
+        if (va > 0) a.speed *= 1 - 0.12 * Math.min(1, va / (Math.abs(a.speed) || 1));
+        if (vb > 0) b.speed *= 1 - 0.12 * Math.min(1, vb / (Math.abs(b.speed) || 1));
+        if (closing < 4 || this.time - Math.max(a.ramAt, b.ramAt) < 1) continue;
+        if (a.kind !== 'p' && b.kind !== 'p') continue;
+        a.ramAt = b.ramAt = this.time;
+        const impact = 4 + (closing - 4) * 1.5;
+        // Rambukk er den som selv kjører baugen inn i den andre, ikke den som blir truffet i baugen.
+        const aBow = ka === 1 && va > 2 && fa.x * nx + fa.z * nz > 0.6;
+        const bBow = kb === 1 && vb > 2 && fb.x * nx + fb.z * nz < -0.6;
+        const toA = Math.max(1, Math.round(impact * (bBow ? b.st.ram : 0.5) * (aBow ? 0.5 / a.st.ram : 1)));
+        const toB = Math.max(1, Math.round(impact * (aBow ? a.st.ram : 0.5) * (bBow ? 0.5 / b.st.ram : 1)));
+        const cx = (a.x + fa.x * ka * HULL_STEP + b.x + fb.x * kb * HULL_STEP) / 2;
+        const cz = (a.z + fa.z * ka * HULL_STEP + b.z + fb.z * kb * HULL_STEP) / 2;
+        this.events.push(['k', a.id, b.id, r1(cx), r1(cz), toA, toB]);
+        a.speed *= 0.5;
+        b.speed *= 0.5;
+        // En NPC blir bare fiendtlig av å bli rent ned med baugen, ikke av at den selv dulter borti noen.
+        this.damage(a, toA, b.id, bBow);
+        this.damage(b, toB, a.id, aBow);
       }
     }
   }
 
-  // side: 1 = babord (venstre), -1 = styrbord (høyre)
   fire(s, side) {
     const st = s.st;
-    if (side === 1) s.reloadL = st.reload;
-    else s.reloadR = st.reload;
+    s[RELOAD[side]] = st.reload;
+    const chase = Math.abs(side) === 2;
+    const n = side === 2 ? st.bow : side === -2 ? st.stern : st.cannons;
+    const dir = chase ? (side === 2 ? 0 : Math.PI) : side * (Math.PI / 2);
     const fx = Math.sin(s.rot);
     const fz = Math.cos(s.rot);
     const out = [];
-    for (let i = 0; i < st.cannons; i++) {
-      const off = cannonOffset(i, st.cannons);
-      const a = s.rot + side * (Math.PI / 2) + rand(-0.045, 0.045);
+    for (let i = 0; i < n; i++) {
+      // Bredsidene står på rekke langs skroget, jaktkanonene side om side i baugen eller akter.
+      const off = chase ? Math.sign(side) * (SHIP_HALF_LEN + 0.5) : cannonOffset(i, n);
+      const lat = chase ? (i - (n - 1) / 2) * 1.4 : 0;
+      const a = s.rot + dir + rand(-0.045, 0.045);
       const v = st.ballSpeed * rand(0.95, 1.05);
       const b = {
         id: this.nextId++,
         owner: s.id,
         dmg: st.damage,
         age: 0,
-        x: s.x + fx * off + Math.sin(a) * 3,
+        x: s.x + fx * off + fz * lat + Math.sin(a) * 3,
         y: CANNON_Y,
-        z: s.z + fz * off + Math.cos(a) * 3,
+        z: s.z + fz * off - fx * lat + Math.cos(a) * 3,
         vx: Math.sin(a) * v,
         vy: BALL_VY,
         vz: Math.cos(a) * v,
@@ -370,7 +465,7 @@ export class Game {
         const px = dx - fx * along;
         const pz = dz - fz * along;
         if (px * px + pz * pz < 3.5 * 3.5) {
-          this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z)]);
+          this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z), s.id, b.dmg]);
           this.damage(s, b.dmg, b.owner);
           return true;
         }
@@ -398,10 +493,10 @@ export class Game {
     return false;
   }
 
-  damage(s, dmg, attackerId) {
+  damage(s, dmg, attackerId, provokes = true) {
     s.hp -= dmg;
     s.lastHit = this.time;
-    if (s.ai) s.ai.aggro = attackerId;
+    if (s.ai && provokes) s.ai.aggro = attackerId;
     if (s.hp <= 0) this.sink(s, attackerId);
   }
 
@@ -425,6 +520,7 @@ export class Game {
       }
     } else {
       this.ships.delete(s.id);
+      s.dead = true;
       this.events.push(['g', s.id]);
       this.npcRespawns.push({ at: this.time + NPC_RESPAWN_TIME, kind: s.kind });
       if (killer && killer.kind === 'p') this.addGold(killer, NPC_TYPES[s.kind].reward);
@@ -438,7 +534,8 @@ export class Game {
     s.rot = rand(-Math.PI, Math.PI);
     s.speed = 0;
     s.hp = s.st.maxHp;
-    s.reloadL = s.reloadR = 0;
+    s.reloadL = s.reloadR = s.reloadF = s.reloadB = 0;
+    s.aground = 0;
     s.lastHit = -100;
     s.dead = false;
     s.dirty = true;
@@ -480,6 +577,13 @@ export class Game {
     const ai = s.ai;
     const inp = s.input;
     inp.fl = inp.fr = false;
+    // Står skipet på grunn, rygger det seg løs og svinger unna før det seiler videre.
+    if (s.aground) ai.back = this.time + 3;
+    if (this.time < ai.back) {
+      inp.th = s.aground < 0 ? 1 : -1;
+      inp.tu = 1;
+      return;
+    }
     let th = 0.55;
     let desired;
 

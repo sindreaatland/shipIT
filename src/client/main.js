@@ -1,41 +1,50 @@
 // Klienten: tegner verdenen, sender styring til serveren og interpolerer øyeblikksbildene den får tilbake.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, UPGRADES, GRAVITY, shipStats, cannonRange, makeIslands } from '../shared.js';
+import { WORLD, UPGRADES, GRAVITY, shipStats, cannonRange, windFactor, makeIslands } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands } from './world.js';
 import { buildShip } from './ship.js';
-import { Particles, initAudio, sfx } from './effects.js';
+import { Particles, Debris } from './effects.js';
+import { Wakes } from './wake.js';
+import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
+import { initMusic, toggleMusic, muteMusic } from './music.js';
+import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
 const $ = (id) => document.getElementById(id);
+const view = $('view');
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const lerpAngle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
 
 // ---------- scene ----------
 
-const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // havshaderen er tung per piksel
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
+const pixels = createPixelView(renderer);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.5;
+renderer.toneMappingExposure = EXPOSURE;
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xb9cbd6, 0.0011);
+scene.fog = new THREE.FogExp2(0, 0.0011);
+scene.fog.color.copy(sceneColor('#b4d0e8'));
 const camera = new THREE.PerspectiveCamera(60, 1, 1, 8000);
 
 const islands = makeIslands();
 const sky = createSky(renderer, scene);
 scene.add(createIslands(islands));
-const ocean = createOcean({ envMap: sky.envCube, sunDir: sky.sunDir, sunColor: sky.sunColor, islands });
+const ocean = createOcean({ envMap: sky.envCube, sunDir: sky.sunDir, islands });
 scene.add(ocean.mesh);
 const fx = new Particles(renderer);
-scene.add(fx.points, fx.foam.points);
+const debris = new Debris();
+const wakes = new Wakes();
+scene.add(fx.points, fx.foam.points, debris.mesh, wakes.mesh);
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
-  camera.aspect = innerWidth / innerHeight;
+  pixels.resize();
+  camera.aspect = pixels.width / pixels.height;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -102,6 +111,7 @@ const aim = aimMat.map((m) => {
 // ---------- tilstand ----------
 
 const state = {
+  aground: 0,
   joined: false,
   myId: 0,
   ships: new Map(),
@@ -110,54 +120,92 @@ const state = {
   balls: new Map(),
   pending: [], // hendelser som venter på at visningstiden skal ta dem igjen
   timeOffset: null,
-  reload: [0, 0, 1, 1], // klart-tidspunkt og ladetid for babord og styrbord
+  reload: [0, 0, 0, 0], // klart-tidspunkt for babord, styrbord, baug og akter
+  reloadTime: [1, 1, 1, 1], // og ladetiden
   deadUntil: 0,
   killedBy: '',
+  wind: 0, // retningen vinden blåser mot, glattet
+  windTarget: 0,
+  streak: 0, // mynter plukket på rad
+  streakAt: 0,
 };
 let ws = null;
 let sail = 0;
 let lastInput = '';
 const keys = new Set();
-const cam = { heading: 0, yaw: 0, pitch: 0.42, dist: 78 };
+const cam = { heading: 0, yaw: 0, pitch: 0.42, dist: 78, shake: 0 };
+let muted = false;
 
 // ---------- skip ----------
 
+// Navn og skrogstyrke over hvert skip er HTML-elementer, så teksten er skarp selv om bildet er i lav oppløsning.
 function makeLabel() {
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 64;
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: false, toneMapped: false }));
-  sprite.scale.set(15, 3.75, 1);
-  return { cv, tex, sprite, key: '' };
+  const el = document.createElement('div');
+  el.className = 'nametag';
+  el.innerHTML = '<span></span><i><b></b></i>';
+  el.hidden = true;
+  $('labels').append(el);
+  return { el, name: el.firstChild, bar: el.querySelector('b'), key: '' };
 }
 
 function drawLabel(s) {
   const frac = clamp(s.hp / s.stats.maxHp, 0, 1);
-  const key = s.meta.n + Math.round(frac * 40);
+  const key = s.meta.n + s.meta.k + Math.round(frac * 40);
   if (key === s.label.key) return;
   s.label.key = key;
-  const ctx = s.label.cv.getContext('2d');
-  ctx.clearRect(0, 0, 256, 64);
-  ctx.font = '600 25px ui-sans-serif, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-  ctx.strokeText(s.meta.n, 128, 27);
-  ctx.fillStyle = s.meta.k === 'p' ? '#ffffff' : s.meta.k === 'n' ? '#ffb4a8' : '#f3e6b8';
-  ctx.fillText(s.meta.n, 128, 27);
-  ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(58, 40, 140, 11);
-  ctx.fillStyle = frac > 0.35 ? '#5fd35f' : '#f0523c';
-  ctx.fillRect(60, 42, 136 * frac, 7);
-  s.label.tex.needsUpdate = true;
+  s.label.name.textContent = s.meta.n;
+  s.label.el.dataset.kind = s.meta.k;
+  s.label.el.classList.toggle('own', s.id === state.myId); // eget skip: bare livsstolpen, uten navn
+  s.label.bar.style.width = `${frac * 100}%`;
+  s.label.bar.className = frac > 0.35 ? '' : 'low';
+}
+
+// Fra verden til skjermpiksler, eller null om punktet er bak kameraet.
+const projected = new THREE.Vector3();
+function toScreen(x, y, z) {
+  projected.set(x, y, z).project(camera);
+  if (projected.z > 1 || projected.z < -1) return null;
+  return [(projected.x * 0.5 + 0.5) * view.clientWidth, (0.5 - projected.y * 0.5) * view.clientHeight];
+}
+
+// Tall som stiger opp fra et treff og viser skaden.
+const hits = [];
+function showDamage(x, y, z, dmg, cls) {
+  const el = document.createElement('div');
+  el.className = `dmg ${cls}`;
+  el.textContent = `-${dmg}`;
+  $('labels').append(el);
+  hits.push({ el, x, y, z, age: 0 });
+}
+
+function placeOverlays(dt) {
+  for (const s of state.ships.values()) {
+    const show = s.alive && s.sinking < 0 && camera.position.distanceTo(s.view.root.position) < 420;
+    const at = show && toScreen(s.x, s.view.root.position.y + s.view.labelY, s.z);
+    s.label.el.hidden = !at;
+    if (at) s.label.el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
+  }
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    h.age += dt;
+    const at = h.age < 1.1 && toScreen(h.x, h.y + 2 + h.age * 7, h.z);
+    if (!at) {
+      h.el.remove();
+      hits.splice(i, 1);
+      continue;
+    }
+    h.el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
+    h.el.style.opacity = Math.min(1, (1.1 - h.age) * 3);
+  }
 }
 
 function setMeta(m) {
   let s = state.ships.get(m.i);
   if (!s) {
-    s = { id: m.i, buf: [], alive: false, sinking: -1, gone: false, x: 0, z: 0, rot: 0, speed: 0, hp: 1, wake: 0, lean: 0, label: makeLabel(), view: null, viewKey: '' };
+    s = {
+      id: m.i, buf: [], alive: false, sinking: -1, gone: false, x: 0, z: 0, rot: 0, speed: 0, hp: 1, label: makeLabel(), view: null, viewKey: '',
+      wake: 0, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0,
+    };
     state.ships.set(m.i, s);
   }
   const bought = s.meta && m.l.join() !== s.meta.l.join();
@@ -170,9 +218,6 @@ function setMeta(m) {
     s.view = buildShip(m.k, m.c, m.l);
     s.viewKey = key;
     s.view.root.visible = false;
-    s.view.root.add(s.label.sprite);
-    s.label.sprite.position.y = s.view.labelY;
-    s.label.sprite.visible = m.i !== state.myId;
     scene.add(s.view.root);
     if (old) {
       s.view.tilt.rotation.copy(old.tilt.rotation);
@@ -192,8 +237,7 @@ function setMeta(m) {
 function removeShip(s) {
   scene.remove(s.view.root);
   s.view.dispose();
-  s.label.tex.dispose();
-  s.label.sprite.material.dispose();
+  s.label.el.remove();
   state.ships.delete(s.id);
   boardDirty = true;
 }
@@ -232,21 +276,38 @@ function updateShip(s, rt, t, dt) {
     // Nytt eller gjenoppstått skip
     s.sinking = -1;
     view.tilt.rotation.set(0, 0, 0);
+    s.roll = s.pitch = s.jolt = s.joltV = 0;
     s.prevRot = s.rot;
     if (s.id === state.myId) {
       cam.heading = s.rot;
+      if (!$('dead').hidden) sfx.bell();
       $('dead').hidden = true;
     }
   }
   s.alive = alive;
+  s.head = null;
+  const f = { x: Math.sin(s.rot), z: Math.cos(s.rot) };
+  const wind = { x: Math.sin(state.wind) * 5, z: Math.cos(state.wind) * 5 }; // røyken driver med vinden
+  // Et punkt på skipet (lx mot babord, lz mot baugen) i verdenskoordinater.
+  const at = (lx, lz) => [s.x + f.x * lz + f.z * lx, s.z + f.z * lz - f.x * lx];
+  const y = view.root.position.y;
 
   if (s.sinking >= 0) {
-    s.sinking += dt;
-    view.tilt.rotation.z += dt * 0.22;
-    view.tilt.rotation.x -= dt * 0.08;
-    view.root.position.y -= dt * (0.6 + s.sinking * 1.4);
-    if (s.sinking < 3 && Math.random() < dt * 30) fx.bubbles(s.x, s.z);
-    if (s.sinking > 5) {
+    // Skipet legger seg over, baugen reiser seg, og det glir ned med akterenden først.
+    const k = (s.sinking += dt);
+    view.tilt.rotation.z += dt * 0.2;
+    view.tilt.rotation.x -= dt * (0.1 + k * 0.06);
+    view.root.position.y -= dt * (0.5 + k * 1.3);
+    if (k < 2.4 && Math.random() < dt * 16) {
+      const [x, z] = at(rand(-2, 2), rand(-6, 6));
+      fx.fire(x, y + 2.5, z);
+      fx.smoke(x, y + 3, z, true, wind.x, wind.z);
+    }
+    if (k < 3.6) {
+      if (Math.random() < dt * 30) fx.bubbles(s.x, s.z);
+      if (Math.floor(k * 2) !== Math.floor((k - dt) * 2)) fx.ring(s.x, s.z, 3 + k * 2.5);
+    }
+    if (k > 5) {
       view.root.visible = false;
       s.sinking = -1;
       if (s.gone) removeShip(s);
@@ -259,7 +320,6 @@ function updateShip(s, rt, t, dt) {
     return;
   }
 
-  const f = { x: Math.sin(s.rot), z: Math.cos(s.rot) };
   const hb = waveHeight(s.x + f.x * 6, s.z + f.z * 6, t);
   const hs = waveHeight(s.x - f.x * 6, s.z - f.z * 6, t);
   const hl = waveHeight(s.x + f.z * 2.7, s.z - f.x * 2.7, t);
@@ -268,26 +328,57 @@ function updateShip(s, rt, t, dt) {
   const turn = Math.atan2(Math.sin(s.rot - s.prevRot), Math.cos(s.rot - s.prevRot)) / Math.max(dt, 0.001);
   s.prevRot = s.rot;
   s.lean = lerp(s.lean, clamp(turn, -1.2, 1.2) * 0.16 * (s.speed / s.stats.maxSpeed), k);
-  view.root.position.set(s.x, lerp(view.root.position.y, ((hb + hs + hl + hr) / 4) * 0.85, k * 1.5), s.z);
+  s.pitch = lerp(s.pitch, Math.atan2(hs - hb, 12) * 0.8, k);
+  s.roll = lerp(s.roll, Math.atan2(hl - hr, 5.4) * 0.6 + s.lean, k);
+  // Treff og rekyl gir skipet et rykk som dør ut som en dempet fjær.
+  s.joltV += (-s.jolt * 60 - s.joltV * 7) * dt;
+  s.jolt += s.joltV * dt;
+  view.root.position.set(s.x, lerp(y, ((hb + hs + hl + hr) / 4) * 0.85, k * 1.5), s.z);
   view.root.rotation.y = s.rot;
-  view.tilt.rotation.x = lerp(view.tilt.rotation.x, Math.atan2(hs - hb, 12) * 0.8, k);
-  view.tilt.rotation.z = lerp(view.tilt.rotation.z, Math.atan2(hl - hr, 5.4) * 0.6 + s.lean, k);
+  view.tilt.rotation.x = s.pitch;
+  view.tilt.rotation.z = s.roll + s.jolt;
 
-  const full = clamp(s.speed / s.stats.maxSpeed, 0, 1);
-  for (const m of view.sails) m.scale.z = lerp(m.scale.z, 0.2 + 0.8 * full, k * 0.5);
+  // Seilene står fulle i fart. Mot vinden mister de trykket og blafrer.
+  const rel = state.wind - s.rot;
+  const against = clamp(-Math.cos(rel), 0, 1);
+  const full = clamp(s.speed / (s.stats.maxSpeed * 1.25), 0, 1);
+  s.fill = lerp(s.fill, 0.18 + 0.82 * full, k * 0.5);
+  view.sails.forEach((m, i) => {
+    m.scale.z = s.fill * (1 + against * 0.45 * Math.sin(t * 13 + i * 1.9 + s.id));
+  });
   view.flags.forEach((flag, i) => {
-    // Vinden kommer aktenfra og fyller seilene, så flaggene blåser framover og litt til siden.
-    flag.rotation.y = -Math.PI / 2 + 0.45 + Math.sin(t * (3.1 + i * 0.6) + s.id + i * 2) * 0.28;
+    flag.rotation.y = rel - Math.PI / 2 + Math.sin(t * (3.1 + i * 0.6) + s.id + i * 2) * 0.28;
   });
   drawLabel(s);
 
-  // Kjølvann: skum akter og ved baugen, tettere jo fortere det går.
+  // Skader synes: hull i seilene, røyk fra dekket, og brann når det står om livet.
+  const frac = s.hp / s.stats.maxHp;
+  view.setDamage(frac < 0.3 ? 2 : frac < 0.6 ? 1 : 0);
+  if (s.flash > 0) view.flash((s.flash = Math.max(0, s.flash - dt * 4)));
+  if (frac < 0.6 && (s.emit += dt) > (frac < 0.3 ? 0.07 : 0.17)) {
+    s.emit = 0;
+    // Brannen står i skansekledningen midtskips og akter, der den synes fra alle kanter.
+    const [x1, z1] = at(2.4, 1.5);
+    const [x2, z2] = at(-2.2, -3.6);
+    fx.smoke(x1, y + 4, z1, frac < 0.3, wind.x, wind.z);
+    if (frac < 0.3) {
+      fx.fire(x1, y + 3.4, z1);
+      fx.fire(x2, y + 4.2, z2);
+      fx.smoke(x2, y + 5, z2, true, wind.x, wind.z);
+    }
+  }
+
+  // Kjølvann bak akterenden, og skum og sprut der baugen kløyver bølgene.
+  const [sx, sz] = at(0, -7.6);
+  wakes.track(s.trail, sx, sz, s.rot, s.speed, t);
+  s.head = [sx, sz, f.z, -f.x, t, Math.abs(s.speed)];
   s.wake += Math.abs(s.speed) * dt * 0.9;
   while (s.wake > 1) {
     s.wake -= 1;
-    fx.wake(s.x - f.x * 8.6, s.z - f.z * 8.6, 1.3);
     const side = Math.random() < 0.5 ? 1 : -1;
-    fx.wake(s.x + f.x * 5.5 + f.z * side * 2.7, s.z + f.z * 5.5 - f.x * side * 2.7, 0.5);
+    const [bx, bz] = at(side * 1.5, 6.4);
+    fx.wake(bx, bz, 0.5);
+    if (s.speed > s.stats.maxSpeed * 0.6) fx.spray(bx, y + 0.5, bz, f.z * side, -f.x * side);
   }
 }
 
@@ -335,11 +426,6 @@ function removeBall(id) {
 }
 
 const myShip = () => state.ships.get(state.myId);
-function distToMe(x, z) {
-  const me = myShip();
-  return me ? Math.hypot(me.x - x, me.z - z) : 1e9;
-}
-
 // ---------- hendelser fra serveren ----------
 
 function handleEvent(e, time, fresh) {
@@ -352,7 +438,12 @@ function handleEvent(e, time, fresh) {
       if (!c) break;
       if (fresh) {
         fx.sparkle(c.x, 2, c.z);
-        if (e[2] === state.myId) sfx.coin();
+        if (e[2] === state.myId) {
+          const now = performance.now();
+          state.streak = now - state.streakAt < 2500 ? state.streak + 1 : 0;
+          state.streakAt = now;
+          sfx.coin(c.v, state.streak);
+        }
       }
       scene.remove(c.group);
       state.coins.delete(e[1]);
@@ -364,6 +455,10 @@ function handleEvent(e, time, fresh) {
     case 'r-': {
       const b = state.barrels.get(e[1]);
       if (!b) break;
+      if (fresh) {
+        debris.burst(b.x, 1, b.z, 5, 7);
+        fx.splash(b.x, 0.2, b.z);
+      }
       scene.remove(b.mesh);
       state.barrels.delete(e[1]);
       break;
@@ -371,29 +466,67 @@ function handleEvent(e, time, fresh) {
     case 'b': {
       const [, owner, side, reload, balls] = e;
       if (owner === state.myId) {
-        const i = side === 1 ? 0 : 1;
+        const i = [1, -1, 2, -2].indexOf(side);
         state.reload[i] = performance.now() + reload * 1000;
-        state.reload[i + 2] = reload * 1000;
+        state.reloadTime[i] = reload * 1000;
       }
       if (!fresh) break;
       for (const [id, x, y, z, vx, vy, vz] of balls) {
         const mesh = new THREE.Mesh(ballGeo, ballMat);
         mesh.castShadow = true;
         scene.add(mesh);
-        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh });
+        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner });
         const sp = Math.hypot(vx, vz);
         fx.muzzle(x, y - 0.6, z, vx / sp, vz / sp);
       }
-      sfx.cannon(distToMe(balls[0][1], balls[0][3]));
+      // Kanonene fyrer én etter én bortover skutesiden, og rekylen krenger skipet.
+      balls.slice(0, 6).forEach((b, i) => sfx.cannon(b[1], b[3], i * rand(0.05, 0.09)));
+      const shooter = state.ships.get(owner);
+      if (shooter && Math.abs(side) === 1) shooter.joltV += side * 0.7;
+      if (owner === state.myId) cam.shake = Math.max(cam.shake, 0.5);
       break;
     }
     case 'h': {
-      const [, id, kind, x, y, z] = e;
+      const [, id, kind, x, y, z, victimId, dmg] = e;
+      const ball = state.balls.get(id);
       removeBall(id);
       if (!fresh) break;
-      if (kind === 2) fx.dust(x, y, z);
-      else fx.woodHit(x, y, z);
-      sfx.hit(distToMe(x, z));
+      if (kind === 2) {
+        fx.dust(x, y, z);
+        sfx.thud(x, z);
+        break;
+      }
+      fx.woodHit(x, y, z);
+      debris.burst(x, y, z, 2, 7);
+      const victim = state.ships.get(victimId);
+      const mine = victimId === state.myId;
+      sfx.hit(x, z, mine);
+      if (!victim) break;
+      // Skipet blinker, krenger bort fra treffet, og skaden vises som et tall.
+      victim.flash = 1;
+      const side = (x - victim.x) * Math.cos(victim.rot) - (z - victim.z) * Math.sin(victim.rot) > 0 ? 1 : -1;
+      victim.joltV += side * (0.7 + dmg * 0.03);
+      showDamage(x, y, z, dmg, mine ? 'me' : ball && ball.owner === state.myId ? 'mine' : '');
+      if (mine) hurtFlash(1.1);
+      break;
+    }
+    case 'k': {
+      // To skip har støtt sammen: e[1] og e[2] er skipene, e[5] og e[6] skaden hvert av dem tok.
+      const [, , , x, z] = e;
+      if (!fresh) break;
+      const mine = e[1] === state.myId || e[2] === state.myId;
+      fx.woodHit(x, 2, z);
+      debris.burst(x, 2, z, 6, 9);
+      sfx.hit(x, z, mine);
+      sfx.thud(x, z);
+      for (const k of [1, 2]) {
+        const s = state.ships.get(e[k]);
+        if (!s) continue;
+        s.flash = 1;
+        s.joltV += ((x - s.x) * Math.cos(s.rot) - (z - s.z) * Math.sin(s.rot) > 0 ? 1 : -1) * 1.2;
+        showDamage(s.x, 5, s.z, e[k + 4], e[k] === state.myId ? 'me' : mine ? 'mine' : '');
+      }
+      if (mine) hurtFlash(1.3);
       break;
     }
     case 'x': {
@@ -401,10 +534,11 @@ function handleEvent(e, time, fresh) {
       const killer = state.ships.get(e[2]);
       if (!victim) break;
       victim.sinking = 0;
-      victim.label.sprite.visible = false;
       if (fresh) {
         fx.explosion(victim.x, 3, victim.z);
-        sfx.sink(distToMe(victim.x, victim.z));
+        debris.burst(victim.x, 3, victim.z, 18, 13);
+        sfx.sink(victim.x, victim.z);
+        if (camera.position.distanceTo(victim.view.root.position) < 160) cam.shake = Math.max(cam.shake, 0.9);
       }
       const row = document.createElement('div');
       row.append(Object.assign(document.createElement('b'), { textContent: killer ? killer.meta.n : 'Havet' }), ' senket ', Object.assign(document.createElement('b'), { textContent: victim.meta.n }));
@@ -414,7 +548,10 @@ function handleEvent(e, time, fresh) {
         state.deadUntil = performance.now() + 5000;
         state.killedBy = killer ? killer.meta.n : 'havet';
         $('dead').hidden = false;
+        cam.shake = 1.8;
+        sfx.lost();
         sail = 0;
+        setAground(0);
         sendInput();
       }
       break;
@@ -444,6 +581,7 @@ function onMessage(msg) {
   } else if (msg.t === 'init') {
     state.myId = msg.id;
     state.timeOffset = msg.time - now;
+    state.wind = state.windTarget = msg.wind;
     for (const m of msg.ships) setMeta(m);
     for (const c of msg.coins) addCoin(...c);
     for (const b of msg.barrels) addBarrel(...b);
@@ -457,7 +595,9 @@ function onMessage(msg) {
     // Den minst forsinkede pakken gir det beste anslaget på serverklokka.
     const off = msg.time - now;
     state.timeOffset = off > state.timeOffset ? off : state.timeOffset + (off - state.timeOffset) * 0.01;
-    for (const [id, x, z, rot, speed, hp] of msg.s) {
+    state.windTarget = msg.w;
+    for (const [id, x, z, rot, speed, hp, aground] of msg.s) {
+      if (id === state.myId) setAground(aground);
       const s = state.ships.get(id);
       if (!s) continue;
       s.buf.push([msg.time, x, z, rot, speed, hp]);
@@ -488,11 +628,32 @@ function connect(name) {
 
 // ---------- styring ----------
 
+// Skipet mitt står på grunn (1 = med baugen, -1 = med hekken): dunk, risting og et varsel om veien løs.
+function setAground(dir = 0) {
+  if (dir === state.aground) return;
+  state.aground = dir;
+  $('aground').hidden = !dir;
+  if (!dir) return;
+  $('aground').innerHTML = dir > 0 ? 'På grunn! Rygg med <kbd>S</kbd>' : 'På grunn! Seil forover med <kbd>W</kbd>';
+  const me = myShip();
+  if (me) sfx.thud(me.x, me.z);
+  cam.shake = Math.max(cam.shake, 0.9);
+}
+
+// Rødt blaff i kanten av skjermen og risting når mitt eget skip tar skade.
+function hurtFlash(shake) {
+  cam.shake = Math.max(cam.shake, shake);
+  const hurt = $('hurt');
+  hurt.classList.remove('on');
+  void hurt.offsetWidth; // starter animasjonen på nytt
+  hurt.classList.add('on');
+}
+
 function sendInput() {
   if (!state.joined || ws.readyState !== 1) return;
   const tu = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   const both = keys.has('Space');
-  const msg = JSON.stringify({ t: 'in', th: sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE') });
+  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyF'), fb: keys.has('KeyR') });
   if (msg !== lastInput) ws.send((lastInput = msg));
 }
 
@@ -502,9 +663,12 @@ function buy(i) {
 
 addEventListener('keydown', (e) => {
   if (!state.joined || e.repeat || e.metaKey || e.ctrlKey) return;
+  const before = sail;
   if (e.code === 'KeyW' || e.code === 'ArrowUp') sail = Math.min(2, sail + 1);
-  else if (e.code === 'KeyS' || e.code === 'ArrowDown') sail = Math.max(0, sail - 1);
+  else if (e.code === 'KeyS' || e.code === 'ArrowDown') sail = Math.max(-1, sail - 1); // -1 = rygg
+  else if (e.code === 'KeyM') toggleSound();
   else if (/^Digit[1-6]$/.test(e.code)) buy(Number(e.code[5]) - 1);
+  if (sail !== before) sfx.sail(sail > before);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   keys.add(e.code);
   sendInput();
@@ -518,8 +682,17 @@ addEventListener('blur', () => {
   sendInput();
 });
 
+function toggleSound() {
+  setMuted((muted = !muted));
+  muteMusic(muted);
+  $('sound').classList.toggle('off', muted);
+}
+$('sound').addEventListener('click', toggleSound);
+
+const showMusic = (on) => $('music').classList.toggle('off', !on);
+$('music').addEventListener('click', () => showMusic(toggleMusic()));
+
 let drag = null;
-const view = $('view');
 view.addEventListener('pointerdown', (e) => {
   drag = { x: e.clientX, y: e.clientY };
   view.setPointerCapture(e.pointerId);
@@ -542,6 +715,7 @@ $('joinform').addEventListener('submit', (e) => {
   $('go').disabled = true;
   $('status').textContent = '';
   initAudio();
+  showMusic(initMusic());
   connect($('name').value);
 });
 
@@ -596,13 +770,25 @@ function updateHud(now) {
   $('hp').firstElementChild.style.width = `${frac * 100}%`;
   $('hp').classList.toggle('low', frac < 0.35);
   $('hptext').textContent = `Skrog ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
-  ['left', 'right'].forEach((id, i) => {
-    const k = clamp(1 - (state.reload[i] - now) / state.reload[i + 2], 0, 1);
+  ['left', 'right', 'bow', 'aft'].forEach((id, i) => {
+    const k = clamp(1 - (state.reload[i] - now) / state.reloadTime[i], 0, 1);
+    if (k >= 1 && !$(id).classList.contains('ready') && state.reload[i]) sfx.loaded(i === 0 ? 1 : i === 1 ? -1 : 0);
     $(id).classList.toggle('ready', k >= 1);
     $(id).querySelector('.bar > div').style.width = `${k * 100}%`;
-    aimMat[i].opacity = k >= 1 ? 0.45 : 0.12;
+    if (i < 2) aimMat[i].opacity = k >= 1 ? 0.45 : 0.12;
   });
+  // Jaktkanonene vises først når skipet har dem.
+  $('bow').hidden = !me.stats.bow;
+  $('aft').hidden = !me.stats.stern;
   $('sails').querySelectorAll('.lv i').forEach((el, i) => el.classList.toggle('on', i < sail));
+  $('sails').classList.toggle('back', sail < 0);
+
+  // Vindpila viser hvor vinden blåser i bildet; teksten sier hva den gjør med farten din.
+  const along = Math.cos(state.wind - me.rot);
+  $('windarrow').style.transform = `rotate(${(cam.heading + cam.yaw - state.wind).toFixed(2)}rad)`;
+  $('windname').textContent = along > 0.5 ? 'Medvind' : along < -0.5 ? 'Motvind' : 'Sidevind';
+  $('windpct').textContent = `${Math.round(windFactor(me.rot, state.wind) * 100)} % fart`;
+  $('wind').dataset.w = along > 0.5 ? 'good' : along < -0.5 ? 'bad' : '';
   if (!$('dead').hidden) {
     const left = Math.max(0, Math.ceil((state.deadUntil - now) / 1000));
     $('deadtext').textContent = `Senket av ${state.killedBy}. Halve skatten gikk tapt. Nytt skip om ${left} …`;
@@ -611,10 +797,9 @@ function updateHud(now) {
 
 const map = $('map').getContext('2d');
 function drawMap() {
-  const S = 380;
+  const S = 128;
   const p = (v) => (v / WORLD / 2 + 0.5) * S;
-  map.clearRect(0, 0, S, S);
-  map.fillStyle = 'rgba(20,70,100,0.75)';
+  map.fillStyle = '#143f63';
   map.fillRect(0, 0, S, S);
   for (const o of islands) {
     map.fillStyle = '#e2d39c';
@@ -626,32 +811,41 @@ function drawMap() {
     map.arc(p(o.x), p(o.z), (o.r * 0.6 * S) / WORLD / 2, 0, 6.3);
     map.fill();
   }
-  map.fillStyle = '#8a5a30';
-  for (const b of state.barrels.values()) map.fillRect(p(b.x) - 2, p(b.z) - 2, 4, 4);
+  map.fillStyle = '#9a6a3c';
+  for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), 1, 1);
   map.fillStyle = '#ffd24a';
   for (const c of state.coins.values()) {
-    const r = c.v >= 40 ? 4 : 2;
-    map.fillRect(p(c.x) - r, p(c.z) - r, r * 2, r * 2);
+    const r = c.v >= 40 ? 2 : 1;
+    map.fillRect(Math.round(p(c.x)), Math.round(p(c.z)), r, r);
   }
   for (const s of state.ships.values()) {
     if (!s.alive) continue;
     const me = s.id === state.myId;
-    const size = me ? 11 : 8;
+    const size = me ? 4.5 : 3.2;
     map.save();
     map.translate(p(s.x), p(s.z));
     map.rotate(-s.rot);
     map.beginPath();
     map.moveTo(0, size);
-    map.lineTo(size * 0.6, -size * 0.7);
-    map.lineTo(-size * 0.6, -size * 0.7);
+    map.lineTo(size * 0.65, -size * 0.7);
+    map.lineTo(-size * 0.65, -size * 0.7);
     map.closePath();
-    map.fillStyle = me ? '#ffffff' : s.meta.k === 'p' ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#16233f' : '#f1e3b5';
+    map.fillStyle = me ? '#ffffff' : s.meta.k === 'p' ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#0d1830' : '#f1e3b5';
     map.fill();
-    map.lineWidth = 2;
-    map.strokeStyle = me ? '#101820' : 'rgba(0,0,0,0.6)';
-    map.stroke();
     map.restore();
   }
+  // Vindpil oppe i hjørnet
+  map.save();
+  map.translate(S - 12, 12);
+  map.rotate(-state.wind);
+  map.fillStyle = '#eaf6ff';
+  map.fillRect(-1, -6, 2, 9);
+  map.beginPath();
+  map.moveTo(0, 8);
+  map.lineTo(4, 2);
+  map.lineTo(-4, 2);
+  map.fill();
+  map.restore();
 }
 
 // ---------- hovedløkke ----------
@@ -678,6 +872,7 @@ renderer.setAnimationLoop(() => {
     }
     if (n) state.pending.splice(0, n);
 
+    state.wind = lerpAngle(state.wind, state.windTarget, 1 - Math.exp(-dt * 2));
     for (const s of state.ships.values()) updateShip(s, rt, t, dt);
 
     for (const [id, b] of state.balls) {
@@ -687,7 +882,7 @@ renderer.setAnimationLoop(() => {
       const z = b.z + b.vz * tau;
       if (y < waveHeight(x, z, t) - 0.3 || tau > 6) {
         fx.splash(x, 0.2, z);
-        sfx.splash(distToMe(x, z));
+        sfx.splash(x, z);
         removeBall(id);
         continue;
       }
@@ -709,6 +904,15 @@ renderer.setAnimationLoop(() => {
         mesh.rotation.y = me.rot;
       });
     }
+    // Vindkast: korte skumstriper som driver over vannet og viser hvor vinden blåser.
+    if (Math.random() < dt * 9) {
+      const a = rand(0, 6.28);
+      const r = rand(15, 170);
+      const wx = Math.sin(state.wind);
+      const wz = Math.cos(state.wind);
+      for (let i = 0; i < 4; i++) fx.gust(focus.x + Math.cos(a) * r - wx * i * 1.3, focus.z + Math.sin(a) * r - wz * i * 1.3, wx * 24, wz * 24);
+    }
+    ambience(dt, me && me.alive ? clamp(me.speed / me.stats.maxSpeed, 0, 1.25) / 1.25 : 0, me && me.alive ? 0.35 + 0.5 * clamp(me.speed / me.stats.maxSpeed, 0, 1.25) : 0.3, me ? Math.abs(me.lean) * 5 : 0);
     updateHud(nowMs);
     if (boardDirty) updateBoard();
     if ((mapTimer += dt) > 0.15) {
@@ -738,9 +942,20 @@ renderer.setAnimationLoop(() => {
   camera.position.set(focus.x + Math.sin(yaw) * flat, focus.y + Math.sin(cam.pitch) * cam.dist, focus.z + Math.cos(yaw) * flat);
   camera.position.y = Math.max(camera.position.y, waveHeight(camera.position.x, camera.position.z, t) + 2.5);
   camera.lookAt(focus);
+  // Rystelser etter treff og egne bredsider.
+  cam.shake = Math.max(0, cam.shake - dt * 3.5);
+  camera.position.x += rand(-1, 1) * cam.shake;
+  camera.position.y += rand(-1, 1) * cam.shake * 0.6;
+  camera.position.z += rand(-1, 1) * cam.shake;
+  camera.updateMatrixWorld();
+  const ahead = cam.heading + cam.yaw;
+  setListener(camera.position.x, camera.position.z, -Math.cos(ahead), Math.sin(ahead));
+  placeOverlays(dt);
 
+  debris.update(dt, t);
+  wakes.update([...state.ships.values()].filter((s) => Math.hypot(s.x - focus.x, s.z - focus.z) < 650), t);
   fx.update(dt, t, camera);
   ocean.update(t, camera.position.x, camera.position.z);
   sky.update(t, focus);
-  renderer.render(scene, camera);
+  pixels.render(scene, camera);
 });
