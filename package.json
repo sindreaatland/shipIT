@@ -1,0 +1,20 @@
+{
+  "name": "ship-it",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ship It! – 3D multiplayer piratspill på Cloudflare Workers + Durable Objects",
+  "scripts": {
+    "build": "esbuild src/client/main.js --bundle --minify --format=esm --target=es2022 --outfile=public/game.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test/sim.test.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "^4.176.0"
+  }
+}

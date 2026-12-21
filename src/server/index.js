@@ -1,0 +1,104 @@
+// Cloudflare Worker + Durable Object. Hvert rom er én Durable Object som kjører simuleringen
+// og kringkaster øyeblikksbilder til alle tilkoblede spillere over WebSocket.
+import { DurableObject } from 'cloudflare:workers';
+import { Game } from './game.js';
+import { MAX_PLAYERS } from '../shared.js';
+
+const TICK_MS = 50;
+
+export class GameRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.game = null;
+    this.clients = new Set();
+    this.timer = null;
+    this.last = 0;
+  }
+
+  async fetch() {
+    const [client, server] = Object.values(new WebSocketPair());
+    // Vanlig accept() (ikke hibernation): objektet må ligge i minnet for at spill-loopen skal gå.
+    server.accept();
+    if (this.clients.size >= MAX_PLAYERS) {
+      server.send(JSON.stringify({ t: 'full' }));
+      server.close(1013, 'full');
+    } else {
+      const c = { ws: server, id: 0 };
+      this.clients.add(c);
+      server.addEventListener('message', (ev) => this.onMessage(c, ev.data));
+      server.addEventListener('close', () => this.drop(c));
+      server.addEventListener('error', () => this.drop(c));
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  onMessage(c, data) {
+    if (typeof data !== 'string' || data.length > 300) return;
+    let m;
+    try {
+      m = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (!m || typeof m !== 'object') return;
+
+    if (m.t === 'join' && !c.id) {
+      const name = String(m.name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Pirat';
+      if (!this.game) this.game = new Game();
+      c.id = this.game.addPlayer(name).id;
+      c.ws.send(JSON.stringify(this.game.initMessage(c.id)));
+      if (!this.timer) {
+        this.last = Date.now();
+        this.timer = setInterval(() => this.tick(), TICK_MS);
+      }
+    } else if (c.id && m.t === 'in') {
+      this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr);
+    } else if (c.id && m.t === 'buy') {
+      this.game.buy(c.id, m.k | 0);
+    }
+  }
+
+  drop(c) {
+    if (!this.clients.delete(c)) return;
+    try {
+      c.ws.close();
+    } catch {}
+    if (c.id && this.game) this.game.removePlayer(c.id);
+    if (![...this.clients].some((o) => o.id)) {
+      // Ingen spillere igjen: stopp loopen og slipp verdenen, så objektet kan sovne.
+      clearInterval(this.timer);
+      this.timer = null;
+      this.game = null;
+    }
+  }
+
+  tick() {
+    const now = Date.now();
+    const dt = Math.min(0.1, Math.max(0.001, (now - this.last) / 1000));
+    this.last = now;
+    this.game.tick(dt);
+    const msg = JSON.stringify(this.game.snapshot());
+    for (const c of this.clients) {
+      if (!c.id) continue;
+      try {
+        c.ws.send(msg);
+      } catch {
+        this.drop(c);
+      }
+    }
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === '/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket', { status: 426 });
+      }
+      const room = (url.searchParams.get('room') || 'main').slice(0, 32);
+      return env.ROOM.get(env.ROOM.idFromName(room)).fetch(request);
+    }
+    return new Response('Not found', { status: 404 });
+  },
+};

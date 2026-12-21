@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ship It!</title>
+<style>
+  :root {
+    --gold: #f2c14e;
+    --gold-dim: #a8842f;
+    --panel: rgba(12, 22, 34, 0.72);
+    --line: rgba(242, 193, 78, 0.35);
+    --text: #f3ead2;
+    --muted: #a9b4be;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; color: var(--text);
+    font: 14px/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .serif { font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    backdrop-filter: blur(6px); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+  [hidden] { display: none !important; }
+
+  /* Startskjerm */
+  #start { position: fixed; inset: 0; display: grid; place-items: center;
+    background: radial-gradient(ellipse at center, rgba(8, 16, 26, 0.15), rgba(8, 16, 26, 0.7)); }
+  #start .card { width: min(440px, 92vw); padding: 28px 30px 24px; text-align: center; }
+  #start h1 { margin: 0; font-size: 64px; letter-spacing: 1px; color: var(--gold);
+    text-shadow: 0 3px 0 #5a3a12, 0 8px 22px rgba(0, 0, 0, 0.6); }
+  #start p.tag { margin: 2px 0 20px; color: var(--muted); }
+  #start input { width: 100%; padding: 12px 14px; font-size: 17px; text-align: center; color: var(--text);
+    background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); border-radius: 8px; outline: none; }
+  #start input:focus { border-color: var(--gold); }
+  #start button { width: 100%; margin-top: 12px; padding: 13px; font-size: 19px; font-weight: 700; cursor: pointer;
+    color: #2a1a05; background: linear-gradient(#ffd774, #e0a730); border: 0; border-radius: 8px;
+    box-shadow: 0 3px 0 #8a6217; }
+  #start button:hover { filter: brightness(1.07); }
+  #start button:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a6217; }
+  #start button:disabled { filter: grayscale(0.6); cursor: default; }
+  #status { min-height: 20px; margin-top: 10px; color: #ff9d8a; }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin-top: 16px; text-align: left;
+    color: var(--muted); font-size: 13px; }
+  kbd { display: inline-block; min-width: 22px; padding: 1px 6px; text-align: center; color: var(--text);
+    font: 600 12px ui-monospace, Menlo, monospace; background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.22); border-bottom-width: 2px; border-radius: 5px; }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #me { position: absolute; left: 16px; top: 16px; width: 230px; padding: 12px 14px; }
+  #gold { display: flex; align-items: center; gap: 9px; font-size: 30px; font-weight: 700; color: var(--gold); }
+  #gold i { width: 24px; height: 24px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff0b0, #f2c14e 45%, #a8742a); box-shadow: 0 0 10px rgba(242, 193, 78, 0.7); }
+  .bar { height: 12px; margin-top: 9px; background: rgba(0, 0, 0, 0.45); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; width: 100%; border-radius: 6px; transition: width 0.15s; }
+  #hp > div { background: linear-gradient(#7be07a, #2f9a45); }
+  #hp.low > div { background: linear-gradient(#ff8a70, #c93a2a); }
+  #hptext { margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+  #board { position: absolute; right: 16px; top: 16px; width: 210px; padding: 10px 12px; }
+  h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--gold-dim); }
+  #board ol { margin: 0; padding: 0; list-style: none; }
+  #board li { display: flex; gap: 8px; padding: 2px 0; }
+  #board li span:first-child { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #board li.me { color: var(--gold); font-weight: 700; }
+  #board li b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  #board i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
+
+  #upgrades { position: absolute; right: 16px; bottom: 16px; width: 270px; padding: 10px 10px 8px; pointer-events: auto; }
+  .up { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; width: 100%; margin-top: 4px;
+    padding: 6px 8px; text-align: left; color: var(--text); font: inherit; cursor: default;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid transparent; border-radius: 7px; opacity: 0.62; }
+  .up small { display: block; color: var(--muted); font-size: 11px; }
+  .up .pips { display: flex; gap: 3px; margin-top: 3px; }
+  .up .pips i { width: 14px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); }
+  .up .pips i.on { background: var(--gold); }
+  .up .cost { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .up.can { opacity: 1; cursor: pointer; border-color: var(--line); background: rgba(242, 193, 78, 0.1); }
+  .up.can .cost { color: var(--gold); }
+  .up.can:hover { background: rgba(242, 193, 78, 0.2); }
+  .up.max { opacity: 0.85; }
+
+  #minimap { position: absolute; left: 16px; bottom: 16px; padding: 6px; line-height: 0; }
+  #minimap canvas { width: 190px; height: 190px; border-radius: 6px; }
+
+  #helm { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 14px;
+    align-items: flex-end; padding: 9px 14px; }
+  .side { width: 120px; text-align: center; font-size: 12px; color: var(--muted); }
+  .side .bar { height: 8px; margin-top: 5px; }
+  .side .bar > div { background: var(--gold); transition: none; }
+  .side.ready { color: var(--text); }
+  #sails { width: 96px; text-align: center; font-size: 12px; color: var(--muted); }
+  #sails .lv { display: flex; gap: 4px; justify-content: center; margin-top: 5px; }
+  #sails .lv i { width: 26px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); }
+  #sails .lv i.on { background: #e9f1f7; }
+
+  #feed { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: flex; flex-direction: column;
+    align-items: center; gap: 4px; }
+  #feed div { padding: 4px 12px; background: rgba(12, 22, 34, 0.6); border-radius: 14px; font-size: 13px;
+    animation: fade 6s forwards; }
+  #feed b { color: var(--gold); }
+  @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+  #floaters div { position: absolute; font-size: 24px; font-weight: 800; color: var(--gold);
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.7); animation: rise 1.3s ease-out forwards; }
+  @keyframes rise { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -70px); } }
+
+  #dead { position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+    background: rgba(60, 8, 8, 0.35); }
+  #dead h2 { margin: 0; font-size: 46px; color: #ffd9c9; text-shadow: 0 3px 14px #000; }
+  #dead p { font-size: 17px; text-shadow: 0 2px 8px #000; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div id="me" class="panel">
+    <div id="gold"><i></i><span id="goldv">0</span></div>
+    <div id="hp" class="bar"><div></div></div>
+    <div id="hptext"></div>
+  </div>
+
+  <div id="board" class="panel"><h3>Rikeste pirater</h3><ol id="boardlist"></ol></div>
+
+  <div id="feed"></div>
+
+  <div id="upgrades" class="panel"><h3>Verft</h3><div id="uplist"></div></div>
+
+  <div id="minimap" class="panel"><canvas id="map" width="380" height="380"></canvas></div>
+
+  <div id="helm" class="panel">
+    <div id="left" class="side"><kbd>Q</kbd> Babord<div class="bar"><div></div></div></div>
+    <div id="sails">Seil <kbd>W</kbd><kbd>S</kbd><div class="lv"><i></i><i></i></div></div>
+    <div id="right" class="side">Styrbord <kbd>E</kbd><div class="bar"><div></div></div></div>
+  </div>
+
+  <div id="floaters"></div>
+
+  <div id="dead" hidden><div><h2 class="serif">Skipet ditt sank!</h2><p id="deadtext"></p></div></div>
+</div>
+
+<div id="start">
+  <form class="card panel" id="joinform">
+    <h1 class="serif">Ship It!</h1>
+    <p class="tag">Seil, plyndre og oppgrader skuta di</p>
+    <input id="name" maxlength="16" placeholder="Piratnavnet ditt" autocomplete="off" spellcheck="false">
+    <button id="go" type="submit">Sett seil</button>
+    <div id="status"></div>
+    <div class="keys">
+      <span><kbd>W</kbd> <kbd>S</kbd></span><span>Heis og rev seil</span>
+      <span><kbd>A</kbd> <kbd>D</kbd></span><span>Styr babord og styrbord</span>
+      <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Fyr av bredside til venstre og høyre</span>
+      <span><kbd>Mellomrom</kbd></span><span>Fyr av begge sider</span>
+      <span><kbd>1</kbd>–<kbd>6</kbd></span><span>Kjøp oppgraderinger for gullet</span>
+      <span>Mus</span><span>Dra for å se rundt, rull for å zoome</span>
+    </div>
+  </form>
+</div>
+
+<script type="module" src="/game.js"></script>
+</body>
+</html>
