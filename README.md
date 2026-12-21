@@ -1,7 +1,11 @@
 # Ship It!
 
-3D multiplayer piratspill. Seil rundt, plukk opp gull, skyt tønner, handelsskip, marinen og andre
+3D piratspill for én eller flere. Seil rundt, plukk opp gull, skyt tønner, handelsskip, marinen og andre
 spillere, og bruk gullet på å oppgradere skuta.
+
+- **Spill alene:** simuleringen kjører i nettleseren (`src/client/solo.js`), uten server. Skuta lagres i
+  nettleseren, så oppgraderingene og gullet er der neste gang. «Nytt skip» på startskjermen begynner forfra.
+- **Flerspiller:** alle i samme rom seiler på samme hav. Her starter man alltid med nytt skip.
 
 - **Klient:** Three.js (`src/client`), bygges med esbuild til `public/game.js`.
 - **Server:** Cloudflare Worker + Durable Object (`src/server`). Hvert rom er én Durable Object som
@@ -42,6 +46,13 @@ npm run deploy
 Vinden dreier sakte: medvind gir 125 % fart, motvind 55 %. Skip som støter sammen tar skade, og den
 som renner baugen inn i den andre gir mest og tar minst. Skrogoppgraderinger gjør rambukken sterkere.
 Renner du inn i en øy, står skipet på grunn til du rygger løs.
+
+### Mobil og nettbrett
+
+På berøringsskjerm står knappene på skjermen: pilene i hjørnene styrer, «Fyr» over dem skyter bredsiden
+på samme side, og seilene heises og reves i midten. Trykk på en flis i verftet for å kjøpe, og på kartet
+for å se hele havet. Dra med én finger for å se rundt, knip med to for å zoome. Spillet virker både på
+høykant og på tvers.
 
 ## Musikk
 

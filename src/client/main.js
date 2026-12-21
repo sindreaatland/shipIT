@@ -10,6 +10,7 @@ import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
+import { createSolo, loadSave, clearSave } from './solo.js';
 
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
 const $ = (id) => document.getElementById(id);
@@ -44,9 +45,15 @@ const debris = new Debris();
 const wakes = new Wakes();
 scene.add(fx.points, fx.foam.points, debris.mesh, wakes.mesh);
 
+// På høykant er bildet smalt: kameraet får videre vinkel og trekkes lenger ut, så nedslagsfeltet for
+// bredsidene på begge sider av skipet fortsatt er med.
+let tall = 1;
 function resize() {
   pixels.resize();
   camera.aspect = pixels.width / pixels.height;
+  const k = Math.min(1, Math.max(0, (1.3 - camera.aspect) / 0.8));
+  camera.fov = 60 + 25 * k;
+  tall = 1 + 0.6 * k;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -131,8 +138,13 @@ const state = {
   streak: 0, // mynter plukket på rad
   streakAt: 0,
 };
-let ws = null;
+let ws = null; // WebSocket mot serveren, eller den lokale simuleringen når man spiller alene
+let solo = null;
 let sail = 0;
+let mapPinned = false; // det store kartet holdes åpent etter et trykk på minikartet
+// Berøringsskjerm: knapper på skjermen i stedet for tastatur.
+let touch = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', touch);
 let lastInput = '';
 const keys = new Set();
 const cam = { heading: 0, yaw: 0, pitch: 0.42, dist: 78, shake: 0 };
@@ -597,7 +609,7 @@ function onMessage(msg) {
   } else if (msg.t === 's') {
     // Den minst forsinkede pakken gir det beste anslaget på serverklokka.
     const off = msg.time - now;
-    state.timeOffset = off > state.timeOffset ? off : state.timeOffset + (off - state.timeOffset) * 0.01;
+    state.timeOffset = state.timeOffset === null || off > state.timeOffset ? off : state.timeOffset + (off - state.timeOffset) * 0.01;
     state.windTarget = msg.w;
     for (const [id, x, z, rot, speed, hp, aground] of msg.s) {
       if (id === state.myId) setAground(aground);
@@ -623,11 +635,20 @@ function connect(name) {
     // Enklest og tryggest: last siden på nytt for å starte med blanke ark.
     if (state.joined) location.reload();
     else {
-      $('go').disabled = false;
+      $('go').disabled = $('solo').disabled = false;
       if (!$('status').textContent) $('status').textContent = 'Fikk ikke kontakt med serveren.';
     }
   };
 }
+
+// Alene: verdenen simuleres her i nettleseren, og skipet lagres mellom øktene.
+function playSolo(name) {
+  document.body.classList.add('solo');
+  ws = solo = createSolo(cleanName(name), onMessage, () => (state.timeOffset = null));
+  solo.start();
+}
+
+const cleanName = (name) => String(name).replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Pirat';
 
 // ---------- styring ----------
 
@@ -637,7 +658,8 @@ function setAground(dir = 0) {
   state.aground = dir;
   $('aground').hidden = !dir;
   if (!dir) return;
-  $('aground').innerHTML = dir > 0 ? 'På grunn! Rygg med <kbd>S</kbd>' : 'På grunn! Seil forover med <kbd>W</kbd>';
+  if (touch) $('aground').textContent = dir > 0 ? 'På grunn! Rev seilene og rygg løs' : 'På grunn! Heis seil';
+  else $('aground').innerHTML = dir > 0 ? 'På grunn! Rygg med <kbd>S</kbd>' : 'På grunn! Seil forover med <kbd>W</kbd>';
   const me = myShip();
   if (me) sfx.thud(me.x, me.z);
   cam.shake = Math.max(cam.shake, 0.9);
@@ -667,13 +689,11 @@ function buy(i) {
 addEventListener('keydown', (e) => {
   if (state.joined && e.code === 'Tab') e.preventDefault(); // Tab holder det store kartet åpent i stedet for å flytte fokus
   if (!state.joined || e.repeat || e.metaKey || e.ctrlKey) return;
-  const before = sail;
-  if (e.code === 'KeyW' || e.code === 'ArrowUp') sail = Math.min(2, sail + 1);
-  else if (e.code === 'KeyS' || e.code === 'ArrowDown') sail = Math.max(-1, sail - 1); // -1 = rygg
+  if (e.code === 'KeyW' || e.code === 'ArrowUp') changeSail(1);
+  else if (e.code === 'KeyS' || e.code === 'ArrowDown') changeSail(-1);
   else if (e.code === 'KeyM') toggleSound();
   else if (e.code === 'KeyT') cycleFollow();
   else if (/^Digit[1-6]$/.test(e.code)) buy(Number(e.code[5]) - 1);
-  if (sail !== before) sfx.sail(sail > before);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   keys.add(e.code);
   sendInput();
@@ -687,6 +707,55 @@ addEventListener('blur', () => {
   sendInput();
 });
 
+// Seilene: 0 = revet, 1 og 2 = halv og full fart, -1 = rygg.
+function changeSail(step) {
+  const before = sail;
+  sail = clamp(sail + step, -1, 2);
+  if (sail === before) return;
+  sfx.sail(sail > before);
+  sendInput();
+}
+
+// Knapper på skjermen virker som tastene de står for, så lenge de holdes nede. Hver knapp følger sin
+// egen finger, så man kan styre og fyre samtidig.
+function holdKey(id, code) {
+  const el = $(id);
+  const release = () => {
+    el.classList.remove('down');
+    if (keys.delete(code)) sendInput();
+  };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try {
+      el.setPointerCapture(e.pointerId); // fingeren kan gli utenfor knappen uten å slippe den
+    } catch {}
+    el.classList.add('down');
+    keys.add(code);
+    sendInput();
+  });
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('lostpointercapture', release);
+}
+holdKey('left', 'KeyQ');
+holdKey('right', 'KeyE');
+holdKey('bow', 'KeyF');
+holdKey('aft', 'KeyR');
+holdKey('steerl', 'KeyA');
+holdKey('steerr', 'KeyD');
+$('sailup').addEventListener('pointerdown', () => changeSail(1));
+$('saildn').addEventListener('pointerdown', () => changeSail(-1));
+$('minimap').addEventListener('click', () => (mapPinned = !mapPinned));
+$('bigmap').addEventListener('click', () => (mapPinned = false));
+// Lang-trykk skal ikke åpne menyer eller markere tekst midt i spillet.
+$('hud').addEventListener('contextmenu', (e) => e.preventDefault());
+// Første berøring på en skjerm som også har mus slår på skjermknappene.
+addEventListener('pointerdown', (e) => {
+  if (touch || e.pointerType !== 'touch') return;
+  touch = true;
+  document.body.classList.add('touch');
+}, true);
+
 function toggleSound() {
   setMuted((muted = !muted));
   muteMusic(muted);
@@ -697,31 +766,70 @@ $('sound').addEventListener('click', toggleSound);
 const showMusic = (on) => $('music').classList.toggle('off', !on);
 $('music').addEventListener('click', () => showMusic(toggleMusic()));
 
-let drag = null;
+// Én finger (eller musa) dreier kameraet, to fingre som knipes sammen zoomer.
+const drags = new Map();
 view.addEventListener('pointerdown', (e) => {
-  drag = { x: e.clientX, y: e.clientY };
+  drags.set(e.pointerId, { x: e.clientX, y: e.clientY });
   view.setPointerCapture(e.pointerId);
 });
 view.addEventListener('pointermove', (e) => {
-  if (!drag) return;
-  cam.yaw -= (e.clientX - drag.x) * 0.005;
-  cam.pitch = clamp(cam.pitch + (e.clientY - drag.y) * 0.004, 0.1, 1.3);
-  drag = { x: e.clientX, y: e.clientY };
+  const d = drags.get(e.pointerId);
+  if (!d) return;
+  if (drags.size === 1) {
+    cam.yaw -= (e.clientX - d.x) * 0.005;
+    cam.pitch = clamp(cam.pitch + (e.clientY - d.y) * 0.004, 0.1, 1.3);
+  } else if (drags.size === 2) {
+    const [o] = [...drags.values()].filter((v) => v !== d);
+    const before = Math.hypot(d.x - o.x, d.y - o.y);
+    const after = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+    if (before > 10 && after > 10) cam.dist = clamp((cam.dist * before) / after, 26, 160);
+  }
+  d.x = e.clientX;
+  d.y = e.clientY;
 });
-view.addEventListener('pointerup', () => (drag = null));
-view.addEventListener('pointercancel', () => (drag = null));
+const endDrag = (e) => drags.delete(e.pointerId);
+view.addEventListener('pointerup', endDrag);
+view.addEventListener('pointercancel', endDrag);
 view.addEventListener('wheel', (e) => {
   e.preventDefault();
   cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.0012), 26, 160);
 }, { passive: false });
 
+// Startskjermen: spill alene (og fortsett på det lagrede skipet) eller sammen med andre.
+function showSave() {
+  const save = loadSave();
+  $('saved').hidden = !save;
+  $('solo').textContent = save ? 'Fortsett alene' : 'Spill alene';
+  $('newship').textContent = 'Nytt skip';
+  delete $('newship').dataset.sure;
+  if (!save) return;
+  const ups = save.lv.reduce((a, b) => a + b, 0);
+  $('savedtext').textContent = `Skuta di ligger klar: ${save.gold} gull og ${ups} ${ups === 1 ? 'oppgradering' : 'oppgraderinger'}.`;
+}
+showSave();
+$('name').value = localStorage.getItem('shipit-name') || loadSave()?.name || '';
+// Å starte på nytt sletter det lagrede skipet, så knappen må trykkes to ganger.
+$('newship').addEventListener('click', () => {
+  if (!$('newship').dataset.sure) {
+    $('newship').dataset.sure = 1;
+    $('newship').textContent = 'Slette skuta? Trykk igjen';
+    return;
+  }
+  clearSave();
+  showSave();
+});
+
 $('joinform').addEventListener('submit', (e) => {
   e.preventDefault();
-  $('go').disabled = true;
+  $('go').disabled = $('solo').disabled = true;
   $('status').textContent = '';
+  try {
+    localStorage.setItem('shipit-name', $('name').value);
+  } catch {}
   initAudio();
   showMusic(initMusic());
-  connect($('name').value);
+  if (e.submitter === $('go')) connect($('name').value);
+  else playSolo($('name').value);
 });
 
 // ---------- HUD ----------
@@ -837,7 +945,7 @@ const guide = { el: $('guide'), arrow: $('guide').firstElementChild, name: $('gu
 function placeGuide() {
   const me = myShip();
   const t = me && me.alive ? guideTarget(me) : null;
-  let hide = !t || keys.has('Tab'); // det store kartet viser det samme
+  let hide = !t || keys.has('Tab') || mapPinned; // det store kartet viser det samme
   if (!hide && !t.label.el.hidden) {
     // Står skipet i bildet med navneskilt over seg, trengs ikke pila.
     const at = toScreen(t.x, 4, t.z);
@@ -973,6 +1081,7 @@ renderer.setAnimationLoop(() => {
   last = nowMs;
   const t = nowMs / 1000;
 
+  if (solo) solo.update(t);
   if (state.joined) {
     const rt = t + state.timeOffset - INTERP;
 
@@ -1031,7 +1140,7 @@ renderer.setAnimationLoop(() => {
       mapTimer = 0;
       drawMap(miniMap);
     }
-    const big = keys.has('Tab');
+    const big = keys.has('Tab') || mapPinned;
     $('bigmap').hidden = !big;
     if (big) drawMap(bigMap);
   } else {
@@ -1053,8 +1162,9 @@ renderer.setAnimationLoop(() => {
   }
 
   const yaw = cam.heading + Math.PI + cam.yaw;
-  const flat = Math.cos(cam.pitch) * cam.dist;
-  camera.position.set(focus.x + Math.sin(yaw) * flat, focus.y + Math.sin(cam.pitch) * cam.dist, focus.z + Math.cos(yaw) * flat);
+  const dist = cam.dist * (state.joined ? tall : 1);
+  const flat = Math.cos(cam.pitch) * dist;
+  camera.position.set(focus.x + Math.sin(yaw) * flat, focus.y + Math.sin(cam.pitch) * dist, focus.z + Math.cos(yaw) * flat);
   camera.position.y = Math.max(camera.position.y, waveHeight(camera.position.x, camera.position.z, t) + 2.5);
   camera.lookAt(focus);
   // Rystelser etter treff og egne bredsider.

@@ -2,7 +2,9 @@
 <html lang="no">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a1a2c">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Ship It!</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +24,8 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--text);
     font: 18px/1.15 "Jersey 25", ui-monospace, Menlo, monospace; letter-spacing: 0.02em; user-select: none;
-    -webkit-user-select: none; }
+    -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none; touch-action: none; }
   canvas#view { position: fixed; left: 0; top: 0; display: block; touch-action: none;
     image-rendering: crisp-edges; image-rendering: pixelated; }
   .panel { background: var(--panel); border: 2px solid var(--edge); box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35); }
@@ -31,7 +34,8 @@
 
   /* Startskjerm */
   #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(8, 20, 34, 0.45); }
-  #start .card { width: min(440px, 92vw); max-height: 96vh; overflow: auto; padding: 24px 28px 22px; text-align: center; }
+  #start .card { width: min(440px, 92vw); max-height: 96vh; max-height: 96dvh; overflow: auto; padding: 24px 28px 22px;
+    text-align: center; touch-action: pan-y; }
   #start h1 { margin: 0; font-size: 92px; font-weight: 400; line-height: 0.9; color: var(--gold);
     text-shadow: 0 5px 0 #7a4a12, 5px 10px 0 rgba(0, 0, 0, 0.45); }
   #start p.tag { margin: 10px 0 18px; color: var(--muted); font-size: 20px; }
@@ -39,18 +43,28 @@
   #start input { width: 100%; padding: 9px 12px; font-size: 24px; text-align: center; color: var(--text);
     background: #0c2136; border: 2px solid var(--edge); border-radius: 0; outline: none; }
   #start input:focus { border-color: var(--gold); }
-  #go { width: 100%; margin-top: 12px; padding: 9px; font-size: 28px; cursor: pointer; color: #2a1a05;
+  .go { width: 100%; margin-top: 12px; padding: 9px; font-size: 28px; cursor: pointer; color: #2a1a05;
     background: var(--gold); border: 2px solid #fff0b0; border-radius: 0; box-shadow: 0 5px 0 #8a6217; }
-  #go:hover { background: #ffd774; }
-  #go:active { transform: translateY(3px); box-shadow: 0 2px 0 #8a6217; }
-  #go:disabled { filter: grayscale(0.6); cursor: default; }
+  .go:hover { background: #ffd774; }
+  .go:active { transform: translateY(3px); box-shadow: 0 2px 0 #8a6217; }
+  .go:disabled { filter: grayscale(0.6); cursor: default; }
+  #go { color: var(--text); background: #2b6a94; border-color: #9fd0ee; box-shadow: 0 5px 0 #173d57; }
+  #go:hover { background: #3580b0; }
+  #go:active { box-shadow: 0 2px 0 #173d57; }
+  #saved { margin: 10px 0 0; color: var(--muted); font-size: 17px; }
+  #newship { margin-left: 4px; padding: 0 8px; color: var(--text); cursor: pointer; background: #1b3a52;
+    border: 1px solid #3d6a88; border-radius: 0; }
+  #newship[data-sure] { color: #ffd9c9; border-color: var(--bad); }
+  .keys.fingers, body.touch .keys { display: none; }
+  body.touch .keys.fingers { display: grid; }
   #status { min-height: 20px; margin-top: 12px; color: var(--bad); }
   .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-top: 12px; text-align: left; color: var(--muted); }
   kbd { display: inline-block; min-width: 22px; padding: 0 6px; text-align: center; color: var(--text); font: inherit;
     font-size: 16px; background: #1b3a52; border: 1px solid #3d6a88; border-bottom-width: 3px; }
 
   /* HUD */
-  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #hud { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+    env(safe-area-inset-left, 0px); pointer-events: none; }
   #me { position: absolute; left: 14px; top: 14px; width: 220px; padding: 9px 12px 8px; }
   #gold { display: flex; align-items: center; gap: 9px; font-size: 38px; line-height: 1; color: var(--gold); }
   #gold i { width: 22px; height: 22px; background: var(--gold); border: 3px solid #fff0b0; border-right-color: #a8742a;
@@ -85,6 +99,9 @@
   #toggles button { padding: 3px 9px; font-size: 16px; color: var(--text); cursor: pointer;
     pointer-events: auto; background: var(--panel); border: 2px solid var(--edge); border-radius: 0; }
   #toggles button.off { color: var(--muted); text-decoration: line-through; }
+  /* Alene er det ingen å måle seg mot, så topplista er borte. */
+  body.solo #board { display: none; }
+  body.solo #toggles { right: 14px; }
 
   #upgrades { position: absolute; right: 14px; bottom: 14px; width: 270px; padding: 8px 8px 6px; pointer-events: auto; }
   .up { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; width: 100%; margin-top: 4px;
@@ -100,7 +117,7 @@
   .up.can:hover { background: #3d3a1f; border-color: var(--gold); }
   .up.max { opacity: 0.85; }
 
-  #minimap { position: absolute; left: 14px; bottom: 14px; padding: 4px; line-height: 0; }
+  #minimap { position: absolute; left: 14px; bottom: 14px; padding: 4px; line-height: 0; pointer-events: auto; cursor: pointer; }
   #minimap canvas { width: 192px; height: 192px; image-rendering: crisp-edges; image-rendering: pixelated; }
   #minimap kbd { position: absolute; left: 7px; top: 7px; font-size: 12px; line-height: 1.2; opacity: 0.85; }
   /* Spillernavn over kartene */
@@ -111,13 +128,14 @@
   .mapnames span.above { transform: translate(-50%, calc(-100% - var(--gap))); }
   .mapnames span.target { color: var(--gold); }
   /* Stort kart midt på skjermen så lenge Tab holdes */
-  #bigmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px; line-height: 0; }
+  #bigmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px; line-height: 0;
+    pointer-events: auto; z-index: 2; }
   #bigmap[hidden] { display: none; }
   #bigmap canvas { width: min(74vh, 88vw, 640px); height: min(74vh, 88vw, 640px); image-rendering: crisp-edges; image-rendering: pixelated; }
   #bigmap .mapnames { inset: 6px; font-size: 19px; --gap: 10px; }
   #bigmap .mapnames span { max-width: 9em; }
   /* Pil mot nærmeste eller valgt spiller */
-  #guide { position: absolute; left: 0; top: 0; will-change: transform; }
+  #guide { position: fixed; left: 0; top: 0; will-change: transform; }
   #guide[hidden] { display: none; }
   #guide i { position: absolute; left: -10px; top: -10px; border: 10px solid transparent; border-top-width: 0; border-bottom: 20px solid var(--c, #fff);
     filter: drop-shadow(2px 0 0 #05101c) drop-shadow(-2px 0 0 #05101c) drop-shadow(0 2px 0 #05101c) drop-shadow(0 -2px 0 #05101c); }
@@ -128,7 +146,8 @@
   /* Styrepanelet står midt mellom kartet og verftet. */
   #helm { position: absolute; left: calc(50% - 30px); bottom: 14px; transform: translateX(-50%); display: flex; gap: 14px;
     align-items: flex-end; padding: 7px 12px; }
-  .side { width: 120px; text-align: center; color: var(--muted); }
+  .side { width: 120px; text-align: center; color: var(--muted); pointer-events: auto; cursor: pointer; touch-action: none; }
+  .side b, .pad { display: none; }
   .side .bar { height: 10px; margin-top: 4px; }
   .side .bar > div { background: var(--gold-dim); transition: none; }
   .side.chase { width: 78px; }
@@ -158,7 +177,7 @@
   @keyframes rise { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -70px); } }
 
   /* Navneskilt og skadetall som følger skipene */
-  #labels { position: absolute; inset: 0; overflow: hidden; }
+  #labels { position: fixed; inset: 0; overflow: hidden; }
   .nametag, .dmg { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; }
   .nametag span { display: block; margin-left: -100px; width: 200px; text-align: center; font-size: 18px; line-height: 1;
     text-shadow: 2px 2px 0 #05101c, -1px -1px 0 #05101c, 1px -1px 0 #05101c, -1px 1px 0 #05101c; }
@@ -174,11 +193,11 @@
   .dmg.me { font-size: 32px; color: var(--bad); }
 
   /* Rødt blaff i kantene når skipet ditt blir truffet */
-  #hurt { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 0 10px #c93a2a, inset 0 0 90px 30px rgba(201, 58, 42, 0.55); }
+  #hurt { position: fixed; inset: 0; opacity: 0; box-shadow: inset 0 0 0 10px #c93a2a, inset 0 0 90px 30px rgba(201, 58, 42, 0.55); }
   #hurt.on { animation: hurt 0.45s steps(5) forwards; }
   @keyframes hurt { from { opacity: 1; } to { opacity: 0; } }
 
-  #dead { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(60, 8, 8, 0.4); }
+  #dead { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(60, 8, 8, 0.4); }
   #dead h2 { margin: 0; font-size: 72px; font-weight: 400; line-height: 1; color: #ffd9c9; text-shadow: 0 5px 0 #5a1510, 5px 9px 0 rgba(0, 0, 0, 0.5); }
   #dead p { font-size: 24px; padding: 0 16px; text-shadow: 2px 2px 0 #000; }
 
@@ -200,6 +219,7 @@
     #board h3 { margin-bottom: 2px; font-size: 13px; }
     #board li:nth-child(n+4):not(.me) { display: none; }
     #toggles { right: 166px; top: 8px; }
+    body.solo #toggles { right: 8px; }
 
     #helm { left: 50%; bottom: 8px; gap: 10px; padding: 5px 10px; font-size: 16px; }
     #minimap { left: 8px; bottom: 8px; padding: 3px; }
@@ -228,11 +248,55 @@
     #minimap { bottom: 132px; }
     #feed { top: 136px; width: max-content; max-width: calc(100vw - 16px); }
     #toggles { right: 8px; top: 96px; }
+    body.solo #toggles { top: 8px; }
     .side { width: 86px; }
     .side.chase { width: 40px; }
     #helm { gap: 6px; }
     #sails { width: 84px; }
     .up { font-size: 13px; }
+  }
+
+  /* Berøringsskjerm: styrepanelet blir knapper langs bunnen. Venstre tommel styrer og fyrer til babord,
+     høyre til styrbord, og seilene heises og reves i midten. */
+  body.touch #hud kbd { display: none; }
+  body.touch #helm { left: 8px; right: 8px; bottom: 8px; transform: none; display: grid; gap: 8px; align-items: stretch;
+    grid-template: "left bow aft right" 56px "steerl sails sails steerr" 60px / 76px 1fr 1fr 76px;
+    padding: 0; font-size: 16px; background: none; border: 0; box-shadow: none; }
+  body.touch .pad, body.touch .side, body.touch #sailmid { display: grid; place-content: center; width: auto; padding: 2px 6px;
+    color: var(--text); background: rgba(10, 26, 44, 0.72); border: 2px solid var(--edge); border-radius: 0;
+    pointer-events: auto; touch-action: none; }
+  body.touch .pad svg { display: block; width: 26px; height: 26px; fill: currentColor; }
+  body.touch .pad.down, body.touch .pad:active, body.touch .side.down { background: #3d3a1f; border-color: var(--gold); }
+  body.touch .side { color: var(--muted); line-height: 1; }
+  body.touch .side b { display: block; font-size: 22px; font-weight: 400; }
+  body.touch .side.ready { color: var(--text); border-color: var(--gold-dim); }
+  body.touch .side.ready b { color: var(--gold); }
+  body.touch .side .bar { width: 56px; height: 8px; margin: 3px auto 0; }
+  body.touch .side.chase span { display: inline; }
+  #left { grid-area: left; } #right { grid-area: right; } #bow { grid-area: bow; } #aft { grid-area: aft; }
+  #steerl { grid-area: steerl; } #steerr { grid-area: steerr; } #sails { grid-area: sails; }
+  body.touch #sails { display: grid; grid-template-columns: 60px 1fr 60px; gap: 8px; width: auto; }
+  body.touch #sailmid { pointer-events: none; color: inherit; }
+  body.touch #upgrades { right: auto; left: 50%; bottom: 140px; transform: translateX(-50%); }
+  body.touch #minimap { bottom: 204px; }
+  body.touch #minimap canvas { width: 104px; height: 104px; }
+  body.touch .up { padding: 6px 1px; letter-spacing: 0; }
+  /* Telefonen på tvers: knappene i hjørnene, seil og verft i midten, kartet oppe til venstre. */
+  @media (orientation: landscape) {
+    body.touch #helm { grid-template: "left . . . . . right" 56px "steerl . bow sails aft . steerr" 60px
+      / 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px; }
+    body.touch #upgrades { bottom: 76px; width: min(400px, calc(100vw - 200px)); }
+    body.touch #wind { left: 166px; top: 8px; }
+    body.touch #minimap { top: 96px; bottom: auto; }
+    body.touch #minimap canvas { width: 96px; height: 96px; }
+    body.touch #feed { top: 8px; }
+    body.touch #toggles { right: 166px; top: 8px; }
+    body.touch.solo #toggles { right: 8px; }
+    body.touch #start .card { width: min(640px, 94vw); padding: 10px 20px; }
+    body.touch #start h1 { font-size: 48px; }
+    body.touch #start p.tag { margin: 4px 0 8px; }
+    body.touch #start p.tip { display: none; }
+    body.touch .go { margin-top: 8px; padding: 5px; }
   }
 </style>
 </head>
@@ -270,11 +334,17 @@
   <div id="guide" hidden><i></i><span></span></div>
 
   <div id="helm" class="panel">
-    <div id="left" class="side"><kbd>Q</kbd> Babord<div class="bar"><div></div></div></div>
-    <div id="bow" class="side chase" hidden><kbd>F</kbd> <span>Baug</span><div class="bar"><div></div></div></div>
-    <div id="sails">Seil <kbd>W</kbd><kbd>S</kbd><div class="lv"><i></i><i></i></div></div>
-    <div id="aft" class="side chase" hidden><span>Akter</span> <kbd>R</kbd><div class="bar"><div></div></div></div>
-    <div id="right" class="side">Styrbord <kbd>E</kbd><div class="bar"><div></div></div></div>
+    <div id="left" class="side"><b>Fyr</b><kbd>Q</kbd> Babord<div class="bar"><div></div></div></div>
+    <div id="bow" class="side chase" hidden><b>Fyr</b><kbd>F</kbd> <span>Baug</span><div class="bar"><div></div></div></div>
+    <div id="sails">
+      <button id="saildn" class="pad" type="button" aria-label="Rev seil"><svg viewBox="0 0 10 10"><polygon points="0,2 10,2 5,9"/></svg></button>
+      <div id="sailmid">Seil <kbd>W</kbd><kbd>S</kbd><div class="lv"><i></i><i></i></div></div>
+      <button id="sailup" class="pad" type="button" aria-label="Heis seil"><svg viewBox="0 0 10 10"><polygon points="0,8 10,8 5,1"/></svg></button>
+    </div>
+    <div id="aft" class="side chase" hidden><b>Fyr</b><span>Akter</span> <kbd>R</kbd><div class="bar"><div></div></div></div>
+    <div id="right" class="side"><b>Fyr</b>Styrbord <kbd>E</kbd><div class="bar"><div></div></div></div>
+    <button id="steerl" class="pad" type="button" aria-label="Styr til babord"><svg viewBox="0 0 10 10"><polygon points="8,0 8,10 1,5"/></svg></button>
+    <button id="steerr" class="pad" type="button" aria-label="Styr til styrbord"><svg viewBox="0 0 10 10"><polygon points="2,0 2,10 9,5"/></svg></button>
   </div>
 
   <div id="floaters"></div>
@@ -287,8 +357,18 @@
     <h1>Ship It!</h1>
     <p class="tag">Seil, plyndre og oppgrader skuta di</p>
     <input id="name" maxlength="16" placeholder="Piratnavnet ditt" autocomplete="off" spellcheck="false">
-    <button id="go" type="submit">Sett seil</button>
+    <button id="solo" class="go" type="submit">Spill alene</button>
+    <p id="saved" hidden><span id="savedtext"></span> <button id="newship" type="button">Nytt skip</button></p>
+    <button id="go" class="go" type="submit">Flerspiller</button>
     <div id="status"></div>
+    <div class="keys fingers">
+      <span>Pilene</span><span>Styr til babord og styrbord</span>
+      <span>Seil</span><span>Heis og rev seil. Rev en gang til for å rygge</span>
+      <span>Fyr</span><span>Bredside til den siden knappen står på</span>
+      <span>Verft</span><span>Trykk på en flis for å kjøpe oppgraderingen</span>
+      <span>Kart</span><span>Trykk på kartet for å se hele havet</span>
+      <span>Kamera</span><span>Dra for å se rundt, knip for å zoome</span>
+    </div>
     <div class="keys">
       <span><kbd>W</kbd> <kbd>S</kbd></span><span>Heis og rev seil. <kbd>S</kbd> en gang til rygger</span>
       <span><kbd>A</kbd> <kbd>D</kbd></span><span>Styr babord og styrbord</span>

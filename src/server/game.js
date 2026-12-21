@@ -172,9 +172,16 @@ export class Game {
 
   // ---------- spillere ----------
 
-  addPlayer(name) {
+  // `saved` er et skip lagret fra en tidligere økt alene ({ lv, gold, score }): oppgraderingene og
+  // skatten følger med videre. Verdiene kommer fra lagringen i nettleseren, så de vaskes først.
+  addPlayer(name, saved) {
     const color = PLAYER_COLORS[this.colorIdx++ % PLAYER_COLORS.length];
-    return this.makeShip('p', name, [0, 0, 0, 0, 0, 0], color, this.safeSpot());
+    const whole = (v) => Math.max(0, Math.floor(Number(v) || 0));
+    const lv = UPGRADES.map((up, i) => Math.min(up.costs.length, whole(saved?.lv?.[i])));
+    const s = this.makeShip('p', name, lv, color, this.safeSpot());
+    s.gold = whole(saved?.gold);
+    s.score = Math.max(s.gold, whole(saved?.score));
+    return s;
   }
 
   removePlayer(id) {

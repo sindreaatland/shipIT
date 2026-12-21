@@ -57,6 +57,23 @@ const run = (g, secs) => {
   assert.equal(b.hp, b.st.maxHp);
 }
 
+// Et lagret skip (alene-modus) kommer tilbake med oppgraderingene og skatten sin, og tull i
+// lagringen gir et vanlig nytt skip.
+{
+  const g = new Game();
+  const a = g.addPlayer('A', { lv: [2, 1, 4, 0, 0, 1], gold: 340, score: 900 });
+  assert.deepEqual(a.lv, [2, 1, 4, 0, 0, 1]);
+  assert.equal(a.gold, 340);
+  assert.equal(a.score, 900);
+  assert.equal(a.hp, shipStats(a.lv).maxHp);
+  assert.equal(a.st.bow, 2);
+  const b = g.addPlayer('B', { lv: [99, -3, 'x', 2.7], gold: -50, score: NaN });
+  assert.deepEqual(b.lv, [UPGRADES[0].costs.length, 0, 0, 2, 0, 0]);
+  assert.equal(b.gold, 0);
+  assert.equal(b.score, 0);
+  assert.deepEqual(g.addPlayer('C').lv, [0, 0, 0, 0, 0, 0]);
+}
+
 // Kulene lander omtrent der cannonRange sier.
 {
   const g = new Game();
