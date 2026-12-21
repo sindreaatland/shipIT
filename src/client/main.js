@@ -197,6 +197,7 @@ function placeOverlays(dt) {
     h.el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
     h.el.style.opacity = Math.min(1, (1.1 - h.age) * 3);
   }
+  placeGuide();
 }
 
 function setMeta(m) {
@@ -662,11 +663,13 @@ function buy(i) {
 }
 
 addEventListener('keydown', (e) => {
+  if (state.joined && e.code === 'Tab') e.preventDefault(); // Tab holder det store kartet åpent i stedet for å flytte fokus
   if (!state.joined || e.repeat || e.metaKey || e.ctrlKey) return;
   const before = sail;
   if (e.code === 'KeyW' || e.code === 'ArrowUp') sail = Math.min(2, sail + 1);
   else if (e.code === 'KeyS' || e.code === 'ArrowDown') sail = Math.max(-1, sail - 1); // -1 = rygg
   else if (e.code === 'KeyM') toggleSound();
+  else if (e.code === 'KeyT') cycleFollow();
   else if (/^Digit[1-6]$/.test(e.code)) buy(Number(e.code[5]) - 1);
   if (sail !== before) sfx.sail(sail > before);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -752,7 +755,8 @@ function updateBoard() {
   $('boardlist').replaceChildren(
     ...list.map((s) => {
       const li = document.createElement('li');
-      li.className = s.id === state.myId ? 'me' : '';
+      li.className = s.id === state.myId ? 'me' : s.id === follow ? 'follow' : '';
+      if (s.id !== state.myId) li.addEventListener('click', () => setFollow(s.id));
       const name = document.createElement('span');
       const dot = document.createElement('i');
       dot.style.background = `#${s.meta.c.toString(16).padStart(6, '0')}`;
@@ -795,10 +799,84 @@ function updateHud(now) {
   }
 }
 
-const map = $('map').getContext('2d');
-function drawMap() {
-  const S = 128;
+// ---------- Finn andre spillere ----------
+
+// Pila og ringen på kartet peker ut nærmeste spiller, eller den du har valgt med T eller et klikk i topplista.
+let follow = 0;
+function guideTarget(me) {
+  let best = null;
+  let bestD = Infinity;
+  for (const s of state.ships.values()) {
+    if (s.meta.k !== 'p' || s.id === state.myId || !s.alive || s.sinking >= 0) continue;
+    if (s.id === follow) return s;
+    const d = Math.hypot(s.x - me.x, s.z - me.z);
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+function setFollow(id) {
+  follow = id === follow ? 0 : id;
+  boardDirty = true;
+}
+
+// T blar gjennom spillerne i alfabetisk rekkefølge, og til slutt tilbake til «nærmeste».
+function cycleFollow() {
+  const list = [...state.ships.values()].filter((s) => s.meta.k === 'p' && s.id !== state.myId).sort((a, b) => a.meta.n.localeCompare(b.meta.n) || a.id - b.id);
+  const next = list[list.findIndex((s) => s.id === follow) + 1];
+  follow = next ? next.id : 0;
+  boardDirty = true;
+}
+
+const guide = { el: $('guide'), arrow: $('guide').firstElementChild, name: $('guide').lastElementChild, key: '' };
+function placeGuide() {
+  const me = myShip();
+  const t = me && me.alive ? guideTarget(me) : null;
+  let hide = !t || keys.has('Tab'); // det store kartet viser det samme
+  if (!hide && !t.label.el.hidden) {
+    // Står skipet i bildet med navneskilt over seg, trengs ikke pila.
+    const at = toScreen(t.x, 4, t.z);
+    hide = !!at && at[0] > 0 && at[0] < view.clientWidth && at[1] > 0 && at[1] < view.clientHeight;
+  }
+  guide.el.hidden = hide;
+  if (hide) return;
+  const key = `${t.meta.n}|${t.meta.c}|${t.id === follow}`;
+  if (key !== guide.key) {
+    guide.key = key;
+    guide.name.textContent = t.meta.n;
+    guide.el.style.setProperty('--c', `#${t.meta.c.toString(16).padStart(6, '0')}`);
+    guide.el.classList.toggle('pinned', t.id === follow);
+  }
+  // Retningen regnes i kartplanet sett fra kameraet: rett fram er opp på skjermen.
+  const fx = focus.x - camera.position.x;
+  const fz = focus.z - camera.position.z;
+  const dx = t.x - me.x;
+  const dz = t.z - me.z;
+  const a = Math.atan2(dz * fx - dx * fz, dx * fx + dz * fz);
+  const x = view.clientWidth * (0.5 + Math.sin(a) * 0.21);
+  const y = view.clientHeight * (0.5 - Math.cos(a) * 0.31);
+  guide.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  guide.arrow.style.transform = `rotate(${a.toFixed(2)}rad)`;
+}
+
+// ---------- Kart ----------
+
+// Minikartet og det store kartet (åpent så lenge Tab holdes) tegnes av samme funksjon i hver sin størrelse.
+function makeMap(canvasId, namesId) {
+  const cv = $(canvasId);
+  return { ctx: cv.getContext('2d'), S: cv.width, names: $(namesId), tags: [] };
+}
+const miniMap = makeMap('map', 'mapnames');
+const bigMap = makeMap('bigmapcv', 'bigmapnames');
+
+function drawMap({ ctx: map, S, names, tags }) {
+  const m = Math.sqrt(S / 128); // merkene vokser saktere enn kartet, så det store kartet blir ryddig
   const p = (v) => (v / WORLD / 2 + 0.5) * S;
+  const me = myShip();
+  const target = me && me.alive ? guideTarget(me) : null;
   map.fillStyle = '#143f63';
   map.fillRect(0, 0, S, S);
   for (const o of islands) {
@@ -811,32 +889,64 @@ function drawMap() {
     map.arc(p(o.x), p(o.z), (o.r * 0.6 * S) / WORLD / 2, 0, 6.3);
     map.fill();
   }
+  const dot = Math.round(m);
   map.fillStyle = '#9a6a3c';
-  for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), 1, 1);
+  for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot, dot);
   map.fillStyle = '#ffd24a';
   for (const c of state.coins.values()) {
-    const r = c.v >= 40 ? 2 : 1;
+    const r = (c.v >= 40 ? 2 : 1) * dot;
     map.fillRect(Math.round(p(c.x)), Math.round(p(c.z)), r, r);
   }
+  let used = 0;
   for (const s of state.ships.values()) {
     if (!s.alive) continue;
-    const me = s.id === state.myId;
-    const size = me ? 4.5 : 3.2;
+    const mine = s.id === state.myId;
+    const player = s.meta.k === 'p';
+    // Spillere er store med mørk kant; marinen og handelsskipene er små.
+    const size = (mine ? 5 : player ? 4.2 : 2.6) * m;
     map.save();
     map.translate(p(s.x), p(s.z));
+    if (s === target) {
+      map.strokeStyle = '#ffd24a';
+      map.lineWidth = m;
+      map.beginPath();
+      map.arc(0, 0, size + 3 * m, 0, 6.3);
+      map.stroke();
+    }
     map.rotate(-s.rot);
     map.beginPath();
     map.moveTo(0, size);
     map.lineTo(size * 0.65, -size * 0.7);
     map.lineTo(-size * 0.65, -size * 0.7);
     map.closePath();
-    map.fillStyle = me ? '#ffffff' : s.meta.k === 'p' ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#0d1830' : '#f1e3b5';
+    if (player) {
+      map.strokeStyle = '#05101c';
+      map.lineWidth = 2 * m;
+      map.stroke();
+    }
+    map.fillStyle = mine ? '#ffffff' : player ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#0d1830' : '#f1e3b5';
     map.fill();
     map.restore();
+    if (player && (!mine || S > 128)) {
+      // Navnet er HTML over kartet, så det er skarpt og lesbart. På det store kartet står «Du» ved ditt eget skip.
+      const el = tags[used] || (tags[used] = names.appendChild(document.createElement('span')));
+      used++;
+      const text = mine ? 'Du' : s.meta.n;
+      if (el.textContent !== text) el.textContent = text;
+      const y = p(s.z) / S;
+      el.hidden = false;
+      const half = el.offsetWidth / 2 / names.clientWidth; // hold hele navnet innenfor kartet
+      el.style.left = `${clamp(p(s.x) / S, half, 1 - half) * 100}%`;
+      el.style.top = `${y * 100}%`;
+      el.classList.toggle('above', y > 0.86);
+      el.classList.toggle('target', s === target);
+    }
   }
+  for (; used < tags.length; used++) tags[used].hidden = true;
   // Vindpil oppe i hjørnet
   map.save();
-  map.translate(S - 12, 12);
+  map.translate(S - 12 * m, 12 * m);
+  map.scale(m, m);
   map.rotate(-state.wind);
   map.fillStyle = '#eaf6ff';
   map.fillRect(-1, -6, 2, 9);
@@ -917,8 +1027,11 @@ renderer.setAnimationLoop(() => {
     if (boardDirty) updateBoard();
     if ((mapTimer += dt) > 0.15) {
       mapTimer = 0;
-      drawMap();
+      drawMap(miniMap);
     }
+    const big = keys.has('Tab');
+    $('bigmap').hidden = !big;
+    if (big) drawMap(bigMap);
   } else {
     // Startskjerm: kameraet sirkler rolig rundt den største øya.
     focus.set(titleIsland.x, 6, titleIsland.z);

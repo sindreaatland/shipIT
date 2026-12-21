@@ -34,6 +34,8 @@ npm run deploy
 | Mellomrom | Begge sider |
 | F / R | Jaktkanoner forover / akterut (kanonnivå 2 og 4) |
 | 1–6 | Kjøp oppgraderinger |
+| Tab | Hold inne for stort kart |
+| T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
 | M | Lyd av og på |
 | Mus | Dra for å se rundt, rull for å zoome |
 

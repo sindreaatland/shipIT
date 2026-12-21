@@ -77,6 +77,8 @@
   #board li { display: flex; gap: 8px; padding: 1px 0; }
   #board li span:first-child { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #board li.me { color: var(--gold); }
+  #board li:not(.me) { pointer-events: auto; cursor: pointer; }
+  #board li.follow { background: #24405e; box-shadow: 0 0 0 2px #24405e; }
   #board li b { font-weight: 400; font-variant-numeric: tabular-nums; }
   #board i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
   #toggles { position: absolute; right: 234px; top: 14px; display: flex; gap: 6px; }
@@ -100,6 +102,28 @@
 
   #minimap { position: absolute; left: 14px; bottom: 14px; padding: 4px; line-height: 0; }
   #minimap canvas { width: 192px; height: 192px; image-rendering: crisp-edges; image-rendering: pixelated; }
+  #minimap kbd { position: absolute; left: 7px; top: 7px; font-size: 12px; line-height: 1.2; opacity: 0.85; }
+  /* Spillernavn over kartene */
+  .mapnames { position: absolute; inset: 4px; overflow: hidden; font-size: 13px; line-height: 1; --gap: 6px; }
+  .mapnames span { position: absolute; max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    transform: translate(-50%, var(--gap));
+    text-shadow: 1px 1px 0 #05101c, -1px -1px 0 #05101c, 1px -1px 0 #05101c, -1px 1px 0 #05101c; }
+  .mapnames span.above { transform: translate(-50%, calc(-100% - var(--gap))); }
+  .mapnames span.target { color: var(--gold); }
+  /* Stort kart midt på skjermen så lenge Tab holdes */
+  #bigmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px; line-height: 0; }
+  #bigmap[hidden] { display: none; }
+  #bigmap canvas { width: min(74vh, 88vw, 640px); height: min(74vh, 88vw, 640px); image-rendering: crisp-edges; image-rendering: pixelated; }
+  #bigmap .mapnames { inset: 6px; font-size: 19px; --gap: 10px; }
+  #bigmap .mapnames span { max-width: 9em; }
+  /* Pil mot nærmeste eller valgt spiller */
+  #guide { position: absolute; left: 0; top: 0; will-change: transform; }
+  #guide[hidden] { display: none; }
+  #guide i { position: absolute; left: -10px; top: -10px; border: 10px solid transparent; border-top-width: 0; border-bottom: 20px solid var(--c, #fff);
+    filter: drop-shadow(2px 0 0 #05101c) drop-shadow(-2px 0 0 #05101c) drop-shadow(0 2px 0 #05101c) drop-shadow(0 -2px 0 #05101c); }
+  #guide span { position: absolute; left: -100px; top: 16px; width: 200px; text-align: center; font-size: 18px; line-height: 1;
+    text-shadow: 2px 2px 0 #05101c, -1px -1px 0 #05101c, 1px -1px 0 #05101c, -1px 1px 0 #05101c; }
+  #guide.pinned span { color: var(--gold); }
 
   /* Styrepanelet står midt mellom kartet og verftet. */
   #helm { position: absolute; left: calc(50% - 30px); bottom: 14px; transform: translateX(-50%); display: flex; gap: 14px;
@@ -180,6 +204,8 @@
     #helm { left: 50%; bottom: 8px; gap: 10px; padding: 5px 10px; font-size: 16px; }
     #minimap { left: 8px; bottom: 8px; padding: 3px; }
     #minimap canvas { width: 112px; height: 112px; }
+    #minimap kbd { display: none; }
+    #minimap .mapnames { inset: 3px; font-size: 12px; --gap: 4px; }
 
     #upgrades { right: auto; left: 50%; bottom: 68px; transform: translateX(-50%);
       width: min(400px, calc(100vw - 16px)); padding: 4px; }
@@ -239,7 +265,9 @@
 
   <div id="upgrades" class="panel"><h3>Verft</h3><div id="uplist"></div></div>
 
-  <div id="minimap" class="panel"><canvas id="map" width="128" height="128"></canvas></div>
+  <div id="minimap" class="panel"><canvas id="map" width="128" height="128"></canvas><div id="mapnames" class="mapnames"></div><kbd>Tab</kbd></div>
+  <div id="bigmap" class="panel" hidden><canvas id="bigmapcv" width="512" height="512"></canvas><div id="bigmapnames" class="mapnames"></div></div>
+  <div id="guide" hidden><i></i><span></span></div>
 
   <div id="helm" class="panel">
     <div id="left" class="side"><kbd>Q</kbd> Babord<div class="bar"><div></div></div></div>
@@ -268,6 +296,8 @@
       <span><kbd>Mellomrom</kbd></span><span>Fyr av begge sider</span>
       <span><kbd>F</kbd> <kbd>R</kbd></span><span>Jaktkanoner forover og akterut (kanonnivå 2 og 4)</span>
       <span><kbd>1</kbd>–<kbd>6</kbd></span><span>Kjøp oppgraderinger for gullet</span>
+      <span><kbd>Tab</kbd></span><span>Hold inne for stort kart</span>
+      <span><kbd>T</kbd></span><span>Velg hvilken spiller pila peker mot</span>
       <span><kbd>M</kbd></span><span>Lyd av og på</span>
       <span>Mus</span><span>Dra for å se rundt, rull for å zoome</span>
     </div>
