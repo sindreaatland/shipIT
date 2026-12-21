@@ -37,8 +37,9 @@ npm run deploy
 | Q / E | Bredside til babord / styrbord |
 | Mellomrom | Begge sider |
 | F / R | Jaktkanoner forover / akterut (kanonnivå 2 og 4) |
-| G | Slipp krutttønne bak skipet (krever oppgraderingen) |
-| 1–9, 0 | Kjøp oppgraderinger |
+| G | Slipp krutttønne bak skipet |
+| H | Hell brennende olje bak skipet |
+| 1–9 | Kjøp oppgraderinger, tønner og olje |
 | B | Kjøp større skute |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
@@ -51,16 +52,17 @@ Renner du inn i en øy, står skipet på grunn til du rygger løs.
 
 ## Verftet
 
-Ti oppgraderinger og tre skipsklasser, alle definert i `src/shared.js`:
+Sju oppgraderinger, to slags forråd og tre skipsklasser, alle definert i `src/shared.js`:
 
 - **Skrog, Seil, Kanoner, Kaliber, Mannskap, Krutt:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
 - **Tømmermann:** skroget repareres tidligere og raskere etter et treff.
-- **Håv:** gull plukkes opp på lengre hold.
-- **Brannkuler:** treff setter fyr på fienden, som tar skade i fem sekunder etterpå.
-- **Krutttønner:** miner som slippes bak hekken og smeller når et annet skip seiler på dem. Eieren kan
-  seile over sine egne, og de kan skytes i lufta.
+- **Krutttønner:** kjøpes én og én, høyst fem om bord. De slippes bak hekken og smeller når et annet
+  skip seiler på dem. Eieren kan seile over sine egne, og de kan skytes i lufta.
+- **Brennende olje:** bare én om bord om gangen. Oljen renner ut bak skipet i fem sekunder og legger et
+  brennende spor, halvannen skipsbredde bredt. Hver bit brenner i fem sekunder, og skip som ligger i
+  flammene mister skrog til de er ute av dem.
 - **Større skute:** korvett → fregatt → galeon. Hver klasse er større, har mer skrog og én kanon til per
-  side, og lar de andre oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
+  side, og lar oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
 
 ### Mobil og nettbrett
 

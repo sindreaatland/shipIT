@@ -1,7 +1,7 @@
 // Klienten: tegner verdenen, sender styring til serveren og interpolerer øyeblikksbildene den får tilbake.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, UPGRADES, UPGRADE_KEYS, SHIP, SHIP_CLASSES, GRAVITY, shipStats, levelCap, cannonRange, windFactor, makeIslands } from '../shared.js';
+import { WORLD, UPGRADES, UPGRADE_KEYS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, shipStats, levelCap, cannonRange, windFactor, makeIslands } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife } from './world.js';
 import { buildShip } from './ship.js';
@@ -106,10 +106,12 @@ const barrelGeo = (() => {
   return g.rotateZ(Math.PI / 2);
 })();
 const barrelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
-// Krutttønner er mørke med en rød glød, så de kan skilles fra vanlige tønner. Brannkuler gløder.
+// Krutttønner er mørke med en rød glød, så de kan skilles fra vanlige tønner.
 const mineMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x6a5a5a, roughness: 0.7, emissive: 0x5a0a00 });
 const mineGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff3b1f, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-const fireBallMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1a).multiplyScalar(2.2) });
+// Brennende olje: en mørk flekk på vannet med flammer over.
+const oilGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
+const oilMat = new THREE.MeshBasicMaterial({ color: 0x120a06, transparent: true, opacity: 0.6, depthWrite: false, fog: false });
 
 // Siktestriper på vannet der bredsidene lander.
 const aimMat = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.3, depthTest: false, fog: false }));
@@ -131,6 +133,7 @@ const state = {
   coins: new Map(),
   barrels: new Map(),
   mines: new Map(),
+  oil: [], // brennende flekker: { x, z, r, until (servertid), mesh }
   balls: new Map(),
   pending: [], // hendelser som venter på at visningstiden skal ta dem igjen
   timeOffset: null,
@@ -228,10 +231,11 @@ function setMeta(m) {
     };
     state.ships.set(m.i, s);
   }
-  const bought = s.meta && m.l.join() !== s.meta.l.join();
+  const bought = s.meta && m.l.some((v, i) => v > s.meta.l[i]);
   s.meta = m;
   s.stats = shipStats(m.l);
-  const key = m.k + m.c + m.l.join();
+  // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
+  const key = m.k + m.c + m.l.filter((_, i) => !UPGRADES[i].stock).join();
   if (key !== s.viewKey) {
     // Nye oppgraderinger synes på skipet, så modellen bygges på nytt.
     const old = s.view;
@@ -389,7 +393,7 @@ function updateShip(s, rt, t, dt) {
     }
   }
 
-  // Brannkuler har satt fyr på skipet: flammer langs dekket til brannen brenner ut.
+  // Skipet ligger i brennende olje: flammer langs dekket til det er ute av den.
   if (s.burning && Math.random() < dt * 22) {
     const [x, z] = at(rand(-2, 2), rand(-6, 6));
     fx.fire(x, y + 3.2 * size, z);
@@ -461,6 +465,15 @@ function addMine(id, x, z) {
   state.mines.set(id, { x, z, group, glow, phase: (id * 1.3) % 6.28 });
 }
 
+function addOil(x, z, r, until) {
+  const mesh = new THREE.Mesh(oilGeo, oilMat);
+  mesh.scale.setScalar(r);
+  mesh.position.set(x, 0, z);
+  mesh.renderOrder = 4;
+  scene.add(mesh);
+  state.oil.push({ x, z, r, until, mesh });
+}
+
 function removeBall(id) {
   const b = state.balls.get(id);
   if (!b) return;
@@ -507,7 +520,7 @@ function handleEvent(e, time, fresh) {
       break;
     }
     case 'b': {
-      const [, owner, side, reload, balls, burn] = e;
+      const [, owner, side, reload, balls] = e;
       if (owner === state.myId) {
         const i = [1, -1, 2, -2].indexOf(side);
         state.reload[i] = performance.now() + reload * 1000;
@@ -515,10 +528,10 @@ function handleEvent(e, time, fresh) {
       }
       if (!fresh) break;
       for (const [id, x, y, z, vx, vy, vz] of balls) {
-        const mesh = new THREE.Mesh(ballGeo, burn ? fireBallMat : ballMat);
+        const mesh = new THREE.Mesh(ballGeo, ballMat);
         mesh.castShadow = true;
         scene.add(mesh);
-        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner, burn });
+        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner });
         const sp = Math.hypot(vx, vz);
         fx.muzzle(x, y - 0.6, z, vx / sp, vz / sp);
       }
@@ -553,6 +566,9 @@ function handleEvent(e, time, fresh) {
       if (mine) hurtFlash(1.1);
       break;
     }
+    case 'o':
+      addOil(e[1], e[2], e[3], time + e[4]);
+      break;
     case 'n+':
       addMine(e[1], e[2], e[3]);
       if (e[4] === state.myId) {
@@ -653,6 +669,7 @@ function onMessage(msg) {
     for (const c of msg.coins) addCoin(...c);
     for (const b of msg.barrels) addBarrel(...b);
     for (const m of msg.mines) addMine(...m);
+    for (const [x, z, r, left] of msg.oil) addOil(x, z, r, msg.time + left);
     state.joined = true;
     cam.dist = 78;
     cam.pitch = 0.42;
@@ -732,7 +749,7 @@ function sendInput() {
   if (!state.joined || ws.readyState !== 1) return;
   const tu = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   const both = keys.has('Space');
-  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyF'), fb: keys.has('KeyR'), fm: keys.has('KeyG') });
+  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyF'), fb: keys.has('KeyR'), fm: keys.has('KeyG'), fo: keys.has('KeyH') });
   if (msg !== lastInput) ws.send((lastInput = msg));
 }
 
@@ -797,6 +814,7 @@ holdKey('right', 'KeyE');
 holdKey('bow', 'KeyF');
 holdKey('aft', 'KeyR');
 holdKey('mine', 'KeyG');
+holdKey('oil', 'KeyH');
 holdKey('steerl', 'KeyA');
 holdKey('steerr', 'KeyD');
 $('sailup').addEventListener('pointerdown', () => changeSail(1));
@@ -920,7 +938,7 @@ function updateShop() {
     row.classList.toggle('max', cost === undefined);
     row.classList.toggle('locked', locked);
     row.classList.toggle('can', can);
-    row.querySelector('.cost').textContent = cost === undefined ? 'MAKS' : locked ? 'Større skute' : cost;
+    row.querySelector('.cost').textContent = cost === undefined ? (up.stock ? 'FULLT' : 'MAKS') : locked ? 'Større skute' : cost;
     row.querySelectorAll('.pips i').forEach((p, j) => {
       p.classList.toggle('on', j < lv);
       p.classList.toggle('off', j >= levelCap(lvs, i));
@@ -977,7 +995,10 @@ function updateHud(now) {
   // Jaktkanonene vises først når skipet har dem.
   $('bow').hidden = !me.stats.bow;
   $('aft').hidden = !me.stats.stern;
-  $('mine').hidden = !me.stats.mines;
+  // Tønner og olje vises bare når det er noe om bord.
+  $('mine').hidden = !me.meta.l[KEGS];
+  $('minecount').textContent = me.meta.l[KEGS];
+  $('oil').hidden = !me.meta.l[OIL];
   $('sails').querySelectorAll('.lv i').forEach((el, i) => el.classList.toggle('on', i < sail));
   $('sails').classList.toggle('back', sail < 0);
 
@@ -1088,6 +1109,8 @@ function drawMap({ ctx: map, S, names, tags }) {
   for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot, dot);
   map.fillStyle = '#ff4a2a';
   for (const b of state.mines.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot * 2, dot * 2);
+  map.fillStyle = '#ff9a2a';
+  for (const o of state.oil) map.fillRect(Math.round(p(o.x)), Math.round(p(o.z)), dot, dot);
   map.fillStyle = '#ffd24a';
   for (const c of state.coins.values()) {
     const r = (c.v >= 40 ? 2 : 1) * dot;
@@ -1194,8 +1217,24 @@ renderer.setAnimationLoop(() => {
         continue;
       }
       b.mesh.position.set(x, y, z);
-      if (b.burn) fx.fire(x, y, z);
-      else fx.trail(x, y, z);
+      fx.trail(x, y, z);
+    }
+
+    // Oljeflekkene brenner til tiden er ute, med flammer og svart røyk som driver med vinden.
+    for (let i = state.oil.length - 1; i >= 0; i--) {
+      const o = state.oil[i];
+      if (rt > o.until) {
+        scene.remove(o.mesh);
+        state.oil.splice(i, 1);
+        continue;
+      }
+      o.mesh.position.y = waveHeight(o.x, o.z, t) + 0.25;
+      if (Math.random() < dt * 9) {
+        const a = rand(0, 6.28);
+        const d = Math.sqrt(Math.random()) * o.r;
+        fx.fire(o.x + Math.cos(a) * d, o.mesh.position.y + 0.4, o.z + Math.sin(a) * d);
+        if (Math.random() < 0.12) fx.smoke(o.x, o.mesh.position.y + 2, o.z, true, Math.sin(state.wind) * 5, Math.cos(state.wind) * 5);
+      }
     }
 
     const me = myShip();

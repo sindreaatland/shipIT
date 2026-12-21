@@ -8,7 +8,9 @@ import {
   UPGRADES,
   SHIP,
   SHIP_CLASSES,
-  BURN_TIME,
+  KEGS,
+  OIL,
+  OIL_TIME,
   PLAYER_COLORS,
   levelCap,
   gunOffset,
@@ -30,8 +32,11 @@ const NPC_TYPES = {
 };
 const MINE_ARM = 1.5; // sekunder før en krutttønne er skarp
 const MINE_LIFE = 90;
-const MINE_MAX = 6; // per skip
 const MINE_BLAST = 9;
+const MINE_DAMAGE = 60;
+const MINE_RELOAD = 1; // sekunder mellom hver tønne
+const OIL_DPS = 12; // skade per sekund for skip som ligger i flammene
+const OIL_STEP = 3; // avstand mellom flekkene i sølet
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -46,6 +51,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 // Skroget i kollisjoner: tre sirkler (akter, midt, baug) med denne avstanden og radiusen.
 const HULL_STEP = 4.2;
 const HULL_R = 2.9;
+const OIL_WIDTH = HULL_R * 2 * 1.5; // halvannen skipsbredde
 // Kanonsidene: 1 = babord (venstre), -1 = styrbord (høyre), 2 = baug, -2 = akter.
 const RELOAD = { 1: 'reloadL', [-1]: 'reloadR', 2: 'reloadF', [-2]: 'reloadB' };
 // Avstanden fra et punkt til midtlinjen i skroget.
@@ -64,6 +70,7 @@ export class Game {
     this.coins = new Map();
     this.barrels = new Map();
     this.mines = new Map();
+    this.oil = []; // brennende flekker: { x, z, r, until, owner }
     this.npcRespawns = [];
     this.events = [];
     this.nextId = 1;
@@ -151,15 +158,17 @@ export class Game {
       hp: st.maxHp,
       gold: 0,
       score: 0,
-      input: { th: 0, tu: 0, fl: false, fr: false, ff: false, fb: false, fm: false },
+      input: { th: 0, tu: 0, fl: false, fr: false, ff: false, fb: false, fm: false, fo: false },
       reloadL: 0,
       reloadR: 0,
       reloadF: 0,
       reloadB: 0,
       reloadM: 0,
       latchM: false,
-      burnUntil: 0, // brenner etter treff av brannkuler
-      burnDps: 0,
+      latchO: false,
+      oilUntil: 0, // heller brennende olje i kjølvannet til da
+      oilAt: null, // der forrige flekk ble sluppet
+      burnUntil: 0, // står i brann etter å ha ligget i brennende olje
       burnBy: 0,
       ramAt: -100,
       aground: 0, // 1 = står på grunn med baugen (må rygge), -1 = med hekken (må forover)
@@ -204,7 +213,7 @@ export class Game {
     // som skal til, så ingen mister noe de har kjøpt.
     const top = SHIP_CLASSES.length - 1;
     UPGRADES.forEach((up, i) => {
-      if (i !== SHIP) lv[SHIP] = Math.max(lv[SHIP], lv[i] - (up.costs.length - top));
+      if (i !== SHIP && !up.stock) lv[SHIP] = Math.max(lv[SHIP], lv[i] - (up.costs.length - top));
     });
     const s = this.makeShip('p', name, lv, color, this.safeSpot());
     s.gold = whole(saved?.gold);
@@ -216,7 +225,7 @@ export class Game {
     if (this.ships.delete(id)) this.events.push(['g', id]);
   }
 
-  setInput(id, th, tu, fl, fr, ff, fb, fm) {
+  setInput(id, th, tu, fl, fr, ff, fb, fm, fo) {
     const s = this.ships.get(id);
     if (!s || s.kind !== 'p') return;
     s.input.th = clamp(Number(th) || 0, -1, 1);
@@ -227,7 +236,9 @@ export class Game {
     s.input.ff = !!ff;
     s.input.fb = !!fb;
     s.input.fm = !!fm;
+    s.input.fo = !!fo;
     if (fm) s.latchM = true;
+    if (fo) s.latchO = true;
     if (fl) s.latchL = true;
     if (fr) s.latchR = true;
     if (ff) s.latchF = true;
@@ -269,6 +280,7 @@ export class Game {
       coins: [...this.coins.values()].map((c) => [c.id, c.x, c.z, c.v]),
       barrels: [...this.barrels.values()].map((b) => [b.id, b.x, b.z]),
       mines: [...this.mines.values()].map((m) => [m.id, m.x, m.z, m.owner]),
+      oil: this.oil.map((o) => [o.x, o.z, o.r, r2(o.until - this.time)]),
     };
   }
 
@@ -299,10 +311,17 @@ export class Game {
       if ((s.input.ff || s.latchF) && s.reloadF <= 0 && s.st.bow) this.fire(s, 2);
       if ((s.input.fb || s.latchB) && s.reloadB <= 0 && s.st.stern) this.fire(s, -2);
       s.reloadM -= dt;
-      if ((s.input.fm || s.latchM) && s.reloadM <= 0 && s.st.mines) this.dropMine(s);
-      s.latchL = s.latchR = s.latchF = s.latchB = s.latchM = false;
+      if ((s.input.fm || s.latchM) && s.reloadM <= 0 && s.lv[KEGS]) this.dropMine(s);
+      if ((s.input.fo || s.latchO) && s.lv[OIL] && this.time >= s.oilUntil) {
+        s.lv[OIL]--;
+        s.oilUntil = this.time + OIL_TIME;
+        s.oilAt = null;
+        s.dirty = true;
+      }
+      if (this.time < s.oilUntil) this.pourOil(s);
+      s.latchL = s.latchR = s.latchF = s.latchB = s.latchM = s.latchO = false;
       if (this.time < s.burnUntil) {
-        this.damage(s, s.burnDps * dt, s.burnBy);
+        this.damage(s, OIL_DPS * dt, s.burnBy);
         if (s.dead) continue;
       }
       if (s.hp < s.st.maxHp && this.time - s.lastHit > s.st.regenDelay) {
@@ -312,6 +331,7 @@ export class Game {
     this.collideShips();
     this.updateBalls(dt);
     this.updateMines();
+    this.updateOil();
     this.collectCoins();
     this.replenish(dt);
     for (const s of this.ships.values()) {
@@ -469,7 +489,6 @@ export class Game {
         id: this.nextId++,
         owner: s.id,
         dmg: st.damage,
-        burn: st.burn,
         age: 0,
         x: s.x + fx * off + fz * lat + Math.sin(a) * 3,
         y: CANNON_Y,
@@ -481,28 +500,55 @@ export class Game {
       this.balls.push(b);
       out.push([b.id, r1(b.x), b.y, r1(b.z), r1(b.vx), b.vy, r1(b.vz)]);
     }
-    this.events.push(['b', s.id, side, r2(st.reload), out, st.burn ? 1 : 0]);
+    this.events.push(['b', s.id, side, r2(st.reload), out]);
   }
 
   // ---------- krutttønner ----------
 
   // Slippes bak hekken og blir skarp litt etter. Eieren selv kan seile over sine egne.
   dropMine(s) {
-    s.reloadM = s.st.mineReload;
+    s.reloadM = MINE_RELOAD;
+    s.lv[KEGS]--;
+    s.dirty = true;
     const back = SHIP_HALF_LEN * s.st.size + 3;
     const m = {
       id: this.nextId++,
       owner: s.id,
       x: r1(s.x - Math.sin(s.rot) * back),
       z: r1(s.z - Math.cos(s.rot) * back),
-      dmg: s.st.mineDamage,
+      dmg: MINE_DAMAGE,
       armAt: this.time + MINE_ARM,
       until: this.time + MINE_LIFE,
     };
-    const mine = [...this.mines.values()].filter((o) => o.owner === s.id);
-    if (mine.length >= MINE_MAX) this.removeMine(mine[0], false);
     this.mines.set(m.id, m);
-    this.events.push(['n+', m.id, m.x, m.z, m.owner, s.st.mineReload]);
+    this.events.push(['n+', m.id, m.x, m.z, m.owner, MINE_RELOAD]);
+  }
+
+  // ---------- brennende olje ----------
+
+  // Så lenge oljen renner, legger skipet en ny brennende flekk bak hekken for hver bit det seiler.
+  pourOil(s) {
+    const back = SHIP_HALF_LEN * s.st.size + 2;
+    const x = r1(s.x - Math.sin(s.rot) * back);
+    const z = r1(s.z - Math.cos(s.rot) * back);
+    if (s.oilAt && Math.hypot(x - s.oilAt.x, z - s.oilAt.z) < OIL_STEP) return;
+    s.oilAt = { x, z };
+    const o = { x, z, r: r1((OIL_WIDTH * s.st.size) / 2), until: this.time + OIL_TIME, owner: s.id };
+    this.oil.push(o);
+    this.events.push(['o', o.x, o.z, o.r, OIL_TIME]);
+  }
+
+  // Skip som ligger i flammene tar fyr og mister skrog så lenge de blir der. Den som helte ut oljen
+  // er alt på vei bort fra den og går fri.
+  updateOil() {
+    this.oil = this.oil.filter((o) => o.until > this.time);
+    for (const s of this.ships.values()) {
+      if (s.dead) continue;
+      const o = this.oil.find((o) => o.owner !== s.id && hullDist(s, o.x, o.z) < o.r + HULL_R * s.st.size);
+      if (!o) continue;
+      s.burnUntil = this.time + 0.6; // brannen slukner like etter at skipet er ute av flammene
+      s.burnBy = o.owner;
+    }
   }
 
   removeMine(m, boom) {
@@ -564,11 +610,6 @@ export class Game {
         const pz = dz - fz * along;
         if (px * px + pz * pz < 3.5 * 3.5 * size * size) {
           this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z), s.id, b.dmg]);
-          if (b.burn) {
-            s.burnUntil = this.time + BURN_TIME;
-            s.burnDps = b.burn;
-            s.burnBy = b.owner;
-          }
           this.damage(s, b.dmg, b.owner);
           return true;
         }
@@ -645,7 +686,7 @@ export class Game {
     s.speed = 0;
     s.hp = s.st.maxHp;
     s.reloadL = s.reloadR = s.reloadF = s.reloadB = s.reloadM = 0;
-    s.burnUntil = 0;
+    s.burnUntil = s.oilUntil = 0;
     s.aground = 0;
     s.lastHit = -100;
     s.dead = false;
@@ -658,7 +699,7 @@ export class Game {
       for (const c of this.coins.values()) {
         const dx = c.x - s.x;
         const dz = c.z - s.z;
-        if (dx * dx + dz * dz < s.st.pickup * s.st.pickup) {
+        if (dx * dx + dz * dz < 64) {
           this.coins.delete(c.id);
           this.events.push(['c-', c.id, s.id]);
           this.addGold(s, c.v);

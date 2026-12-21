@@ -17,24 +17,26 @@ export const UPGRADES = [
   { key: 'reload', name: 'Mannskap', desc: 'Raskere lading', costs: [60, 140, 280, 480, 800] },
   { key: 'range', name: 'Krutt', desc: 'Lengre rekkevidde', costs: [40, 100, 200, 360, 600] },
   { key: 'repair', name: 'Tømmermann', desc: 'Reparerer skroget raskere', costs: [50, 120, 240, 420, 700] },
-  { key: 'net', name: 'Håv', desc: 'Plukker gull på lengre hold', costs: [40, 100, 200, 360, 600] },
-  { key: 'fire', name: 'Brannkuler', desc: 'Treff setter fyr på fienden', costs: [90, 200, 380, 620, 950] },
-  { key: 'mines', name: 'Krutttønner', desc: 'Slipp miner i kjølvannet', costs: [100, 220, 400, 650, 1000] },
+  // Forråd (`stock`): nivået er hvor mange man har om bord. De kjøpes én og én og brukes opp.
+  { key: 'kegs', name: 'Krutttønne', desc: 'Mine du slipper bak skipet', costs: [40, 40, 40, 40, 40], stock: true },
+  { key: 'oil', name: 'Brennende olje', desc: 'Flammer i kjølvannet ditt', costs: [80], stock: true },
   { key: 'ship', name: 'Større skute', desc: 'Flere kanoner, høyere tak', costs: [1000, 2500] },
 ];
-export const UPGRADE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'B'];
+export const UPGRADE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B'];
+export const KEGS = UPGRADES.findIndex((up) => up.key === 'kegs');
+export const OIL = UPGRADES.findIndex((up) => up.key === 'oil');
 
 // Skipsklassen er den siste «oppgraderingen». Hver klasse er større, har mer skrog og flere kanoner, og
 // lar de andre oppgraderingene gå ett nivå høyere.
 export const SHIP = UPGRADES.length - 1;
 export const SHIP_CLASSES = ['Korvett', 'Fregatt', 'Galeon'];
-export const BURN_TIME = 5; // sekunder et skip brenner etter et treff av en brannkule
+export const OIL_TIME = 5; // sekunder oljen renner ut, og sekunder hver flekk brenner
 export const MAX_GUNS_PER_DECK = 6;
 
 // Høyeste nivå skipet kan ha av oppgradering i med den klassen det har nå.
 export function levelCap(lv, i) {
   const max = UPGRADES[i].costs.length;
-  return i === SHIP ? max : Math.max(0, max - (SHIP_CLASSES.length - 1) + (lv[SHIP] || 0));
+  return i === SHIP || UPGRADES[i].stock ? max : Math.max(0, max - (SHIP_CLASSES.length - 1) + (lv[SHIP] || 0));
 }
 
 export function shipStats(levels) {
@@ -55,11 +57,6 @@ export function shipStats(levels) {
     ballSpeed: 60 + 8 * lv[5],
     regenDelay: 6 - 0.8 * lv[6], // sekunder uten treff før skroget begynner å repareres
     regen: 5 + 3 * lv[6], // skrog per sekund
-    pickup: 8 + 3 * lv[7], // avstanden gull plukkes opp på
-    burn: 2 * lv[8], // skade per sekund mens offeret brenner
-    mines: lv[9],
-    mineDamage: 25 + 12 * lv[9],
-    mineReload: 9 - lv[9],
   };
 }
 
