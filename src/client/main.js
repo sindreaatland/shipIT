@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WORLD, UPGRADES, GRAVITY, shipStats, cannonRange, windFactor, makeIslands } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
-import { createSky, createIslands } from './world.js';
+import { createSky, createIslands, createLife } from './world.js';
 import { buildShip } from './ship.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
@@ -28,13 +28,15 @@ renderer.toneMappingExposure = EXPOSURE;
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0, 0.0011);
+scene.fog = new THREE.FogExp2(0, 0.00045);
 scene.fog.color.copy(sceneColor('#b4d0e8'));
 const camera = new THREE.PerspectiveCamera(60, 1, 1, 8000);
 
 const islands = makeIslands();
 const sky = createSky(renderer, scene);
 scene.add(createIslands(islands));
+const life = createLife(islands);
+scene.add(life.group);
 const ocean = createOcean({ envMap: sky.envCube, sunDir: sky.sunDir, islands });
 scene.add(ocean.mesh);
 const fx = new Particles(renderer);
@@ -1066,6 +1068,10 @@ renderer.setAnimationLoop(() => {
   placeOverlays(dt);
 
   debris.update(dt, t);
+  life.update(t, focus, (x, z) => {
+    fx.splash(x, 0.2, z);
+    fx.ring(x, z, 1.5);
+  });
   wakes.update([...state.ships.values()].filter((s) => Math.hypot(s.x - focus.x, s.z - focus.z) < 650), t);
   fx.update(dt, t, camera);
   ocean.update(t, camera.position.x, camera.position.z);

@@ -3,7 +3,7 @@
 // opp med hele piksler, så hver spillpiksel blir en skarp firkant på skjermen.
 import * as THREE from 'three';
 
-const SHORT_SIDE = 320; // omtrent så mange spillpiksler på den korteste kanten av vinduet
+const SHORT_SIDE = 540; // omtrent så mange spillpiksler på den korteste kanten av vinduet
 export const EXPOSURE = 0.5;
 const LEVELS = 12; // fargetrinn per kanal i det ferdige bildet
 
