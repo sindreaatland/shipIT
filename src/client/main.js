@@ -111,7 +111,9 @@ const mineMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x6a
 const mineGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff3b1f, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 // Brennende olje: en mørk flekk på vannet med flammer over.
 const oilGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
-const oilMat = new THREE.MeshBasicMaterial({ color: 0x120a06, transparent: true, opacity: 0.6, depthWrite: false, fog: false });
+const oilMat = new THREE.MeshBasicMaterial({ color: 0x0c0705, transparent: true, opacity: 0.72, depthWrite: false, fog: false });
+// Skinnet fra flammene på vannet rundt.
+const fireGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1, 0.5, 0.06).multiplyScalar(0.35), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false });
 
 // Siktestriper på vannet der bredsidene lander.
 const aimMat = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.3, depthTest: false, fog: false }));
@@ -394,10 +396,10 @@ function updateShip(s, rt, t, dt) {
   }
 
   // Skipet ligger i brennende olje: flammer langs dekket til det er ute av den.
-  if (s.burning && Math.random() < dt * 22) {
-    const [x, z] = at(rand(-2, 2), rand(-6, 6));
-    fx.fire(x, y + 3.2 * size, z);
-    if (Math.random() < 0.3) fx.smoke(x, y + 4 * size, z, true, wind.x, wind.z);
+  if (s.burning && Math.random() < dt * 26) {
+    const [x, z] = at(rand(-2, 2), rand(-6.5, 6.5));
+    fx.flame(x, y + 2.8 * size, z, wind.x, wind.z, 0.9);
+    if (Math.random() < 0.3) fx.smoke(x, y + 5 * size, z, true, wind.x, wind.z);
   }
 
   // Kjølvann bak akterenden, og skum og sprut der baugen kløyver bølgene.
@@ -470,8 +472,12 @@ function addOil(x, z, r, until) {
   mesh.scale.setScalar(r);
   mesh.position.set(x, 0, z);
   mesh.renderOrder = 4;
+  const glow = new THREE.Sprite(fireGlowMat);
+  glow.position.y = 1.5 / r;
+  glow.scale.setScalar(5);
+  mesh.add(glow);
   scene.add(mesh);
-  state.oil.push({ x, z, r, until, mesh });
+  state.oil.push({ x, z, r, until, mesh, glow, phase: (x * 7.3 + z * 3.1) % 6.28 });
 }
 
 function removeBall(id) {
@@ -1229,11 +1235,16 @@ renderer.setAnimationLoop(() => {
         continue;
       }
       o.mesh.position.y = waveHeight(o.x, o.z, t) + 0.25;
-      if (Math.random() < dt * 9) {
+      // Flammene står høyest midt i sølet, blafrer, og synker sammen det siste sekundet.
+      const left = Math.min(1, o.until - rt);
+      const wx = Math.sin(state.wind) * 5;
+      const wz = Math.cos(state.wind) * 5;
+      o.glow.scale.setScalar((3.6 + Math.sin(t * 17 + o.phase) * 0.9 + Math.sin(t * 7.3 + o.phase * 2) * 0.6) * left);
+      for (let n = dt * 24 * left + Math.random(); n >= 1; n--) {
         const a = rand(0, 6.28);
-        const d = Math.sqrt(Math.random()) * o.r;
-        fx.fire(o.x + Math.cos(a) * d, o.mesh.position.y + 0.4, o.z + Math.sin(a) * d);
-        if (Math.random() < 0.12) fx.smoke(o.x, o.mesh.position.y + 2, o.z, true, Math.sin(state.wind) * 5, Math.cos(state.wind) * 5);
+        const d = Math.random() * o.r;
+        fx.flame(o.x + Math.cos(a) * d, o.mesh.position.y + 0.3, o.z + Math.sin(a) * d, wx, wz, 1.15 - (d / o.r) * 0.5);
+        if (Math.random() < 0.1) fx.smoke(o.x + rand(-2, 2), o.mesh.position.y + 7, o.z + rand(-2, 2), true, wx, wz);
       }
     }
 

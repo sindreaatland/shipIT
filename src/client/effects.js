@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { waveHeight } from './ocean.js';
 
-const MAX = 6000;
+const MAX = 9000;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export class Particles {
@@ -43,7 +43,11 @@ export class Particles {
         void main() {
           float d = length(gl_PointCoord - 0.5) * 2.0;
           if (d > 1.0) discard;
-          if (vAdd > 0.5) {
+          if (vAdd > 1.5) {
+            // Flammer dekker det som ligger bak, så de er like oransje mot lys himmel som mot mørkt vann.
+            float a = min(vColor.a, 1.0);
+            gl_FragColor = vec4(vColor.rgb * a, a);
+          } else if (vAdd > 0.5) {
             // Ild og glimt legges oppå bildet (additivt) med hard kant.
             gl_FragColor = vec4(vColor.rgb * vColor.a, 0.0);
           } else {
@@ -195,6 +199,24 @@ export class Particles {
 
   fire(x, y, z) {
     this.spawn(x + rand(-0.7, 0.7), y, z + rand(-0.7, 0.7), rand(-0.6, 0.6), rand(4, 9), rand(-0.6, 0.6), rand(0.3, 0.6), rand(2.0, 3.0), 0.5, 3.2, rand(1.0, 1.9), 0.25, 1, 1);
+  }
+
+  // Et bål: hvitglødende kjerne, oransje tunger som slikker oppover og bøyer av med vinden (wx, wz),
+  // røde tupper og gnister som virvler til værs. Brukes av brennende olje og skip som står i brann.
+  // Partiklene krymper bort i stedet for å blekne, så flammene holder seg klare helt til de er borte.
+  flame(x, y, z, wx, wz, size = 1) {
+    this.spawn(x, y, z, rand(-0.5, 0.5), rand(1.5, 4), rand(-0.5, 0.5), rand(0.25, 0.45), rand(1.5, 2.2) * size, 0.6 * size, 7.0, 3.6, 0.5, 1.5, 2);
+    for (let i = 0; i < 3; i++) {
+      this.spawn(x + rand(-1, 1), y + rand(0, 1.5), z + rand(-1, 1), wx * 0.35 + rand(-1.2, 1.2), rand(8, 17), wz * 0.35 + rand(-1.2, 1.2),
+        rand(0.45, 0.9), rand(1.2, 2.0) * size, 0.2, 5.2, rand(0.9, 1.9), 0.1, 1.6, 2, -6, 0.5);
+    }
+    if (Math.random() < 0.7) {
+      this.spawn(x + rand(-0.6, 0.6), y + 2.5, z + rand(-0.6, 0.6), wx * 0.6 + rand(-1, 1), rand(15, 23), wz * 0.6 + rand(-1, 1),
+        rand(0.5, 0.9), rand(0.8, 1.3) * size, 0.12, 3.6, 0.35, 0.05, 1.6, 2, -4, 0.4);
+    }
+    if (Math.random() < 0.35) {
+      this.spawn(x, y + 1, z, wx + rand(-4, 4), rand(12, 28), wz + rand(-4, 4), rand(0.8, 1.8), 0.4, 0.2, 8, 4, 0.8, 2, 1, 7, 0.5);
+    }
   }
 
   // Sjøsprøyt som slår opp fra baugen.
