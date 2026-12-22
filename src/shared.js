@@ -12,7 +12,7 @@ export const MAX_PLAYERS = 24;
 export const UPGRADES = [
   { key: 'hull', name: 'Skrog', desc: 'Tåler mer, rammer hardere', costs: [60, 140, 280, 500, 850] },
   { key: 'sails', name: 'Seil', desc: 'Raskere og kvikkere', costs: [50, 120, 240, 420, 700] },
-  { key: 'cannons', name: 'Kanoner', desc: 'Flere, pluss jaktkanoner', costs: [100, 250, 500, 900] },
+  { key: 'cannons', name: 'Kanoner', desc: 'Flere kanoner per side', costs: [100, 250, 500, 900] },
   { key: 'power', name: 'Kaliber', desc: 'Mer skade per kule', costs: [70, 160, 320, 560, 900] },
   { key: 'reload', name: 'Mannskap', desc: 'Raskere lading', costs: [60, 140, 280, 480, 800] },
   { key: 'range', name: 'Krutt', desc: 'Lengre rekkevidde', costs: [40, 100, 200, 360, 600] },
@@ -20,18 +20,21 @@ export const UPGRADES = [
   // Forråd (`stock`): nivået er hvor mange man har om bord. De kjøpes én og én og brukes opp.
   { key: 'kegs', name: 'Krutttønne', desc: 'Mine du slipper bak skipet', costs: [40, 40, 40, 40, 40], stock: true },
   { key: 'oil', name: 'Brennende olje', desc: 'Flammer i kjølvannet ditt', costs: [200], stock: true },
-  { key: 'ship', name: 'Større skute', desc: 'Flere kanoner, høyere tak', costs: [1000, 2500] },
+  { key: 'ship', name: 'Større skute', desc: 'Bedre, men starter på null', costs: [1000, 2500] },
 ];
 export const UPGRADE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B'];
 export const KEGS = UPGRADES.findIndex((up) => up.key === 'kegs');
 export const OIL = UPGRADES.findIndex((up) => up.key === 'oil');
 
-// Skipsklassen er den siste «oppgraderingen». Hver klasse er større, har mer skrog og flere kanoner, og
-// lar de andre oppgraderingene gå ett nivå høyere.
+// Skipsklassen er den siste «oppgraderingen». En ny skute begynner med alle oppgraderinger på null, men
+// er fra første stund litt bedre enn den forrige var fullt oppgradert, og kan oppgraderes ett nivå høyere.
 export const SHIP = UPGRADES.length - 1;
 export const SHIP_CLASSES = ['Korvett', 'Fregatt', 'Galeon'];
 export const OIL_TIME = 5; // sekunder oljen renner ut, og sekunder hver flekk brenner
 export const MAX_GUNS_PER_DECK = 6;
+// Så mange nivåer er klassen verdt i seg selv: ett mer enn den forrige klassen kunne kjøpe.
+export const CLASS_START = [0, 4, 9];
+export const CLASS_GUNS = [2, 5, 8]; // kanoner per side før noen er kjøpt
 
 // Høyeste nivå skipet kan ha av oppgradering i med den klassen det har nå.
 export function levelCap(lv, i) {
@@ -39,24 +42,31 @@ export function levelCap(lv, i) {
   return i === SHIP || UPGRADES[i].stock ? max : Math.max(0, max - (SHIP_CLASSES.length - 1) + (lv[SHIP] || 0));
 }
 
+// Nivåene etter kjøpet av en større skute: alt nullstilles, bare forrådet om bord blir med over.
+export function nextShip(lv) {
+  return UPGRADES.map((up, i) => (i === SHIP ? (lv[i] || 0) + 1 : up.stock ? lv[i] || 0 : 0));
+}
+
 export function shipStats(levels) {
   const lv = UPGRADES.map((_, i) => levels[i] || 0);
-  const cls = lv[SHIP];
+  const cls = Math.min(lv[SHIP], SHIP_CLASSES.length - 1);
+  const e = (i) => lv[i] + CLASS_START[cls]; // nivået medregnet det skuta er verdt i seg selv
+  const cannons = CLASS_GUNS[cls] + lv[2];
   return {
     cls,
     size: 1 + 0.15 * cls, // modellen og skroget i kollisjoner skaleres med klassen
-    maxHp: 100 + 40 * lv[0] + 50 * cls,
-    maxSpeed: 16 + 2.4 * lv[1],
-    turn: (0.85 + 0.07 * lv[1]) * (1 - 0.05 * cls),
-    cannons: 2 + lv[2] + cls,
-    bow: lv[2] >= 4 ? 2 : lv[2] >= 2 ? 1 : 0, // jaktkanoner forover
-    stern: lv[2] >= 4 ? 1 : 0, // og akterut
-    ram: 1 + 0.3 * lv[0] + 0.15 * cls, // hvor hardt baugen rammer, og hvor godt den tåler støtet
-    damage: 10 + 4 * lv[3],
-    reload: 2.6 * Math.pow(0.85, lv[4]),
-    ballSpeed: 60 + 8 * lv[5],
-    regenDelay: 6 - 0.8 * lv[6], // sekunder uten treff før skroget begynner å repareres
-    regen: 5 + 3 * lv[6], // skrog per sekund
+    maxHp: 100 + 25 * e(0),
+    maxSpeed: 16 + 0.9 * e(1),
+    turn: (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls),
+    cannons,
+    bow: cannons >= 7 ? 2 : cannons >= 4 ? 1 : 0, // jaktkanoner forover
+    stern: cannons >= 7 ? 1 : 0, // og akterut
+    ram: 1 + 0.12 * e(0), // hvor hardt baugen rammer, og hvor godt den tåler støtet
+    damage: Math.round(10 + 1.3 * e(3)),
+    reload: 2.6 * Math.pow(0.945, e(4)),
+    ballSpeed: 60 + 2.9 * e(5),
+    regenDelay: 6 - 0.28 * e(6), // sekunder uten treff før skroget begynner å repareres
+    regen: 5 + 1.07 * e(6), // skrog per sekund
   };
 }
 

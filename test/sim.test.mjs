@@ -80,7 +80,8 @@ const run = (g, secs) => {
   assert.equal(d.st.bow, 2);
 }
 
-// En korvett tåler ikke de høyeste nivåene: de krever større skute. Den koster, og gir større skrog.
+// En korvett tåler ikke de høyeste nivåene: de krever større skute. Den nullstiller oppgraderingene,
+// men er fra første stund bedre enn den forrige skuta var fullt oppgradert.
 {
   const g = new Game();
   const a = g.addPlayer('A');
@@ -88,10 +89,26 @@ const run = (g, secs) => {
   for (let i = 0; i < 10; i++) g.buy(a.id, 0);
   assert.equal(a.lv[0], levelCap(a.lv, 0));
   assert.equal(a.lv[0], UPGRADES[0].costs.length - 2);
-  const before = a.st;
+  const better = (now, old) => {
+    for (const k of ['size', 'maxHp', 'maxSpeed', 'ram', 'damage', 'ballSpeed', 'regen']) assert.ok(now[k] > old[k], `${k}: ${now[k]} mot ${old[k]}`);
+    for (const k of ['reload', 'regenDelay']) assert.ok(now[k] < old[k], `${k}: ${now[k]} mot ${old[k]}`);
+    assert.ok(now.cannons >= old.cannons && now.bow >= old.bow && now.stern >= old.stern, 'minst like mange kanoner');
+  };
+  for (let cls = 1; cls <= 2; cls++) {
+    UPGRADES.forEach((up, i) => {
+      if (i !== SHIP) for (let n = 0; n < 10; n++) g.buy(a.id, i);
+    });
+    const before = a.st;
+    const hurt = before.maxHp - a.hp;
+    g.buy(a.id, SHIP);
+    assert.equal(a.st.cls, cls);
+    UPGRADES.forEach((up, i) => assert.equal(a.lv[i], i === SHIP ? cls : up.stock ? up.costs.length : 0, `${up.key} etter skutebytte`));
+    better(a.st, before);
+    assert.equal(a.st.maxHp - a.hp, hurt, 'skaden følger med over i den nye skuta');
+  }
+  a.lv = a.lv.map(() => 0);
+  a.st = shipStats(a.lv);
   g.buy(a.id, SHIP);
-  assert.equal(a.st.cls, 1);
-  assert.ok(a.st.maxHp > before.maxHp && a.st.cannons > before.cannons && a.st.size > before.size);
   g.buy(a.id, SHIP);
   for (let i = 0; i < 10; i++) g.buy(a.id, 0);
   for (let i = 0; i < 10; i++) g.buy(a.id, SHIP);
@@ -110,8 +127,8 @@ const run = (g, secs) => {
     run(g, secs);
     return a.hp;
   };
-  assert.equal(hpAfter([], 4), 40, 'uten tømmermann skjer ingenting de første sekundene');
-  assert.ok(hpAfter([0, 0, 0, 0, 0, 0, 3], 4) > 45, 'med tømmermann er reparasjonen i gang');
+  assert.equal(hpAfter([], 5.8), 40, 'uten tømmermann skjer ingenting de første sekundene');
+  assert.ok(hpAfter([0, 0, 0, 0, 0, 0, 3], 5.8) > 43, 'med tømmermann er reparasjonen i gang');
 }
 
 // Krutttønner kjøpes én og én, høyst fem om bord. De slippes bak hekken og skader den som seiler
@@ -214,7 +231,7 @@ const run = (g, secs) => {
   g.buy(a.id, 0);
   assert.equal(a.lv[0], 1);
   assert.equal(a.gold, 5);
-  assert.equal(a.hp, 140);
+  assert.equal(a.hp, 125);
 }
 
 // Skyter man en tønne får man gull.
@@ -317,30 +334,32 @@ console.log('ok');
   const strong = ram(4);
   assert.ok(weak.toB > weak.toA * 2, `rammeren skal ta minst skade (${weak.toA} mot ${weak.toB})`);
   assert.ok(weak.b.hp < weak.b.st.maxHp && weak.a.hp < weak.a.st.maxHp, 'begge tar skade');
-  assert.ok(strong.toB > weak.toB * 1.8, `sterkere skrog rammer hardere (${weak.toB} -> ${strong.toB})`);
+  assert.ok(strong.toB > weak.toB * 1.3, `sterkere skrog rammer hardere (${weak.toB} -> ${strong.toB})`);
   assert.ok(strong.toA < weak.toA, `og tåler støtet bedre (${weak.toA} -> ${strong.toA})`);
 }
 
-// Jaktkanoner: én forover fra kanonnivå 2, to forover og én akterut på nivå 4.
+// Jaktkanoner følger antall kanoner per side: én forover fra fire, to forover og én akterut fra sju.
 {
-  const shots = (cannonLv) => {
+  const shots = (cannonLv, cls = 0) => {
     const g = new Game();
     g.islands.length = 0;
     g.ships.clear();
     const a = g.addPlayer('A');
     a.lv[2] = cannonLv;
+    a.lv[SHIP] = cls;
     a.st = shipStats(a.lv);
     Object.assign(a, { x: 0, z: 0, rot: 0 });
     g.setInput(a.id, 0, 0, false, false, true, true);
     const fired = run(g, 0.2).filter((e) => e[0] === 'b');
     return Object.fromEntries(fired.map((e) => [e[2], e[4]]));
   };
-  assert.deepEqual(shots(1), {}, 'ingen jaktkanoner før nivå 2');
+  assert.deepEqual(shots(1), {}, 'ingen jaktkanoner med tre kanoner per side');
   const two = shots(2);
   assert.equal(two[2].length, 1);
   assert.ok(two[2][0][6] > 50 && Math.abs(two[2][0][4]) < 6, 'kula går rett forover');
   assert.equal(two[-2], undefined);
-  const four = shots(4);
+  assert.equal(shots(0, 1)[2].length, 1, 'en ny fregatt har én jaktkanon');
+  const four = shots(2, 1);
   assert.equal(four[2].length, 2);
   assert.equal(four[-2].length, 1);
   assert.ok(four[-2][0][6] < -50, 'akterkanonen skyter bakover');
@@ -371,4 +390,110 @@ console.log('ok');
   g.setInput(a.id, 1, 1, false, false);
   run(g, 3);
   assert.ok(a.speed > 3 && a.rot !== stuck.rot, 'deretter seiler og svinger det som før');
+}
+
+// Marinen ruster opp i takt med den sterkeste ettersøkte piraten, men ligger alltid litt bak.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  const navy = [...g.ships.values()].filter((s) => s.kind === 'n');
+  assert.equal(navy[0].st.damage, 14, 'marinen starter med 14 i skade');
+  const a = g.addPlayer('A', { lv: [5, 5, 4, 5, 5, 5, 0, 0, 0, 2], gold: 0, score: 0 });
+  Object.assign(a, { x: 5000, z: 5000 }); // langt unna, så ingen slåss
+  run(g, 30);
+  assert.equal(navy[0].st.damage, 14, 'en pirat som ikke er ettersøkt ruster ikke opp marinen');
+  a.score = 1000;
+  const goal = g.navyLevels();
+  assert.deepEqual(goal.slice(0, 6), [1, 1, 1, 1, 1, 1]);
+  assert.equal(goal[SHIP], 2, 'mot en fullt rustet galeon trenger marinen galeoner selv');
+  run(g, 40);
+  const mid = navy[0].lv.slice(0, 6).reduce((x, y) => x + y, 0);
+  assert.equal(navy[0].lv[SHIP], 2, 'først bytter den til større skute');
+  assert.ok(mid >= 1 && mid <= 5, 'så kommer opprustingen ett nivå om gangen');
+  run(g, 300);
+  for (const n of navy) {
+    assert.deepEqual(n.lv, goal, 'til slutt er hvert marineskip i mål');
+    assert.equal(n.hp, n.st.maxHp);
+  }
+  assert.equal(navy[0].st.damage, 23);
+  assert.ok(navy[0].st.damage < a.st.damage && navy[0].st.cannons < a.st.cannons, 'marinen ligger bak piraten');
+  assert.ok(navy[0].st.bow >= 1, 'og har fått jaktkanon');
+  // Skuddpremien følger med, og nye marineskip kommer ferdig rustet.
+  assert.equal(g.bounty(navy[0]), 300 + 15 * (7 + 7 + 8 + 7 + 9 + 8)); // sju kanoner til per side, og styrken over startpunktet
+  assert.deepEqual(g.spawnNpc('n').lv, goal);
+  assert.equal(g.bounty([...g.ships.values()].find((s) => s.kind === 'm')), 120);
+  // En nykjøpt galeon møter fregatter, ikke galeoner: marinen skal ligge bak, ikke foran.
+  a.lv = a.lv.map((v, i) => (i === SHIP ? 2 : 0));
+  a.st = shipStats(a.lv);
+  const easier = g.navyLevels();
+  assert.equal(easier[SHIP], 1);
+  const st = shipStats(easier);
+  assert.ok(st.maxHp < a.st.maxHp && st.damage < a.st.damage && st.cannons < a.st.cannons && st.maxSpeed < a.st.maxSpeed);
+}
+
+// Et handelsskip under angrep slår alarm, og marinen i nærheten går etter angriperen.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  const [near, far] = [...g.ships.values()].filter((s) => s.kind === 'n');
+  const merchant = [...g.ships.values()].find((s) => s.kind === 'm');
+  const a = g.addPlayer('A');
+  Object.assign(merchant, { x: 0, z: 0 });
+  Object.assign(a, { x: 30, z: 0 });
+  Object.assign(near, { x: 300, z: 0, rot: 0 });
+  Object.assign(far, { x: 0, z: 900, rot: 0 });
+  g.damage(merchant, 10, a.id);
+  assert.equal(near.ai.aggro, a.id, 'marineskip innen hørevidde får vite hvem som angrep');
+  assert.notEqual(far.ai.aggro, a.id, 'de som er for langt unna, hører ingenting');
+  const before = Math.hypot(near.x - a.x, near.z - a.z);
+  run(g, 8);
+  assert.ok(Math.hypot(near.x - a.x, near.z - a.z) < before - 40, 'og seiler mot angriperen');
+  // Etter en stund uten nye angrep gir den opp jakten på en pirat som ikke er ettersøkt.
+  Object.assign(near, { x: 300, z: 0 });
+  Object.assign(a, { x: 30, z: 0, hp: a.st.maxHp });
+  near.ai.aggroUntil = g.time - 1;
+  assert.equal(run(g, 4).some((e) => e[0] === 'b' && e[1] === near.id), false);
+}
+
+// Marinen sikter foran et mål i fart, og trekker seg unna når den er hardt skadd.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  for (const s of [...g.ships.values()]) if (s.kind === 'm') g.ships.delete(s.id);
+  const [n, ...rest] = [...g.ships.values()];
+  for (const s of rest) g.ships.delete(s.id);
+  const a = g.addPlayer('A');
+  a.score = 500;
+  g.wind = g.windTarget = 0;
+  g.windHold = 1e9;
+  // Piraten seiler rett fram i full fart 35 unna, rett ut fra marinens babord side.
+  let hits = 0;
+  for (let i = 0; i < 12; i++) {
+    Object.assign(n, { x: 0, z: 0, rot: 0, speed: 0, reloadL: 0, hp: n.st.maxHp });
+    Object.assign(a, { x: 35, z: -8, rot: 0, speed: 16, hp: a.st.maxHp });
+    g.setInput(a.id, 1, 0, false, false);
+    hits += run(g, 1.5).filter((e) => e[0] === 'h' && e[6] === a.id).length;
+  }
+  assert.ok(hits >= 8, `marinen traff bare ${hits} ganger på et mål i fart`);
+  Object.assign(n, { x: 0, z: 0, rot: 0, speed: 0, hp: n.st.maxHp * 0.2 });
+  Object.assign(a, { x: 35, z: 0, rot: 0, speed: 0 });
+  g.setInput(a.id, 0, 0, false, false);
+  n.lastHit = g.time;
+  run(g, 4);
+  assert.equal(n.ai.flee, true);
+  assert.ok(Math.hypot(n.x - a.x, n.z - a.z) > 45, 'hardt skadd seiler den vekk');
+}
+
+// Marineskipene eskorterer hvert sitt handelsskip når ingen pirater er i sikte.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  run(g, 60);
+  const navy = [...g.ships.values()].filter((s) => s.kind === 'n');
+  const wards = navy.map((n) => n.ai.escort);
+  assert.equal(new Set(wards).size, 3, 'tre marineskip passer på tre forskjellige handelsskip');
+  for (const n of navy) assert.equal(g.ships.get(n.ai.escort).kind, 'm');
+  run(g, 120);
+  const close = navy.filter((n) => Math.hypot(n.x - g.ships.get(n.ai.escort).x, n.z - g.ships.get(n.ai.escort).z) < 120).length;
+  assert.ok(close >= 2, `bare ${close} av 3 marineskip ligger ved handelsskipet sitt`);
 }

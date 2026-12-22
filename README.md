@@ -36,7 +36,7 @@ npm run deploy
 | A / D | Styr |
 | Q / E | Bredside til babord / styrbord |
 | Mellomrom | Begge sider |
-| F / R | Jaktkanoner forover / akterut (kanonnivå 2 og 4) |
+| F / R | Jaktkanoner forover / akterut (fra fire og sju kanoner per side) |
 | G | Slipp krutttønne bak skipet |
 | H | Hell brennende olje bak skipet |
 | 1–9 | Kjøp oppgraderinger, tønner og olje |
@@ -62,8 +62,10 @@ Sju oppgraderinger, to slags forråd og tre skipsklasser, alle definert i `src/s
   brennende spor, halvannen skipsbredde bredt. Hver bit brenner i fem sekunder, og skip som ligger i
   flammene mister skrog til de er ute av dem. Én olje koster som fem tønner og gjør omtrent like mye
   skade på ett skip som følger etter, men den tar alle som seiler i sølet.
-- **Større skute:** korvett → fregatt → galeon. Hver klasse er større, har mer skrog og én kanon til per
-  side, og lar oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
+- **Større skute:** korvett → fregatt → galeon. En ny skute nullstiller alle oppgraderingene (forrådet av
+  tønner og olje blir med over), men er fra første stund litt bedre på alt enn den forrige var fullt
+  oppgradert, og lar oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
+- **Seil** synes: hvert nivå gir høyere master og bredere seil.
 
 ### Mobil og nettbrett
 

@@ -424,14 +424,42 @@ function plankTexture() {
 }
 
 // Seilduk med sømmer og revbånd. Med `stripe` får duken brede striper i spillerens farge.
-function sailTexture(base, stripe) {
-  return canvasTexture(`sail${base}${stripe}`, 128, 128, (ctx) => {
+// `emblem` er merket midt på storseilet: 'p' er hodeskalle med korslagte knokler, 'n' er marinens kors.
+function sailTexture(base, stripe, emblem = null) {
+  return canvasTexture(`sail${base}${stripe}${emblem}`, 128, 128, (ctx) => {
     ctx.fillStyle = css(base);
     ctx.fillRect(0, 0, 128, 128);
     if (stripe !== null) {
       ctx.fillStyle = css(stripe);
       ctx.fillRect(16, 0, 32, 128);
       ctx.fillRect(80, 0, 32, 128);
+    }
+    if (emblem === 'p') {
+      ctx.strokeStyle = ctx.fillStyle = '#1b1612';
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      for (const d of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(64 - 36 * d, 34);
+        ctx.lineTo(64 + 36 * d, 98);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(64, 56, 25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(49, 70, 30, 20);
+      ctx.fillStyle = css(base);
+      ctx.fillRect(49, 48, 11, 12);
+      ctx.fillRect(68, 48, 11, 12);
+      ctx.fillRect(61, 64, 6, 7);
+      for (const x of [55, 63, 71]) ctx.fillRect(x, 80, 2, 10);
+    } else if (emblem === 'n') {
+      ctx.fillStyle = '#1d2f66';
+      ctx.fillRect(52, 0, 24, 128);
+      ctx.fillRect(0, 46, 128, 24);
+      ctx.fillStyle = '#e0bd4f';
+      ctx.fillRect(59, 0, 10, 128);
+      ctx.fillRect(0, 53, 128, 10);
     }
     ctx.fillStyle = 'rgba(90,70,40,0.2)';
     for (let x = 0; x < 128; x += 16) ctx.fillRect(x, 0, 1, 128);
@@ -541,8 +569,16 @@ export function buildShip(kind, color, lv) {
   const st = shipStats(lv);
   const upper = Math.min(st.cannons, MAX_GUNS_PER_DECK);
   const lower = st.cannons - upper;
+  // Hvert seilnivå gir høyere master og tydelig bredere rær og seil.
+  const sailLv = lv[1] || 0;
+  const wide = 0.88 + 0.1 * sailLv;
+  const tall = 0.94 + 0.055 * sailLv;
   // Korvetten har lavere rigg uten bramseil. Fregatten og galeonen har full rigg.
-  const masts = st.cls ? MASTS : MASTS.map((m) => ({ ...m, h: m.h * 0.8, sails: m.sails.slice(0, 2) }));
+  const masts = MASTS.map((m) => ({
+    z: m.z,
+    h: m.h * tall * (st.cls ? 1 : 0.8),
+    sails: m.sails.slice(0, st.cls ? 3 : 2).map(([y0, y1, wTop, wBot]) => [y0 * tall, y1 * tall, wTop * wide, wBot * wide]),
+  }));
   const root = new THREE.Group(); // posisjon og kurs
   root.scale.setScalar(st.size);
   const tilt = new THREE.Group(); // stamp og rull fra bølgene
@@ -667,8 +703,9 @@ export function buildShip(kind, color, lv) {
   const sails = [];
   const plain = own(sailMaterial(sailTexture(style.sail, null)));
   const striped = kind === 'p' ? own(sailMaterial(sailTexture(style.sail, trim))) : plain;
+  const marked = kind === 'm' ? plain : own(sailMaterial(sailTexture(style.sail, null, kind)));
   const heads = []; // mastetopper, til stag og flagg
-  for (const m of masts) {
+  masts.forEach((m, mi) => {
     const base = deckAt(m.z);
     const top = base + m.h;
     const fighting = base + m.h * 0.5;
@@ -680,7 +717,7 @@ export function buildShip(kind, color, lv) {
     m.sails.forEach(([y0, y1, wTop, wBot], i) => {
       const zs = m.z + 0.42;
       spars.push(spar([-wTop / 2 - 0.45, base + y1, zs - 0.08], [wTop / 2 + 0.45, base + y1, zs - 0.08], 0.085, 0.085, 6));
-      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, 1.7 - i * 0.25), i === 1 ? striped : plain);
+      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), mi === 1 && i === 0 ? marked : i === 1 ? striped : plain);
       mesh.position.set(0, base + (y0 + y1) / 2 - 0.08, zs);
       sails.push(mesh);
       // Braser fra rånokkene ned mot rekka
@@ -706,7 +743,7 @@ export function buildShip(kind, color, lv) {
       rope([0, top - 0.6, m.z + 0.2], [sx * hullX(tb, railY(tb)), railY(tb), m.z - 2.9]);
       rope([sx * 0.7, fighting, m.z + 0.1], [0, top - 1.2, m.z + 0.2]);
     }
-  }
+  });
 
   // Baugspryd med klyverbom
   const sprit0 = [0, DECK.fore(0.9) + 0.25, zOf(0.9)];
@@ -724,12 +761,21 @@ export function buildShip(kind, color, lv) {
   const mz = masts[2].z;
   const mBase = deckAt(mz);
   const boom0 = [0, mBase + 1.7, mz - 0.3];
-  const boom1 = [0, mBase + 2.0, mz - 4.5];
-  const gaff0 = [0, mBase + 5.6, mz - 0.3];
-  const gaff1 = [0, mBase + 7.5, mz - 3.5];
+  const boom1 = [0, mBase + 2.0, mz - 4.5 * wide];
+  const gaff0 = [0, mBase + 5.6 * tall, mz - 0.3];
+  const gaff1 = [0, mBase + 7.5 * tall, mz - 3.5 * wide];
   spars.push(spar(boom0, boom1, 0.1, 0.07, 6), spar(gaff0, gaff1, 0.09, 0.06, 6));
   rope(gaff1, mizzenHead);
   rope(boom1, [0, sternTop + 0.2, sternZ]);
+  // Fregatten og galeonen fører blindseil på en rå under baugsprydet.
+  if (st.cls) {
+    const w = 4.6 * wide;
+    spars.push(spar([-w / 2 - 0.3, 3.75, 10.2], [w / 2 + 0.3, 3.75, 10.2], 0.08, 0.08, 6));
+    const blind = add(squareSail(w, w * 0.9, 2.3, 0.9), plain);
+    blind.position.set(0, 2.55, 10.3);
+    sails.push(blind);
+    for (const sx of [-1, 1]) rope([sx * (w / 2 + 0.3), 3.75, 10.2], [0, DECK.fore(0.9) + 0.6, zOf(0.9)]);
+  }
   add(mergeGeometries(spars.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.spar);
 
   add(
@@ -753,6 +799,19 @@ export function buildShip(kind, color, lv) {
     gold.push(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 5).translate(x, sternTop + 0.42, sternZ - 0.1));
     gold.push(new THREE.ConeGeometry(0.22, 0.2, 6).translate(x, sternTop + 1.06, sternZ - 0.1));
     glow.push(new THREE.CylinderGeometry(0.16, 0.12, 0.32, 6).translate(x, sternTop + 0.82, sternZ - 0.1));
+  }
+  for (const h of heads) gold.push(new THREE.SphereGeometry(0.17, 8, 6).translate(h[0], h[1] + 0.1, h[2])); // masteknapper
+  if (st.cls) {
+    // Større skuter har forgylt list rundt hekken og en skikkelig gallionsfigur under baugsprydet.
+    gold.push(new THREE.BoxGeometry(beam(0) * side(1) * 2 + 0.36, 0.14, 0.4).translate(0, sternTop - 0.32, sternZ + 0.02));
+    gold.push(spar([0, railY(1) - 1.1, zOf(1) + rake(1, 0.7)], [0, railY(1) - 0.35, zOf(1) + rake(1, 0.8) + 1.0], 0.26, 0.12, 8));
+    gold.push(new THREE.SphereGeometry(0.24, 8, 6).translate(0, railY(1) - 0.2, zOf(1) + rake(1, 0.8) + 1.15));
+  }
+  if (st.cls > 1) {
+    for (const sx of [-1, 1]) {
+      const t = 0.06;
+      gold.push(new THREE.BoxGeometry(0.1, 0.14, 2.6).translate(sx * (hullX(t, railY(t)) + 0.04), railY(t) - 0.3, zOf(t) + 0.9));
+    }
   }
   add(mergeGeometries(gold.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.gold);
   add(mergeGeometries(glow), MAT.glow, false);
@@ -783,7 +842,13 @@ export function buildShip(kind, color, lv) {
     guns.push(spar([0, deckAt(-6.2) + 0.55, -6.0], [0, deckAt(-6.2) + 0.7, -8.3], 0.26, 0.18, 8));
     guns.push(new THREE.BoxGeometry(0.62, 0.36, 0.9).translate(0, deckAt(-6.2) + 0.3, -6.1));
   }
-  add(mergeGeometries(guns), MAT.iron);
+  // Jernbeslått rambukk i vannlinja. Den vokser med skroget.
+  if (st.ram > 1) {
+    const len = 0.7 + (st.ram - 1) * 1.1;
+    guns.push(spar([0, 0.8, zOf(1) - 0.9], [0, 0.55, zOf(1) - 0.25 + len], 0.5, 0.06, 6));
+    guns.push(new THREE.TorusGeometry(0.42, 0.07, 5, 10).translate(0, 0.74, zOf(1) - 0.3));
+  }
+  add(mergeGeometries(guns.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.iron);
 
   // ----- flagg: i stortoppen og på flaggstang akter, vimpel på fortoppen -----
   const flagMat = own(new THREE.MeshStandardMaterial({ map: flagTexture(kind), roughness: 0.9, side: THREE.DoubleSide }));
@@ -798,24 +863,26 @@ export function buildShip(kind, color, lv) {
   pennantGeo.computeVertexNormals();
   const pennant = add(pennantGeo, own(new THREE.MeshStandardMaterial({ color: trim, roughness: 0.9, side: THREE.DoubleSide })), false);
   pennant.position.set(0, foreHead[1] - 0.4, foreHead[2]);
+  const pennant2 = add(pennantGeo, pennant.material, false);
+  pennant2.position.set(0, mizzenHead[1] - 0.4, mizzenHead[2]);
 
   return {
     root,
     tilt,
     sails,
-    flags: [flag, ensign, pennant],
+    flags: [flag, ensign, pennant, pennant2],
     labelY: (mainHead[1] + 2.2) * st.size,
     deckY: deckAt(0),
     // Lyser opp skrog og seil et øyeblikk når skipet blir truffet (k fra 0 til 1).
     flash(k) {
       hullMat.emissive.setRGB(k, k * 0.8, k * 0.65);
-      plain.emissiveIntensity = striped.emissiveIntensity = 0.14 + k * 0.7;
+      plain.emissiveIntensity = striped.emissiveIntensity = marked.emissiveIntensity = 0.14 + k * 0.7;
     },
     // 0 er helt, 1 har kulehull i seilene, 2 har seilene i filler.
     setDamage(level) {
       if (level === damage) return;
       damage = level;
-      for (const m of new Set([plain, striped])) {
+      for (const m of new Set([plain, striped, marked])) {
         m.alphaMap = level ? tornTexture(level) : null;
         m.alphaTest = level ? 0.5 : 0;
         m.needsUpdate = true;
