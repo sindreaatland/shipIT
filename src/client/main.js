@@ -245,7 +245,7 @@ function setMeta(m) {
   if (!s) {
     s = {
       id: m.i, buf: [], alive: false, sinking: -1, gone: false, x: 0, z: 0, rot: 0, speed: 0, hp: 1, label: makeLabel(), view: null, viewKey: '',
-      wake: 0, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0, burning: 0,
+      wake: 0, flap: Math.random() * 6, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0, burning: 0,
     };
     state.ships.set(m.i, s);
   }
@@ -395,8 +395,13 @@ function updateShip(s, rt, t, dt) {
     m.scale.z = s.fill * (1 + against * 0.45 * Math.sin(t * 13 + i * 1.9 + s.id));
   });
   view.flags.forEach((flag, i) => {
-    flag.rotation.y = rel - Math.PI / 2 + Math.sin(t * (3.1 + i * 0.6) + s.id + i * 2) * 0.28;
+    flag.rotation.y = rel - Math.PI / 2 + Math.sin(t * (1.3 + i * 0.3) + s.id + i * 2) * 0.1;
   });
+  // Vindkast, og fartsvinden: i motvind smeller flaggene, i medvind seiler skipet fra noe av vinden.
+  const gust = 0.85 + 0.2 * Math.sin(t * 0.7 + s.id) + 0.12 * Math.sin(t * 1.9 + s.id * 2);
+  const breeze = clamp(gust - 0.45 * full * Math.cos(rel), 0.4, 1.5);
+  s.flap += dt * (3.5 + 5 * breeze);
+  view.wave(s.flap, breeze);
   drawLabel(s);
 
   // Skader synes: hull i seilene, røyk fra dekket, og brann når det står om livet.

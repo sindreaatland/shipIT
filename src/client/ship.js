@@ -544,6 +544,28 @@ function tornTexture(level) {
   return tex;
 }
 
+// Flaggduk: bølger løper fra stanga (x = 0) og ut mot spissen, og slår mer ut jo lenger ut de kommer.
+const CLOTH_FUNC = /* glsl */ `#include <common>
+uniform float uFlap, uWind, uLen;
+varying float vFold; // helningen i duken, til lys og skygge i foldene
+float clothBend(vec2 p) {
+  float k = p.x / uLen;
+  float ph = p.x * mix(2.3, 1.3, step(4.0, uLen)) - uFlap + p.y * 0.4;
+  return uLen * mix(0.15, 0.11, step(4.0, uLen)) * uWind * k * (1.6 - 0.6 * k) * (sin(ph) + 0.3 * sin(ph * 2.1 + 1.0));
+}`;
+const CLOTH_NORMAL = /* glsl */ `
+float bend = clothBend(position.xy);
+vec3 objectNormal = normalize(vec3((bend - clothBend(position.xy + vec2(0.05, 0.0))) / 0.05, (bend - clothBend(position.xy + vec2(0.0, 0.05))) / 0.05, 1.0));
+vFold = objectNormal.x;`;
+const CLOTH_VERTEX = /* glsl */ `
+float along = position.x / uLen;
+vec3 transformed = position + vec3(
+  -along * 0.1 * uLen * uWind, // duken trekker seg sammen når den bølger
+  uLen * along * (mix(0.085, 0.05, step(4.0, uLen)) * uWind * sin(position.x * mix(2.3, 1.7, step(4.0, uLen)) - uFlap * 0.8) - along * 0.22 * max(0.0, 1.2 - uWind)), // og henger når vinden slipper
+  bend);`;
+const CLOTH_SHADE = /* glsl */ `#include <map_fragment>
+diffuseColor.rgb = diffuseColor.rgb * (1.0 + 0.45 * vFold) + vec3(0.05, 0.032, 0.085) * smoothstep(0.15, 0.6, vFold);`;
+
 function flagTexture(kind) {
   return canvasTexture(`flag${kind}`, 128, 80, (ctx) => {
     if (kind === 'p') {
@@ -951,24 +973,39 @@ export function buildShip(kind, color, lv) {
   }
 
   // ----- flagg: i stortoppen og på flaggstang akter, vimpel på fortoppen -----
-  const flagMat = own(toon({ map: flagTexture(kind), side: THREE.DoubleSide }));
-  const flag = add(new THREE.PlaneGeometry(2.8, 1.75, 6, 1).translate(1.4, 0, 0), flagMat, false);
+  // Duken bølger i skyggeprogrammet: `cloths` er verdiene det trenger, og `wave` under setter dem.
+  const cloths = [];
+  const waving = (params, len) => {
+    const m = own(toon({ ...params, side: THREE.DoubleSide }));
+    const u = { uFlap: { value: 0 }, uWind: { value: 1 }, uLen: { value: len } };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', CLOTH_FUNC)
+        .replace('#include <beginnormal_vertex>', CLOTH_NORMAL)
+        .replace('#include <begin_vertex>', CLOTH_VERTEX);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vFold;')
+        .replace('#include <map_fragment>', CLOTH_SHADE);
+    };
+    cloths.push(u);
+    return m;
+  };
+  const flagGeo = (w, h, segs) => new THREE.PlaneGeometry(w, h, segs, 3).translate(w / 2, 0, 0);
+  const flagMap = flagTexture(kind);
+  const flag = add(flagGeo(2.8, 1.75, 16), waving({ map: flagMap }, 2.8), false);
   flag.position.set(0, mainHead[1] - 0.95, mainHead[2]);
   const staffTop = [0, sternTop + 3.6, sternZ - 0.9];
   add(spar([0, sternTop, sternZ - 0.05], staffTop, 0.06, 0.04, 6), MAT.spar);
-  const ensign = add(new THREE.PlaneGeometry(2.6, 1.6, 6, 1).translate(1.3, 0, 0), flagMat, false);
+  const ensign = add(flagGeo(2.6, 1.6, 16), waving({ map: flagMap }, 2.6), false);
   ensign.position.set(0, staffTop[1] - 0.9, staffTop[2] + 0.2);
-  // Lange bånd som bukter seg og smalner av mot spissen.
-  const pennantGeo = new THREE.PlaneGeometry(6.4, 1, 14, 1).translate(3.2, 0, 0);
+  // Lange bånd som smalner av mot spissen.
+  const pennantGeo = flagGeo(6.4, 0.8, 28);
   const pp = pennantGeo.attributes.position;
-  for (let i = 0; i < pp.count; i++) {
-    const k = pp.getX(i) / 6.4;
-    pp.setXYZ(i, pp.getX(i), pp.getY(i) * 0.8 * (1 - k * 0.8) - k * k * 1.2 + Math.sin(k * 9) * 0.4 * k, Math.sin(k * 7) * 0.6 * k);
-  }
-  pennantGeo.computeVertexNormals();
-  const pennant = add(pennantGeo, own(toon({ color: trim, side: THREE.DoubleSide })), false);
+  for (let i = 0; i < pp.count; i++) pp.setY(i, pp.getY(i) * (1 - (pp.getX(i) / 6.4) * 0.8));
+  const pennant = add(pennantGeo, waving({ color: trim }, 6.4), false);
   pennant.position.set(0, foreHead[1] - 0.4, foreHead[2]);
-  const pennant2 = add(pennantGeo, pennant.material, false);
+  const pennant2 = add(pennantGeo, waving({ color: trim }, 6.4), false);
   pennant2.position.set(0, mizzenHead[1] - 0.4, mizzenHead[2]);
 
   return {
@@ -976,6 +1013,13 @@ export function buildShip(kind, color, lv) {
     tilt,
     sails,
     flags: [flag, ensign, pennant, pennant2],
+    // Lar flaggene bølge: `flap` er hvor langt bølgen har løpt, `wind` hvor hardt det tar i duken (rundt 1).
+    wave(flap, wind) {
+      cloths.forEach((u, i) => {
+        u.uFlap.value = flap * (1 + i * 0.07) + i * 1.9;
+        u.uWind.value = wind;
+      });
+    },
     labelY: (mainHead[1] + 2.2) * st.size,
     deckY: deckAt(0),
     // Lyser opp skrog og seil et øyeblikk når skipet blir truffet (k fra 0 til 1).
