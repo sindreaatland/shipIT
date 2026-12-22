@@ -66,6 +66,8 @@ Sju oppgraderinger, to slags forråd og tre skipsklasser, alle definert i `src/s
   tønner og olje blir med over), men er fra første stund litt bedre på alt enn den forrige var fullt
   oppgradert, og lar oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
 - **Seil** synes: hvert nivå gir høyere master og bredere seil.
+- **Skrog** synes også: rambukken i baugen blir lengre og får mer beslag for hvert nivå. Det aller siste
+  nivået, som bare galeonen når, gir en lang forgylt rambukk som rammer mye hardere.
 
 ### Mobil og nettbrett
 

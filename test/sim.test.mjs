@@ -338,6 +338,17 @@ console.log('ok');
   assert.ok(strong.toA < weak.toA, `og tåler støtet bedre (${weak.toA} -> ${strong.toA})`);
 }
 
+// Det siste skrognivået, som bare galeonen når, gir forgylt rambukk som rammer klart hardere.
+{
+  const galleon = (hull) => shipStats(UPGRADES.map((_, i) => (i === 0 ? hull : i === SHIP ? 2 : 0)));
+  assert.equal(galleon(4).gilded, false);
+  assert.equal(galleon(5).gilded, true);
+  assert.ok(galleon(5).ram - galleon(4).ram > 0.8, 'det siste nivået er et stort sprang');
+  assert.ok(galleon(4).ramLv > galleon(3).ramLv && galleon(0).ramLv > 0, 'rambukken vokser med skroget');
+  assert.equal(shipStats([]).ramLv, 0, 'en ny korvett har ingen rambukk');
+  assert.equal(shipStats([3]).gilded, false);
+}
+
 // Jaktkanoner følger antall kanoner per side: én forover fra fire, to forover og én akterut fra sju.
 {
   const shots = (cannonLv, cls = 0) => {

@@ -10,7 +10,7 @@ export const MAX_PLAYERS = 24;
 // Rekkefølgen her er også rekkefølgen i nivå-arrayet (lv) og hurtigtastene i verftet. Nye oppgraderinger
 // legges til sist, så lagrede skip fra før fortsatt stemmer.
 export const UPGRADES = [
-  { key: 'hull', name: 'Skrog', desc: 'Tåler mer, rammer hardere', costs: [60, 140, 280, 500, 850] },
+  { key: 'hull', name: 'Skrog', desc: 'Tåler mer, større rambukk', costs: [60, 140, 280, 500, 850] },
   { key: 'sails', name: 'Seil', desc: 'Raskere og kvikkere', costs: [50, 120, 240, 420, 700] },
   { key: 'cannons', name: 'Kanoner', desc: 'Flere kanoner per side', costs: [100, 250, 500, 900] },
   { key: 'power', name: 'Kaliber', desc: 'Mer skade per kule', costs: [70, 160, 320, 560, 900] },
@@ -52,6 +52,8 @@ export function shipStats(levels) {
   const cls = Math.min(lv[SHIP], SHIP_CLASSES.length - 1);
   const e = (i) => lv[i] + CLASS_START[cls]; // nivået medregnet det skuta er verdt i seg selv
   const cannons = CLASS_GUNS[cls] + lv[2];
+  // Det aller siste skrognivået gir en lang, forgylt rambukk som rammer mye hardere.
+  const gilded = lv[0] >= UPGRADES[0].costs.length;
   return {
     cls,
     size: 1 + 0.15 * cls, // modellen og skroget i kollisjoner skaleres med klassen
@@ -61,7 +63,9 @@ export function shipStats(levels) {
     cannons,
     bow: cannons >= 7 ? 2 : cannons >= 4 ? 1 : 0, // jaktkanoner forover
     stern: cannons >= 7 ? 1 : 0, // og akterut
-    ram: 1 + 0.12 * e(0), // hvor hardt baugen rammer, og hvor godt den tåler støtet
+    ram: 1 + 0.12 * e(0) + (gilded ? 0.8 : 0), // hvor hardt baugen rammer, og hvor godt den tåler støtet
+    ramLv: e(0), // hvor stor rambukken er
+    gilded,
     damage: Math.round(10 + 1.3 * e(3)),
     reload: 2.6 * Math.pow(0.945, e(4)),
     ballSpeed: 60 + 2.9 * e(5),

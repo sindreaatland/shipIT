@@ -842,13 +842,45 @@ export function buildShip(kind, color, lv) {
     guns.push(spar([0, deckAt(-6.2) + 0.55, -6.0], [0, deckAt(-6.2) + 0.7, -8.3], 0.26, 0.18, 8));
     guns.push(new THREE.BoxGeometry(0.62, 0.36, 0.9).translate(0, deckAt(-6.2) + 0.3, -6.1));
   }
-  // Jernbeslått rambukk i vannlinja. Den vokser med skroget.
-  if (st.ram > 1) {
-    const len = 0.7 + (st.ram - 1) * 1.1;
-    guns.push(spar([0, 0.8, zOf(1) - 0.9], [0, 0.55, zOf(1) - 0.25 + len], 0.5, 0.06, 6));
-    guns.push(new THREE.TorusGeometry(0.42, 0.07, 5, 10).translate(0, 0.74, zOf(1) - 0.3));
-  }
   add(mergeGeometries(guns.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.iron);
+
+  // ----- rambukk fra stevnen: vokser med skroget og får mer beslag for hvert skrognivå -----
+  if (st.ramLv > 0) {
+    const hullLv = lv[0] || 0;
+    const ram = [];
+    const stem = (h) => [0, lerp(keelY(1), railY(1), h), zOf(1) + rake(1, h)];
+    const len = 1.2 + 0.2 * st.ramLv + (st.gilded ? 1.6 : 0);
+    const r0 = 0.5 + 0.02 * st.ramLv;
+    const root = [0, 1.55, zOf(1) - 0.5];
+    const tip = [0, 1.15, zOf(1) + len];
+    const along = (k) => root.map((v, i) => lerp(v, tip[i], k));
+    ram.push(spar(root, tip, r0, 0.05, 8));
+    // Ringer rundt roten: én til for hvert nivå.
+    const rings = Math.max(1, Math.min(hullLv, 4));
+    for (let i = 0; i < rings; i++) {
+      const k = (0.75 + i * 0.55) / (len + 0.5);
+      if (k > 0.75) break;
+      const [, y, z] = along(k);
+      ram.push(new THREE.TorusGeometry(lerp(r0, 0.05, k) + 0.05, 0.08, 5, 10).translate(0, y, z));
+    }
+    // Nivå 2: beslag oppover stevnen.
+    if (hullLv >= 2) ram.push(spar(stem(0.02), stem(0.85), 0.16, 0.11, 6));
+    // Nivå 3: spydblad ytterst. Nivå 4: bladet står i kors, og to horn stikker ut fra baugen.
+    const blade = (wx, wy) => {
+      const l = 1.2 + len * 0.4;
+      return new THREE.ConeGeometry(1, l, 4).rotateX(Math.PI / 2).scale(wx, wy, 1).translate(0, tip[1] + 0.03, tip[2] + 0.35 - l / 2);
+    };
+    if (hullLv >= 3) ram.push(blade(0.55 + 0.1 * hullLv, 0.1));
+    if (hullLv >= 4) {
+      ram.push(blade(0.1, 0.4 + 0.05 * hullLv));
+      for (const sx of [-1, 1]) ram.push(spar([sx * 0.3, 1.7, zOf(1) - 0.4], [sx * (1.2 + 0.12 * hullLv), 1.9, zOf(1) + 1.5], 0.15, 0.03, 6));
+    }
+    // Siste nivå: alt er forgylt, med knopper langs stevnbeslaget.
+    if (st.gilded) {
+      for (const h of [0.3, 0.5, 0.7]) ram.push(new THREE.SphereGeometry(0.22, 8, 6).translate(...stem(h)).translate(0, 0, 0.08));
+    }
+    add(mergeGeometries(ram.map((g) => (g.index ? g.toNonIndexed() : g))), st.gilded ? MAT.gold : MAT.iron);
+  }
 
   // ----- flagg: i stortoppen og på flaggstang akter, vimpel på fortoppen -----
   const flagMat = own(new THREE.MeshStandardMaterial({ map: flagTexture(kind), roughness: 0.9, side: THREE.DoubleSide }));
