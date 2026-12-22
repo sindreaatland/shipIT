@@ -84,6 +84,8 @@
   #wind h3 { margin: 0; }
   #windname { font-size: 22px; line-height: 1; }
   #windpct { font-size: 16px; color: var(--muted); }
+  #knots { margin-left: auto; text-align: right; line-height: 1; color: var(--muted); font-size: 15px; }
+  #knotv { display: block; font-size: 30px; font-weight: 400; color: var(--text); font-variant-numeric: tabular-nums; }
   #wind[data-w="good"] #windname, #wind[data-w="good"] #windpct { color: var(--good); }
   #wind[data-w="bad"] #windname, #wind[data-w="bad"] #windpct { color: var(--bad); }
 
@@ -230,6 +232,8 @@
     #windarrow { width: 26px; height: 26px; }
     #windname { font-size: 17px; }
     #windpct { font-size: 14px; }
+    #knots { font-size: 13px; }
+    #knotv { font-size: 22px; }
 
     #board { right: 8px; top: 8px; width: 150px; padding: 5px 9px; font-size: 16px; }
     #board h3 { margin-bottom: 2px; font-size: 13px; }
@@ -341,6 +345,7 @@
   <div id="wind" class="panel">
     <div id="windarrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon fill="#eaf6ff" points="8.5,0 15,7 11,7 11,17 6,17 6,7 2,7"/></svg></div>
     <div><h3>Vind</h3><div id="windname"></div><div id="windpct"></div></div>
+    <div id="knots"><b id="knotv">0</b>knop</div>
   </div>
 
   <div id="board" class="panel"><h3>Rikeste pirater</h3><ol id="boardlist"></ol></div>

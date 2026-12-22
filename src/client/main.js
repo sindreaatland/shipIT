@@ -12,6 +12,7 @@ import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 import { createSolo, loadSave, clearSave } from './solo.js';
 
+const KNOTS = 0.5; // knop per fartsenhet i simuleringen: en korvett gjør 10 knop i medvind, en rask galeon 17
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -1014,6 +1015,8 @@ function updateHud(now) {
   $('windname').textContent = along > 0.5 ? 'Medvind' : along < -0.5 ? 'Motvind' : 'Sidevind';
   $('windpct').textContent = `${Math.round(windFactor(me.rot, state.wind) * 100)} % fart`;
   $('wind').dataset.w = along > 0.5 ? 'good' : along < -0.5 ? 'bad' : '';
+  const knots = (Math.abs(me.alive ? me.speed : 0) * KNOTS).toFixed(1).replace('.', ',');
+  if ($('knotv').textContent !== knots) $('knotv').textContent = knots;
   if (!$('dead').hidden) {
     const left = Math.max(0, Math.ceil((state.deadUntil - now) / 1000));
     $('deadtext').textContent = `Senket av ${state.killedBy}. Halve skatten gikk tapt. Nytt skip om ${left} …`;
