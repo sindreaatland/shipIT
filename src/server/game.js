@@ -546,6 +546,7 @@ export class Game {
     const kinds = Object.keys(MISSIONS).filter((k) => k !== last && (k !== 'navy' || s.score >= 4 * WANTED_SCORE) && (k !== 'post' || far.length));
     const k = kinds[Math.floor(Math.random() * kinds.length)];
     const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay };
+    if (s.side) m.side = 1; // historien venter
     if (k === 'post') {
       const o = far[Math.floor(Math.random() * far.length)];
       Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26, name: o.name });
@@ -620,10 +621,11 @@ export class Game {
     }
   }
 
-  // Liker man ikke oppdraget, kan man be om et annet. Midt i historien veksler man mellom den og andre oppdrag.
+  // Liker man ikke oppdraget, kan man be om et annet. Midt i historien veksler man mellom den og andre oppdrag,
+  // og veien tilbake til historien er alltid åpen.
   skipMission(id) {
     const s = this.ships.get(id);
-    if (!s || s.dead || !s.mission || s.mission.done || this.time < s.skipAt) return;
+    if (!s || s.dead || !s.mission || s.mission.done || (this.time < s.skipAt && !s.side)) return;
     s.skipAt = this.time + MISSION_SKIP;
     s.side = !s.side && s.story.i < STORY.length;
     this.nextMission(s);

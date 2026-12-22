@@ -547,11 +547,13 @@ console.log('ok');
   Object.assign(a, { x: 295, z: 0 });
   run(g, 0.2);
   assert.equal(a.gold, 95 + 150);
-  // Å bytte gir et nytt oppdrag, men ikke igjen med én gang.
+  // Å bytte gir et nytt oppdrag, men bare historien kan hentes fram igjen med én gang.
   a.mission = { k: 'barrels', n: 5, have: 0, pay: 100 };
   g.skipMission(a.id);
   assert.notEqual(a.mission.k, 'barrels');
+  g.skipMission(a.id);
   const kept = a.mission;
+  assert.equal(kept.st, 0);
   g.skipMission(a.id);
   assert.equal(a.mission, kept);
 }
@@ -927,4 +929,30 @@ for (const answer of [0, 1]) {
   g.setAlly(a.id, a.id, true);
   g.setAlly(a.id, 99999, true);
   assert.equal(a.pals.size, 0);
+}
+
+// Historien kan settes på vent, men aldri avsluttes: veien tilbake er åpen med en gang, uansett steg.
+for (let i = 0; i < STORY.length; i++) {
+  const g = new Game();
+  const a = g.addPlayer('A', { lv: [], gold: 0, score: 0, story: { i, have: 1, picks: [] } });
+  a.missionAt = 0;
+  g.tick(0.05);
+  assert.equal(a.mission.st, i);
+  g.skipMission(a.id);
+  assert.ok(a.mission.st === undefined && a.mission.side);
+  g.skipMission(a.id);
+  assert.deepEqual([a.mission.st, a.mission.have, a.story.i], [i, 1, i]);
+  g.skipMission(a.id); // men man kan ikke bla seg gjennom oppdrag
+  assert.equal(a.mission.st, i);
+  // Et fullført sideoppdrag fører også tilbake.
+  run(g, 16);
+  Object.assign(a, { dead: false, hp: a.st.maxHp });
+  if (a.mission.st !== i || a.mission.done) continue; // skipet nådde målet eller sank i mellomtiden
+  g.skipMission(a.id);
+  a.mission.have = a.mission.n - 1;
+  g.progress(a, a.mission.k);
+  assert.ok(a.mission.done && !a.side);
+  a.missionAt = g.time;
+  g.tick(0.05);
+  assert.equal(a.mission.st, i);
 }

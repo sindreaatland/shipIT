@@ -6,7 +6,7 @@ import { WORLD, UPGRADES, UPGRADE_KEYS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, 
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
-import { drawChart } from './chart.js';
+import { drawChart, drawRoll } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
@@ -637,7 +637,11 @@ function setMission(m, done, fresh) {
   const el = $('mission');
   el.hidden = false;
   el.classList.toggle('done', done);
-  $('missiontitle').textContent = step ? `Kapittel ${step.chapter}` : 'Oppdrag';
+  $('missiontitle').textContent = step ? `Kapittel ${step.chapter}` : m.side ? 'Sideoppdrag' : 'Oppdrag';
+  // Historien kan bare settes på vent, og da står veien tilbake i boksen hele tiden.
+  $('missionswap').lastChild.textContent = m.side ? 'Tilbake til historien' : step ? 'Andre oppdrag' : 'Bytt oppdrag';
+  $('missionswap').classList.toggle('back', !!m.side);
+  $('missionswap').hidden = done;
   $('missiontext').textContent = step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
   if (step && isNew && !done) {
     // Går man fram og tilbake mellom historien og andre oppdrag, holder det å høre beskjeden én gang.
@@ -769,7 +773,13 @@ function updateMission(me, t, dt) {
 function skipMission() {
   if (state.joined && mission && ws.readyState === 1) ws.send(JSON.stringify({ t: 'skip' }));
 }
-$('mission').addEventListener('click', skipMission);
+// Boksen viser siste beskjed i historien igjen, så et trykk på måfå ikke bytter oppdrag.
+$('mission').addEventListener('click', () => mission?.st !== undefined && openTalk());
+$('missionswap').addEventListener('click', (e) => {
+  e.stopPropagation();
+  e.currentTarget.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
+  skipMission();
+});
 
 const myShip = () => state.ships.get(state.myId);
 // ---------- hendelser fra serveren ----------
@@ -1513,13 +1523,14 @@ function updateHud(now) {
   $('sails').classList.toggle('back', sail < 0);
 
   // Vindpila viser hvor vinden blåser i bildet, og skipet i ringen hvor du peker. Røde streker er rett i
-  // vinden, grønne er bidevind på hver side. Teksten sier hva vinden gjør med farten din.
+  // vinden, grønne er bidevind på hver side. Teksten sier farten og hva vinden gjør med den.
   const along = Math.cos(state.wind - me.rot);
   const factor = windFactor(me.rot, state.wind);
   $('windarrow').style.transform = `rotate(${(cam.heading + cam.yaw - state.wind).toFixed(2)}rad)`;
   $('windship').style.transform = `rotate(${(cam.heading + cam.yaw - me.rot).toFixed(2)}rad)`;
   $('windname').textContent = along > 0.92 ? 'Medvind' : along > 0.38 ? 'Slør' : along > -0.38 ? 'Halv vind' : along > -0.88 ? 'Bidevind' : 'I vindøyet';
-  $('windpct').textContent = `${Math.round(factor * 100)} % fart`;
+  $('knots').textContent = `${Math.round(Math.abs(me.speed))} knop`;
+  $('windpct').textContent = `${Math.round(factor * 100)} %`;
   $('wind').dataset.w = factor > 1.2 ? 'good' : factor < 0.8 ? 'bad' : '';
   if (!$('dead').hidden) {
     const left = Math.max(0, Math.ceil((state.deadUntil - now) / 1000));
@@ -1598,6 +1609,7 @@ function placeGuide() {
 // `m` er størrelsen på merkene i kartpiksler.
 function makeMap(canvasId, namesId, m) {
   const cv = $(canvasId);
+  for (const roll of cv.closest('.scroll').querySelectorAll('.roll')) drawRoll(roll);
   return { ctx: cv.getContext('2d'), S: cv.width, m, names: $(namesId), tags: [], chart: drawChart(islands, cv.width, m) };
 }
 const miniMap = makeMap('map', 'mapnames', 2.7);
@@ -1615,6 +1627,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
   const p = (v) => (v / WORLD / 2 + 0.5) * S;
   const me = myShip();
   const target = me && me.alive ? guideTarget(me) : null;
+  map.clearRect(0, 0, S, S); // kantene er revet og gjennomsiktige
   map.drawImage(chart, 0, 0);
   const dot = Math.max(1, Math.round(m * 0.8));
   map.fillStyle = '#8a5a3c';

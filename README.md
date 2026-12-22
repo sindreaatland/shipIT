@@ -46,7 +46,7 @@ npm run deploy
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
 | P | Allianser i flerspiller |
-| N | Bytt mellom historien og andre oppdrag (eller trykk på oppdraget) |
+| N | Sett historien på vent for et annet oppdrag, eller gå tilbake til den |
 | J | Les siste beskjed i historien om igjen |
 | K / L | Svar når historien gir deg et valg |
 | M | Lyd av og på |

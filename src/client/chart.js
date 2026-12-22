@@ -9,6 +9,7 @@ const PAPER = ['#f7e3b4', '#f0d7a2', '#e6c88e', '#d2ae76'].map(rgb);
 const WASH = ['#3f9c98', '#6fbda8', '#a9d3b0'].map(rgb);
 const FOAM = rgb('#fdf4d3');
 const INK_RGB = rgb(INK);
+const EDGE = rgb('#94683f');
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
 // S er kartets bredde i piksler og m hvor store merkene er.
@@ -20,6 +21,9 @@ export function drawChart(islands, S, m) {
   const step = (WORLD * 2) / S; // meter per piksel
   const lands = islands.map((isl) => ({ isl, height: islandShape(isl), reach: isl.r + 48 }));
   const blot = (x, z) => Math.sin(x * 0.011 + 1.3 * Math.sin(z * 0.008)) * Math.sin(z * 0.013 + 1.7 * Math.sin(x * 0.006 + 2));
+
+  // Sidene av arket er slitt og ujevne. Oppe og nede går det inn i rullene.
+  const worn = (t, k) => 1 + 0.45 * Math.sin(t * 0.5 + k) + 0.35 * Math.sin(t * 1.7 + k * 3) + (Math.sin(t * 0.23 + k * 5) > 0.93 ? 1.1 : 0);
 
   for (let py = 0; py < S; py++) {
     const z = (py + 0.5) * step - WORLD;
@@ -57,6 +61,10 @@ export function drawChart(islands, S, m) {
       img.data[i + 1] = c[1];
       img.data[i + 2] = c[2];
       img.data[i + 3] = 255;
+      const left = px < S / 2;
+      const edge = (left ? px : S - 1 - px) / m - worn(py / m, left ? 1 : 4);
+      if (edge < 0) img.data[i + 3] = 0;
+      else if (edge < 0.6) for (let j = 0; j < 3; j++) img.data[i + j] = EDGE[j];
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -114,11 +122,62 @@ export function drawChart(islands, S, m) {
     ctx.restore();
   }
 
-  // Dobbel blekkramme
+  // Blekkramme
   ctx.strokeStyle = INK;
-  ctx.lineWidth = m * 0.8;
-  ctx.strokeRect(m * 0.4, m * 0.4, S - m * 0.8, S - m * 0.8);
-  ctx.lineWidth = m * 0.3;
-  ctx.strokeRect(m * 1.7, m * 1.7, S - m * 3.4, S - m * 3.4);
+  ctx.lineWidth = m * 0.5;
+  ctx.strokeRect(m * 3, m * 3, S - m * 6, S - m * 6);
+
+  // Skygge i trinn der arket buer seg inn i rullene, bare der det er papir
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = 'rgba(74, 42, 24, 0.17)';
+  for (const h of [1.2, 2.6, 4.4, 7]) {
+    ctx.fillRect(0, 0, S, h * m);
+    ctx.fillRect(0, S - h * m * 0.6, S, h * m * 0.6);
+  }
   return cv;
+}
+
+// En av rullene kartet er rullet opp på: papir rundt en trestokk med dreide knotter i endene. `data-knob` er
+// hvor mange piksler knottene stikker ut på hver side.
+export function drawRoll(cv) {
+  const ctx = cv.getContext('2d');
+  const [W, H, K] = [cv.width, cv.height, +cv.dataset.knob];
+  const put = (c, x, y, w = 1, h = 1) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x, y, w, h);
+  };
+  // Knottene: en stokk, en messingring og en kule
+  const mid = (H - 1) / 2;
+  const R = Math.min(mid - 0.5, K * 0.42);
+  for (const flip of [false, true]) {
+    for (let x = 0; x < K; x++) {
+      const ring = x >= K - Math.max(2, Math.round(K * 0.25));
+      const half = ring ? R * 0.95 : x <= R * 2 ? Math.sqrt(Math.max(0, R * R - (x - R) ** 2)) : R * 0.5;
+      for (let y = 0; y < H; y++) {
+        const v = (y - mid) / (half + 0.01);
+        if (Math.abs(y - mid) > half + 0.5) continue;
+        const rim = Math.abs(y - mid) > half - 0.5 || x === 0;
+        const c = rim ? INK : ring ? (v < -0.2 ? '#ffe08a' : '#d99a2b') : v < -0.3 ? '#d08a50' : v < 0.35 ? '#a3623a' : '#74402a';
+        put(c, flip ? W - 1 - x : x, y);
+      }
+    }
+  }
+  // Papirrullen, lys øverst og mørk under
+  const tones = ['#e6c88e', '#fdf0c8', '#f7e3b4', '#f0d7a2', '#e6c88e', '#d2ae76', '#b08a58'];
+  for (let y = 0; y < H; y++) {
+    for (let x = K; x < W - K; x++) {
+      if (y === 0 || y === H - 1 || x === K || x === W - K - 1) {
+        put(INK, x, y);
+        continue;
+      }
+      const v = ((y - 1) / (H - 3)) * (tones.length - 1);
+      const spot = 0.5 * Math.sin(x * 0.21 + Math.sin(x * 0.07) * 3);
+      const t = Math.floor(v + BAYER[(y & 3) * 4 + (x & 3)] * 0.9 + spot * 0.5);
+      put(tones[Math.max(0, Math.min(tones.length - 1, t))], x, y);
+    }
+  }
+  // Kanten på arket ligger som en strek langs rullen, og endene er mørke innover i rullen.
+  const seam = Math.round(H * 0.68);
+  for (let x = K + 1; x < W - K - 1; x++) if (Math.sin(x * 0.4) + Math.sin(x * 0.13) > -0.9) put('#94683f', x, seam);
+  for (const x of [K + 1, W - K - 2]) put('#94683f', x, 1, 1, H - 2);
 }

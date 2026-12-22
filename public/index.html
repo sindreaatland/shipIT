@@ -84,7 +84,8 @@
   #windring svg { display: block; width: 100%; height: 100%; }
   #wind h3 { margin: 0; }
   #windname { font-size: 22px; line-height: 1; }
-  #windpct { font-size: 16px; color: var(--muted); }
+  #knots { font-size: 18px; font-weight: 400; }
+  #windpct { margin-left: 4px; font-size: 16px; color: var(--muted); }
   #wind[data-w="good"] #windname, #wind[data-w="good"] #windpct { color: var(--good); }
   #wind[data-w="bad"] #windname, #wind[data-w="bad"] #windpct { color: var(--bad); }
 
@@ -96,6 +97,10 @@
   #mission .row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 16px; color: var(--muted); }
   #missionpay { flex: 1; color: var(--gold); }
   #missionarrow { width: 16px; height: 16px; }
+  #missionswap { display: flex; align-items: center; gap: 7px; width: 100%; margin-top: 7px; padding: 5px 0 0; font-size: 16px; text-align: left; cursor: pointer;
+    color: var(--muted); background: none; border: 0; border-top: 2px solid var(--edge); }
+  #missionswap[hidden] { display: none; }
+  #missionswap.back, #missionswap:hover { color: var(--gold); }
   #missionarrow svg { display: block; width: 100%; height: 100%; }
   #missionbar > div { background: var(--gold); }
   /* Karakterene i historien */
@@ -174,24 +179,34 @@
   .up.can:hover { background: #3d3a1f; border-color: var(--gold); }
   .up.max { opacity: 0.85; }
 
-  #minimap { position: absolute; left: 14px; bottom: 14px; padding: 4px; line-height: 0; pointer-events: auto; cursor: pointer; }
-  #minimap canvas { width: 192px; height: 192px; }
-  #minimap kbd { position: absolute; left: 7px; top: 7px; font-size: 12px; line-height: 1.2; opacity: 0.85; }
+  /* Kartene er en kartrull: et ark mellom to ruller med trestokk i */
+  .scroll { padding: var(--roll) var(--knob); line-height: 0; pointer-events: auto; filter: drop-shadow(3px 3px 0 rgba(5, 16, 28, 0.5)); }
+  .paper { position: relative; }
+  .paper canvas { display: block; width: var(--size); height: var(--size); }
+  .roll { position: absolute; left: 0; top: 0; width: 100%; height: calc(var(--roll) + 1px); image-rendering: pixelated; }
+  .roll.low { top: auto; bottom: 0; }
+  #minimap { --size: 188px; --roll: calc(var(--size) * 9 / 94); --knob: calc(var(--size) * 6 / 94); position: absolute; left: 10px; bottom: 12px; cursor: pointer; }
+  #minimap kbd { position: absolute; left: calc(var(--knob) + 9px); top: calc(var(--roll) + 9px); font-size: 12px; line-height: 1.2; opacity: 0.85; }
   /* Spillernavn over kartene */
-  .mapnames { position: absolute; inset: 4px; overflow: hidden; font-size: 13px; line-height: 1; --gap: 6px; }
+  .mapnames { position: absolute; inset: 0; overflow: hidden; font-size: 13px; line-height: 1; --gap: 6px; }
   .mapnames span { position: absolute; max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     transform: translate(-50%, var(--gap));
     text-shadow: 1px 1px 0 #05101c, -1px -1px 0 #05101c, 1px -1px 0 #05101c, -1px 1px 0 #05101c; }
   .mapnames span.above { transform: translate(-50%, calc(-100% - var(--gap))); }
   .mapnames span.target { color: var(--gold); }
   /* Stort kart midt på skjermen så lenge Tab holdes */
-  #bigmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px; line-height: 0;
-    pointer-events: auto; z-index: 2; }
+  #bigmap { --size: min(74vh, 82vw, 640px); --roll: calc(var(--size) * 15 / 220); --knob: calc(var(--size) * 11 / 220);
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; }
+  /* Rulles ut fra midten når det åpnes */
+  #bigmap .paper { animation: unroll 0.24s ease-out; }
+  #bigmap .roll { --from: calc(var(--size) / 2); animation: rollout 0.24s ease-out; }
+  #bigmap .roll.low { --from: calc(var(--size) / -2); }
+  @keyframes unroll { from { clip-path: inset(50% 0); } to { clip-path: inset(0); } }
+  @keyframes rollout { from { transform: translateY(var(--from)); } }
   #bigmap[hidden] { display: none; }
-  #bigmap canvas { width: min(74vh, 88vw, 640px); height: min(74vh, 88vw, 640px); }
-  #bigmap .mapnames { inset: 6px; font-size: 19px; --gap: 10px; }
+  #bigmap .mapnames { overflow: visible; font-size: 19px; --gap: 10px; }
   #bigmap .mapnames span { max-width: 9em; }
-  #bigmap .mapnames em { position: absolute; transform: translate(-50%, 2px); font-size: 15px; font-style: normal; white-space: nowrap;
+  #bigmap .mapnames em { position: absolute; transform: translate(-50%, 2px); font-size: clamp(11px, calc(var(--size) * 0.0235), 15px); font-style: normal; white-space: nowrap;
     color: #3d2c4d; text-shadow: 1px 0 0 #f7e3b4, -1px 0 0 #f7e3b4, 0 1px 0 #f7e3b4, 0 -1px 0 #f7e3b4; }
   /* Pil mot nærmeste eller valgt spiller */
   #guide { position: fixed; left: 0; top: 0; will-change: transform; }
@@ -292,11 +307,14 @@
     #wind h3 { display: none; }
     #windring { width: 38px; height: 38px; margin: -3px 0; }
     #windname { font-size: 17px; }
-    #windpct { font-size: 14px; }
+    #knots { font-size: 15px; }
+    #windpct { display: none; }
     #mission { left: 8px; top: 138px; width: 150px; padding: 4px 9px 5px; }
     #mission h3 { display: none; }
     #missiontext { font-size: 16px; }
     #mission .row { gap: 5px; font-size: 14px; }
+    #missionswap { margin-top: 4px; padding: 5px 0 3px; font-size: 14px; }
+    #missionswap kbd { display: none; }
 
     #board { right: 8px; top: 8px; width: 150px; padding: 5px 9px; font-size: 16px; }
     #board h3 { margin-bottom: 2px; font-size: 13px; }
@@ -305,10 +323,9 @@
     body.solo #toggles { right: 8px; }
 
     #helm { left: 50%; bottom: 8px; gap: 10px; padding: 5px 10px; font-size: 16px; }
-    #minimap { left: 8px; bottom: 8px; padding: 3px; }
-    #minimap canvas { width: 112px; height: 112px; }
+    #minimap { --size: 112px; left: 6px; bottom: 8px; }
     #minimap kbd { display: none; }
-    #minimap .mapnames { inset: 3px; font-size: 12px; --gap: 4px; }
+    #minimap .mapnames { font-size: 12px; --gap: 4px; }
 
     #start h1 { font-size: 64px; }
     #start .card { padding: 16px 20px 14px; }
@@ -317,7 +334,7 @@
   @media (max-width: 720px) {
     #minimap { bottom: 76px; }
     #crewlist b { flex-basis: 100%; }
-    #feed { top: 222px; width: max-content; max-width: calc(100vw - 16px); }
+    #feed { top: 250px; width: max-content; max-width: calc(100vw - 16px); }
     #toggles { right: 8px; top: 96px; }
     body.solo #toggles { top: 8px; }
     .side { width: 86px; }
@@ -375,8 +392,7 @@
   body.touch #sails { display: grid; grid-template-columns: 60px 1fr 60px; gap: 8px; width: auto; }
   body.touch #sailmid { pointer-events: none; color: inherit; }
   body.touch #shopbtn { left: auto; right: 8px; bottom: 140px; transform: none; width: 76px; padding: 8px 0; }
-  body.touch #minimap { bottom: 140px; }
-  body.touch #minimap canvas { width: 104px; height: 104px; }
+  body.touch #minimap { --size: 104px; bottom: 140px; }
   body.touch #talk { bottom: 264px; }
   /* Telefonen på tvers: knappene i hjørnene, seil og verft i midten, kartet oppe til venstre. */
   @media (orientation: landscape) {
@@ -385,12 +401,11 @@
     body.touch #shopbtn { left: 50%; right: auto; bottom: 76px; transform: translateX(-50%); width: auto; padding: 6px 22px; }
     body.touch #wind { left: 166px; top: 8px; }
     body.touch #mission { left: 166px; top: 58px; }
-    body.touch #minimap { top: 96px; bottom: auto; }
+    body.touch #minimap { --size: 96px; top: 92px; bottom: auto; }
     body.touch #talk { left: auto; right: 8px; top: 44px; bottom: auto; width: 300px; }
     body.touch #talk:has(button) { width: 400px; }
     body.touch #talkface { width: 48px; height: 48px; }
     body.touch #talkrole { display: none; }
-    body.touch #minimap canvas { width: 96px; height: 96px; }
     body.touch #feed { top: 8px; }
     body.touch #toggles { right: 166px; top: 8px; }
     body.touch.solo #toggles { right: 8px; }
@@ -417,15 +432,16 @@
 
   <div id="wind" class="panel">
     <div id="windring"><div id="windarrow"><svg viewBox="0 0 48 48"><g fill="none" stroke-width="5"><path stroke="#2d5674" d="M6.0 32.8A20 20 0 0 1 24.0 4.0M24.0 4.0A20 20 0 0 1 42.0 32.8"/><path stroke="#ff7a5c" d="M31.5 42.5A20 20 0 0 1 16.5 42.5"/><path stroke="#7be07a" d="M41.3 34.0A20 20 0 0 1 34.0 41.3M14.0 41.3A20 20 0 0 1 6.7 34.0"/></g><polygon fill="#8fa8ba" points="24,9 31,17 27,17 27,39 21,39 21,17 17,17"/></svg></div><div id="windship"><svg viewBox="0 0 48 48"><path fill="#f3ead2" stroke="#05101c" stroke-width="2" d="M24 1Q31 9 28 18H20Q17 9 24 1Z"/></svg></div></div>
-    <div><h3>Vind</h3><div id="windname"></div><div id="windpct"></div></div>
+    <div><h3>Vind</h3><div id="windname"></div><b id="knots"></b> <span id="windpct"></span></div>
   </div>
 
-  <div id="mission" class="panel" title="Bytt mellom historien og andre oppdrag (N)" hidden>
-    <h3><span id="missiontitle">Oppdrag</span><kbd>N</kbd></h3>
+  <div id="mission" class="panel" hidden>
+    <h3><span id="missiontitle">Oppdrag</span></h3>
     <div id="missiontext"></div>
     <div id="missionbar" class="bar"><div></div></div>
     <div class="row"><span id="missionpay"></span><span id="missionhave"></span><span id="missiondist"></span>
       <div id="missionarrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon fill="#ffd34f" points="8.5,0 15,8 11,8 11,17 6,17 6,8 2,8"/></svg></div></div>
+    <button id="missionswap" type="button"><kbd>N</kbd><span></span></button>
   </div>
 
   <div id="talk" class="panel" title="Lukk (J)" hidden>
@@ -449,8 +465,10 @@
     <div id="uplist"></div>
   </div>
 
-  <div id="minimap" class="panel"><canvas id="map" width="384" height="384"></canvas><div id="mapnames" class="mapnames"></div><kbd>Tab</kbd></div>
-  <div id="bigmap" class="panel" hidden><canvas id="bigmapcv" width="1280" height="1280"></canvas><div id="bigmapnames" class="mapnames"></div></div>
+  <div id="minimap" class="scroll"><div class="paper"><canvas id="map" width="384" height="384"></canvas><div id="mapnames" class="mapnames"></div></div>
+    <canvas class="roll" width="106" height="9" data-knob="6"></canvas><canvas class="roll low" width="106" height="9" data-knob="6"></canvas><kbd>Tab</kbd></div>
+  <div id="bigmap" class="scroll" hidden><div class="paper"><canvas id="bigmapcv" width="1280" height="1280"></canvas><div id="bigmapnames" class="mapnames"></div></div>
+    <canvas class="roll" width="242" height="15" data-knob="11"></canvas><canvas class="roll low" width="242" height="15" data-knob="11"></canvas></div>
   <div id="guide" hidden><i></i><span></span></div>
 
   <div id="helm" class="panel">
@@ -501,7 +519,7 @@
       <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>B</kbd></span><span>Kjøp oppgraderinger og større skute for gullet</span>
       <span><kbd>Tab</kbd></span><span>Hold inne for stort kart</span>
       <span><kbd>T</kbd></span><span>Velg hvilken spiller pila peker mot</span>
-      <span><kbd>N</kbd></span><span>Bytt mellom historien og andre oppdrag</span>
+      <span><kbd>N</kbd></span><span>Sett historien på vent, eller gå tilbake til den</span>
       <span><kbd>P</kbd></span><span>Allianser og gull til andre spillere</span>
       <span><kbd>J</kbd></span><span>Les siste beskjed om igjen</span>
       <span><kbd>M</kbd></span><span>Lyd av og på</span>
