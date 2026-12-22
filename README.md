@@ -1,10 +1,10 @@
 # Ship It!
 
 3D piratspill for én eller flere. Seil rundt, plukk opp gull, skyt tønner, handelsskip, marinen og andre
-spillere, og bruk gullet på å oppgradere skuta.
+spillere, og bruk gullet på å oppgradere skuta. All tekst i spillet er på engelsk.
 
 - **Spill alene:** simuleringen kjører i nettleseren (`src/client/solo.js`), uten server. Skuta lagres i
-  nettleseren, så oppgraderingene og gullet er der neste gang. «Nytt skip» på startskjermen begynner forfra.
+  nettleseren, så oppgraderingene og gullet er der neste gang. «New ship» på startskjermen begynner forfra.
 - **Flerspiller:** alle i samme rom seiler på samme hav. Serveren husker
   skuta, gullet og historien din i hvert rom (SQLite i Durable Object-en) under en hemmelig nøkkel som ligger
   i nettleseren. Mister du kontakten, kobler spillet seg til igjen av seg selv.
@@ -46,7 +46,7 @@ npm run deploy
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
 | P | Allianser i flerspiller |
-| N | Sett historien på vent for et annet oppdrag, eller gå tilbake til den |
+| N | Kast oppdraget fra flaskeposten (historien kan ikke kastes) |
 | J | Les siste beskjed i historien om igjen |
 | K / L | Svar når historien gir deg et valg |
 | M | Lyd av og på |
@@ -58,22 +58,22 @@ skrenser i skarpe svinger. Første seiltrinn heiser toppseil, klyver og mesan, a
 som renner baugen inn i den andre gir mest og tar minst. Skrogoppgraderinger gjør rambukken sterkere.
 Renner du inn i en øy, står skipet på grunn til du rygger løs.
 
-De tretten øyene har hver sin form og sitt landskap: granskog, høstskog, palmebukter, platåer, sandrev og
+De 22 øyene har hver sin form og sitt landskap: granskog, høstskog, palmebukter, platåer, sandrev og
 en vulkan. De står i lista `ISLANDS` i `src/shared.js`. Serveren, 3D-øyene, brenningen og sjøkartet leser
 samme kystlinje, så det går an å seile inn i buktene.
 
 ## Oppdrag og gulltransport
 
-Historien går gjennom fem kapitler og 18 steg, med navngitte karakterer som sender deg videre til hverandre:
-gjelda til Solveig Dram fører til et brev fra en druknet mann, et skattekart i tre biter og kommandør von Stål.
+Historien, «Half to the Sea», går gjennom fem kapitler. Du druknet for sju år siden, og Havet tok halvparten av deg.
+Mrs Fathom, Betty Boom, Lucky Lundy og The Admiral hjelper deg (eller ikke) med å finne ut hva det var.
 På seilturene kan det dukke opp forfølgere, tåke, en tidsfrist eller hele marinen. Blir du senket med noe viktig
 om bord, må du hente det der skipet gikk ned. Tre steder tar du et valg (**K** og **L**) som endrer det som kommer
-etterpå, og hvert kapittel gir skuta ny pynt som alle kan se.
-Alt ligger i `src/story.js` og er lett å bygge videre på. **N** veksler mellom historien og andre oppdrag, og
-**J** viser siste beskjed om igjen.
+etterpå og hvilken av to slutter du får, og hvert kapittel gir skuta ny pynt som alle kan se.
+Alt ligger i `src/story.js` og er lett å bygge videre på. **J** viser siste beskjed om igjen.
 
-Utenom historien får du ett oppdrag om gangen: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en
-skatt. Pila i oppdragspanelet viser veien, og kartet får et kryss. Lønnen øker med skuteklassen.
+De vanlige oppdragene ligger i flaskepost som flyter rundt i sjøen og synes på kartet. Seil over en flaske, så får du
+ett oppdrag i sin egen boks ved siden av historien: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en
+skatt. Pilene i boksene viser veien, og kartet får et kryss: rødt for historien og lilla for oppdraget. **N** kaster oppdraget. Lønnen øker med skuteklassen.
 
 Gulltransporten legger ut etter litt over ett minutt og kommer tilbake fire minutter etter at den er
 senket. Den er treg, men har enormt skrog, full bredside og følge av marinen. Den angriper bare den som
@@ -86,25 +86,25 @@ rustet for akkurat hen: skade, skrog, fart og rekkevidde tilpasses den den angri
 
 Sju oppgraderinger, to slags forråd og tre skipsklasser, alle definert i `src/shared.js`:
 
-- **Skrog, Seil, Kanoner, Kaliber, Mannskap, Krutt:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
-- **Tømmermann:** skroget repareres tidligere og raskere etter et treff.
-- **Krutttønner:** kjøpes én og én, høyst fem om bord. De slippes bak hekken og smeller når et annet
+- **Hull, Sails, Cannons, Calibre, Crew, Powder:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
+- **Carpenter:** skroget repareres tidligere og raskere etter et treff.
+- **Powder keg (krutttønner):** kjøpes én og én, høyst fem om bord. De slippes bak hekken og smeller når et annet
   skip seiler på dem. Eieren kan seile over sine egne, og de kan skytes i lufta.
-- **Brennende olje:** bare én om bord om gangen. Oljen renner ut bak skipet i fem sekunder og legger et
+- **Burning oil (brennende olje):** bare én om bord om gangen. Oljen renner ut bak skipet i fem sekunder og legger et
   brennende spor, halvannen skipsbredde bredt. Hver bit brenner i fem sekunder, og skip som ligger i
   flammene mister skrog til de er ute av dem. Én olje koster som fem tønner og gjør omtrent like mye
   skade på ett skip som følger etter, men den tar alle som seiler i sølet.
-- **Større skute:** korvett → fregatt → galeon. En ny skute nullstiller alle oppgraderingene (forrådet av
+- **Bigger ship:** korvett → fregatt → galeon. En ny skute nullstiller alle oppgraderingene (forrådet av
   tønner og olje blir med over), men er fra første stund litt bedre på alt enn den forrige var fullt
   oppgradert, og lar oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
-- **Seil** synes: hvert nivå gir høyere master og bredere seil.
-- **Skrog** synes også: rambukken i baugen blir lengre og får mer beslag for hvert nivå. Det aller siste
+- **Sails** synes: hvert nivå gir høyere master og bredere seil.
+- **Hull** synes også: rambukken i baugen blir lengre og får mer beslag for hvert nivå. Det aller siste
   nivået, som bare galeonen når, gir en lang forgylt rambukk som rammer mye hardere.
 
 ### Mobil og nettbrett
 
-På berøringsskjerm står knappene på skjermen: pilene i hjørnene styrer, «Fyr» over dem skyter bredsiden
-på samme side, og seilene heises og reves i midten. Verft-knappen åpner verftet (den lyser når du har råd til noe), og
+På berøringsskjerm står knappene på skjermen: pilene i hjørnene styrer, «Fire» over dem skyter bredsiden
+på samme side, og seilene heises og reves i midten. Shipyard-knappen åpner verftet (den lyser når du har råd til noe), og
 et trykk på kartet viser hele havet. Dra med én finger for å se rundt, knip med to for å zoome. Spillet virker både på
 høykant og på tvers.
 

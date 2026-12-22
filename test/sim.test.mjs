@@ -1,7 +1,7 @@
 // Røyktest av simuleringen: kjøres med `npm test`.
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
-import { STORY, CAST, DETOURS, savedStory, storyStep, trophies } from '../src/story.js';
+import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
 import { saveOf, savedLevels, cannonRange, shipStats, levelCap, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
@@ -20,6 +20,7 @@ const run = (g, secs) => {
   const init = g.initMessage(0);
   assert.equal(init.coins.length, 180);
   assert.equal(init.barrels.length, 80);
+  assert.equal(init.bottles.length, 12);
   assert.equal(init.ships.length, 16);
 }
 
@@ -513,7 +514,7 @@ console.log('ok');
   assert.ok(close >= 3, `bare ${close} av 5 marineskip ligger ved handelsskipet sitt`);
 }
 
-// Oppdrag: spilleren får ett om gangen, det telles opp, betaler ut én gang og følges av et nytt.
+// Oppdrag: de fiskes opp som flaskepost, ett om gangen, telles opp og betaler ut én gang.
 {
   const g = new Game();
   g.islands.length = 0;
@@ -524,38 +525,51 @@ console.log('ok');
   g.npcRespawns.length = 0;
   const a = g.addPlayer('A');
   Object.assign(a, { x: 0, z: 0, rot: 0 });
-  assert.equal(a.mission, null);
+  assert.equal(a.task, null);
   a.missionAt = 1e9;
-  a.mission = { k: 'coins', n: 2, have: 0, pay: 80 };
+  g.bottles.clear();
+  const bottle = (x, z) => g.bottles.set(++g.nextId, { id: g.nextId, x, z });
+  a.task = { k: 'coins', n: 2, have: 0, pay: 80 };
   g.spawnCoin(2, 0, 5);
   let ev = run(g, 0.1);
-  assert.deepEqual([a.mission.have, a.gold], [1, 5]);
+  assert.deepEqual([a.task.have, a.gold], [1, 5]);
   g.spawnCoin(2, 0, 5);
   g.spawnCoin(3, 0, 5);
   ev = run(g, 0.1);
   assert.equal(ev.filter((e) => e[0] === 'q' && e[3]).length, 1, 'oppdraget fullføres én gang');
   assert.equal(a.gold, 15 + 80);
-  a.missionAt = 0;
+  ev = run(g, 20);
+  assert.ok(a.task.done && !ev.some((e) => e[0] === 'q'), 'det kommer ikke noe nytt av seg selv');
+  bottle(a.x + 40, a.z);
+  run(g, 0.1);
+  assert.equal(g.bottles.size, 1, 'flaska må seiles på');
+  g.bottles.clear();
+  a.lastTask = 'coins';
+  bottle(a.x + 4, a.z);
+  bottle(a.x - 4, a.z);
   ev = run(g, 0.1);
   const next = ev.find((e) => e[0] === 'q');
-  assert.ok(next && !next[3] && a.mission.k !== 'coins' && a.mission.k !== 'navy', 'så kommer et nytt av en annen type');
+  assert.ok(next && !next[3] && a.task.k !== 'coins' && a.task.k !== 'navy', 'flaska gir et av en annen type');
+  assert.equal(g.bottles.size, 1, 'den andre blir liggende så lenge man har et oppdrag');
+  assert.equal(ev.filter((e) => e[0] === 'f-' && e[2] === a.id).length, 1);
+  g.bottles.clear();
   // Mål på kartet: betales når skipet er framme.
-  a.mission = { k: 'treasure', n: 1, have: 0, pay: 150, x: 300, z: 0, r: 14 };
+  a.task = { k: 'treasure', n: 1, have: 0, pay: 150, x: 300, z: 0, r: 14 };
   run(g, 0.2);
   assert.equal(a.gold, 95);
-  a.missionAt = 1e9;
   Object.assign(a, { x: 295, z: 0 });
   run(g, 0.2);
   assert.equal(a.gold, 95 + 150);
-  // Å bytte gir et nytt oppdrag, men bare historien kan hentes fram igjen med én gang.
-  a.mission = { k: 'barrels', n: 5, have: 0, pay: 100 };
-  g.skipMission(a.id);
-  assert.notEqual(a.mission.k, 'barrels');
-  g.skipMission(a.id);
-  const kept = a.mission;
-  assert.equal(kept.st, 0);
-  g.skipMission(a.id);
-  assert.equal(a.mission, kept);
+  // Kaster man oppdraget, må man fiske opp et nytt.
+  a.task = { k: 'barrels', n: 5, have: 0, pay: 100 };
+  g.dropTask(a.id);
+  g.dropTask(a.id);
+  assert.equal(a.task, null);
+  assert.equal(run(g, 0.1).filter((e) => e[0] === 'q' && e[3] === 2).length, 1);
+  // Sjøen fylles på med nye flasker.
+  g.spawnTimer = 0;
+  run(g, 14);
+  assert.equal(g.bottles.size, 12);
 }
 
 // Alle oppdragstyper kan deles ut, brev går til en øy et stykke unna, og større skuter får bedre betalt.
@@ -565,8 +579,8 @@ console.log('ok');
   a.score = 1e4;
   const seen = {};
   for (let i = 0; i < 300; i++) {
-    g.newMission(a);
-    const m = a.mission;
+    g.newTask(a);
+    const m = a.task;
     seen[m.k] = m;
     if (m.k === 'post') assert.ok(m.name && Math.hypot(m.x - a.x, m.z - a.z) > 200);
     assert.ok(m.pay >= 80 && Number.isFinite(m.pay));
@@ -574,9 +588,9 @@ console.log('ok');
   assert.equal(Object.keys(seen).length, 6);
   const pay = seen.merchant.pay;
   a.st = shipStats([0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
-  a.mission = null;
-  while (a.mission?.k !== 'merchant') g.newMission(a);
-  assert.ok(a.mission.pay > pay * 2);
+  a.task = null;
+  while (a.task?.k !== 'merchant') g.newTask(a);
+  assert.ok(a.task.pay > pay * 2);
 }
 
 // Gulltransporten kommer etter en stund, er mye sterkere enn en galeon, angriper bare den som skyter på
@@ -703,20 +717,26 @@ const next = (g, a) => {
   return a.mission;
 };
 const foes = (g) => [...g.ships.values()].filter((s) => s.kind === 'b' && s.ai.prey);
+const place = (g, a, p) => {
+  Object.assign(a, { x: p.x, z: p.z });
+  g.updateMissions();
+};
 for (const answer of [0, 1]) {
   let g = new Game();
   let a = g.addPlayer('A');
-  const seen = { choices: 0, chases: 0, detours: 0 };
+  g.bottles.clear();
+  const seen = { choices: 0, chases: 0, cargo: 0, haste: 0 };
   a.gold = a.score = 1000;
   for (let turn = 0; a.story.i < STORY.length; turn++) {
     assert.ok(turn < 60, 'historien går i ring');
     quiet(g);
     a.x = a.z = 895; // langt fra alt
     let m = next(g, a);
-    const { i, via } = a.story;
+    const { i } = a.story;
     const step = storyStep(m);
-    const where = `steg ${i}${via} (${m.k})`;
-    assert.ok(CAST[step.who] && step.text && step.say, `${where} mangler tekst`);
+    const where = `steg ${i} (${m.k})`;
+    assert.ok(CAST[step.who] && step.text && (step.say || step.cargo || m.k === 'galleon' || STORY[i].choice), `${where} mangler tekst`);
+    assert.ok(!/\{(?!navn\})|undefined/.test(step.say || ''), `${where}: ${step.say}`);
     if (step.to || step.at) assert.ok(g.islands.some((o) => o.name === (step.to || step.at)), `ukjent øy i ${where}`);
     if (turn % 3 === 2) {
       // Koble fra og til: samme steg og samme valg, og fienden dobles ikke.
@@ -724,73 +744,80 @@ for (const answer of [0, 1]) {
       g.removePlayer(a.id);
       assert.equal(foes(g).length, 0, 'fienden går når spilleren går');
       g = new Game();
+      g.bottles.clear();
       a = g.addPlayer('A', { ...save, lv: savedLevels(save.keys, save.lv) });
       quiet(g);
       a.x = a.z = 895;
       m = next(g, a);
-      assert.deepEqual([m.st, m.via, m.k], [i, via || undefined, step.k]);
+      assert.deepEqual([m.st, m.k], [i, step.k]);
       assert.deepEqual(saveOf(a), save);
     }
     const gold = a.gold;
     if (m.k === 'choice') {
       const o = step.options[answer];
+      a.hp = 1;
       g.choose(a.id, 7); // finnes ikke
       g.choose(a.id, answer);
       assert.equal(a.gold, gold + (o.gold || 0));
+      assert.equal(a.hp, o.repair ? a.st.maxHp : 1);
       assert.ok(a.story.picks.includes(o.flag) && a.mission.k !== 'choice' && a.story.i === i);
       g.choose(a.id, 1 - answer);
       assert.ok(!a.story.picks.includes(step.options[1 - answer].flag), 'valget kan ikke gjøres om');
       seen.choices++;
       continue;
     }
-    if (via) seen.detours++;
-    if (m.k === 'go') {
+    assert.equal(a.hunted, step.hunted || 0);
+    if (step.chase) {
+      // Forfølgerne dukker opp et stykke ut i turen, eller etter en stund, og bare én gang.
+      const before = foes(g).length;
+      g.updateMissions();
+      assert.equal(foes(g).length, before);
+      const k = 1 - 130 / Math.hypot(m.x - a.x, m.z - a.z);
+      if (m.r) Object.assign(a, { x: m.x + (895 - m.x) * k, z: m.z + (895 - m.z) * k });
+      else g.time += 16;
+      g.updateMissions();
+      g.updateMissions();
+      const chasers = foes(g).filter((s) => s.ai.chase);
+      assert.deepEqual(chasers.map((s) => s.name), step.chase.ships, where);
+      assert.ok(chasers.every((s) => Math.hypot(s.x - a.x, s.z - a.z) > 140), 'de kommer ikke rett i fanget');
+      // Å senke en forfølger er ikke det samme som å senke skipet man leter etter.
+      g.damage(chasers[0], 1e6, a.id);
+      assert.ok(!m.done && a.story.i === i, where);
+      a.gold = gold;
+      seen.chases++;
+    }
+    if (step.cargo) {
+      // Senket med last: den ligger igjen der, også etter en frakobling, og så går turen videre.
+      const at = [a.x, a.z];
+      a.hp = 1;
+      g.damage(a, 5, 0);
+      assert.equal(foes(g).length, 0, 'forfølgerne gir seg');
+      a.respawnAt = 0;
+      g.respawn(a);
+      a.x = a.z = -895;
+      m = next(g, a);
+      assert.ok(m.lost && m.k === 'treasure' && Math.hypot(m.x - at[0], m.z - at[1]) < 1 && storyStep(m).text, where);
+      assert.deepEqual(savedStory(JSON.parse(JSON.stringify(a.story))), a.story);
+      place(g, a, m);
+      assert.equal(a.story.lost, null);
+      assert.equal(a.story.i, i, 'steget er ikke gjort ennå');
+      m = next(g, a);
+      assert.deepEqual([m.k, m.st, m.lost], ['go', i, undefined]);
+      seen.cargo++;
+    }
+    const before = a.gold;
+    if (m.r) {
+      if (step.haste) {
+        seen.haste++;
+        if (answer) g.time = m.until + 1;
+      }
       const isl = g.islands.find((o) => o.name === step.to);
-      assert.equal(a.hunted, step.hunted || 0);
-      if (step.chase) {
-        // Forfølgerne dukker opp et stykke ut i turen, og bare én gang.
-        const far = Math.hypot(m.x - a.x, m.z - a.z);
-        const at = (k) => Object.assign(a, { x: m.x + ((895 - m.x) * k), z: m.z + ((895 - m.z) * k) });
-        g.updateMissions();
-        assert.equal(foes(g).length, 0);
-        at(1 - 130 / far);
-        g.updateMissions();
-        assert.deepEqual(foes(g).map((s) => s.name), step.chase.ships);
-        assert.ok(foes(g).every((s) => Math.hypot(s.x - a.x, s.z - a.z) > 140), 'de kommer ikke rett i fanget');
-        g.updateMissions();
-        assert.equal(foes(g).length, step.chase.ships.length);
-        seen.chases++;
-      }
-      if (step.cargo) {
-        // Senket med last: den ligger igjen der, også etter en frakobling, og så går turen videre.
-        const at = [a.x, a.z];
-        a.hp = 1;
-        g.damage(a, 5, 0);
-        assert.equal(foes(g).length, 0, 'forfølgerne gir seg');
-        a.respawnAt = 0;
-        g.respawn(a);
-        a.x = a.z = -895;
-        m = next(g, a);
-        assert.ok(m.lost && m.k === 'treasure' && Math.hypot(m.x - at[0], m.z - at[1]) < 1 && CAST[storyStep(m).who], where);
-        assert.deepEqual(savedStory(JSON.parse(JSON.stringify(a.story))), a.story);
-        Object.assign(a, { x: m.x, z: m.z });
-        g.updateMissions();
-        assert.equal(a.story.lost, null);
-        assert.equal(a.story.i, i, 'steget er ikke gjort ennå');
-        m = next(g, a);
-        assert.deepEqual([m.k, m.st, m.lost], ['go', i, undefined]);
-      }
-      const before = a.gold;
-      if (step.haste && answer) g.time = m.until + 1;
-      Object.assign(a, { x: isl.x + isl.r + 10, z: isl.z });
-      g.updateMissions();
+      place(g, a, isl ? { x: isl.x + isl.r + 10, z: isl.z } : m);
       assert.equal(a.gold - before, step.pay + (step.haste && !answer ? step.haste : 0), `${where}: feil betaling`);
-    } else if (m.r) {
-      Object.assign(a, { x: m.x, z: m.z });
-      g.updateMissions();
     } else if (m.k === 'hunt') {
       const boss = g.ships.get(m.ship);
       assert.equal(boss.name, step.ship.name);
+      if (step.ship.mirror) assert.deepEqual([boss.st.cls, boss.color], [2, a.color], 'en galeon lik din egen');
       // Den går løs på spilleren den venter på, men lar andre være i fred.
       const other = g.addPlayer('B', { lv: [], gold: 0, score: 5000 });
       Object.assign(other, { x: boss.x + 40, z: boss.z });
@@ -803,49 +830,48 @@ for (const answer of [0, 1]) {
       g.damage(boss, 1e6, i % 2 ? a.id : other.id);
       g.removePlayer(other.id);
       assert.equal(g.npcRespawns.length, 0, 'fienden kommer ikke tilbake');
+      assert.ok(a.gold >= before + step.pay, `${where}: feil betaling`);
+    } else if (m.k === 'galleon') {
+      g.updateMissions();
+      assert.equal(a.story.i, i, 'korvetten duger ikke');
+      a.lv[SHIP] = 2;
+      a.st = shipStats(a.lv);
+      g.updateMissions();
     } else {
-      g.progress(a, m.k);
-      // Et annet oppdrag på si, og så tilbake til samme sted i historien.
-      g.skipMission(a.id);
-      assert.equal(a.mission.st, undefined);
-      a.skipAt = 0;
-      g.skipMission(a.id);
-      a.skipAt = 0;
-      assert.deepEqual([a.mission.st, a.mission.have], [i, 1]);
-      for (let k = 1; k < m.n; k++) g.progress(a, m.k);
+      for (let k = 0; k < m.n; k++) g.progress(a, m.k);
+      assert.ok(a.gold >= before + step.pay, `${where}: feil betaling`);
     }
-    // Betalingen for seilturene er sjekket over: der har skipet vært senket og mistet halve gullet.
-    assert.ok((m.k === 'go' || a.gold >= gold + step.pay) && a.story.i === (via ? i : i + 1) && !a.story.via, `${where} ble ikke fullført`);
+    assert.equal(a.story.i, i + 1, `${where} ble ikke fullført`);
   }
-  assert.deepEqual(seen, { choices: 3, chases: 3, detours: answer });
-  assert.equal(next(g, a).st, undefined, 'etter historien kommer vanlige oppdrag');
-  // Den som beholdt skatten, synes på lang avstand. Den som ga den bort, får flaggspill.
-  assert.equal(a.hunted, answer ? 330 : 0);
-  assert.equal(g.meta(a).t, 0b11111 | (answer ? 64 : 32));
+  assert.deepEqual(seen, { choices: 3, chases: answer ? 3 : 4, cargo: 2, haste: 2 });
+  assert.equal(next(g, a), null, 'historien er ferdig');
+  assert.ok(CAST[ENDINGS[a.story.picks.at(-1)].who]);
+  assert.equal(g.meta(a).t, 0b11111);
 }
 
-// Uten råd til å bestikke vakta må man velge noe annet.
+// Har man galeonen fra før, hopper historien over det steget. Setningene i 5.3 følger valgene.
 {
   const g = new Game();
-  const a = g.addPlayer('A', { lv: [], gold: 399, score: 399, story: { i: STORY.findIndex((s) => s.choice?.options.some((o) => o.gold < 0)) } });
-  next(g, a);
-  g.choose(a.id, 1);
-  assert.deepEqual([a.mission.k, a.gold, a.story.picks], ['choice', 399, []]);
+  const i = STORY.findIndex((s) => s.k === 'galleon');
+  const a = g.addPlayer('A', { lv: [0, 0, 0, 0, 0, 0, 0, 0, 0, 2], gold: 0, score: 0, story: { v: 2, i, picks: ['lie', 'slap'] } });
+  assert.equal(next(g, a).st, i + 1);
+  const st = STORY.findIndex((s) => s.lines);
+  assert.match(storyStep({ st, pk: ['lie', 'slap'] }).say, /heavy\. You lied to Betty, .* You slapped my hand away, and it still stings\. Show me/);
+  assert.match(storyStep({ st, pk: ['honest', 'truce'] }).say, /heavy\. You told Betty the truth, .* You took my hand, and still here we are\. Show me/);
 }
 
-// Lagringer fra før valgene fantes fortsetter der de var, og rusk i lagringen vaskes bort.
+// Lagringer fra den forrige historien begynner på den nye, men beholder gullet. Rusk i lagringen vaskes bort.
 {
   const g = new Game();
-  assert.deepEqual(g.addPlayer('C', { lv: [1], gold: 5, score: 5 }).story, { i: 0, have: 0, picks: [], via: '', lost: null });
-  const old = g.addPlayer('D', { lv: [1], gold: 5, score: 5, story: { i: 3, have: 7 } });
-  assert.deepEqual([next(g, old).k, old.mission.have], ['coins', 7]);
-  assert.equal(trophies(old.story), 1);
-  assert.equal(trophies(savedStory({ i: 18, have: 0 })), 0b111111);
-  assert.deepEqual(savedStory({ i: 'x', have: -2, picks: ['selg', 'tull', 3], via: 'constructor', lost: { x: 'a', z: 1 } }), { i: 0, have: 0, picks: ['selg'], via: '', lost: null });
-  assert.ok(DETOURS.kurer);
+  const none = { v: 2, i: 0, have: 0, picks: [], lost: null };
+  assert.deepEqual(g.addPlayer('C', { lv: [1], gold: 5, score: 5 }).story, none);
+  const old = g.addPlayer('D', { lv: [1], gold: 5, score: 5, story: { i: 9, have: 7, picks: ['del'], via: 'kurer', lost: { x: 1, z: 1 } } });
+  assert.deepEqual([old.story, old.gold, next(g, old).k], [none, 5, 'coins']);
+  assert.equal(trophies(savedStory({ v: 2, i: 4 })), 1);
+  assert.deepEqual(savedStory({ v: 2, i: 'x', have: -2, picks: ['lie', 'tull', 3], lost: { x: 'a', z: 1 } }), { ...none, picks: ['lie'] });
 }
 
-// Marinen lar en fredelig spiller være, men ikke den som har skatten om bord.
+// Marinen lar en fredelig spiller være, men ikke den historien har gjort ettersøkt.
 {
   const g = new Game();
   g.islands.length = 0;
@@ -931,28 +957,34 @@ for (const answer of [0, 1]) {
   assert.equal(a.pals.size, 0);
 }
 
-// Historien kan settes på vent, men aldri avsluttes: veien tilbake er åpen med en gang, uansett steg.
+// Historien og de vanlige oppdragene går hver for seg: å kaste eller fullføre et oppdrag rører aldri historien.
 for (let i = 0; i < STORY.length; i++) {
   const g = new Game();
-  const a = g.addPlayer('A', { lv: [], gold: 0, score: 0, story: { i, have: 1, picks: [] } });
+  const a = g.addPlayer('A', { lv: [], gold: 0, score: 0, story: { v: 2, i, have: 1, picks: [] } });
   a.missionAt = 0;
-  g.tick(0.05);
-  assert.equal(a.mission.st, i);
-  g.skipMission(a.id);
-  assert.ok(a.mission.st === undefined && a.mission.side);
-  g.skipMission(a.id);
-  assert.deepEqual([a.mission.st, a.mission.have, a.story.i], [i, 1, i]);
-  g.skipMission(a.id); // men man kan ikke bla seg gjennom oppdrag
-  assert.equal(a.mission.st, i);
-  // Et fullført sideoppdrag fører også tilbake.
-  run(g, 16);
-  Object.assign(a, { dead: false, hp: a.st.maxHp });
-  if (a.mission.st !== i || a.mission.done) continue; // skipet nådde målet eller sank i mellomtiden
-  g.skipMission(a.id);
-  a.mission.have = a.mission.n - 1;
+  g.updateMissions();
+  const step = a.mission;
+  assert.equal(step.st, i);
+  for (let n = 0; n < 20; n++) {
+    g.newTask(a);
+    assert.ok(a.task.st === undefined && a.task.k !== step.k);
+    g.dropTask(a.id);
+    assert.ok(a.mission === step && !a.task);
+  }
+  g.newTask(a);
+  a.task.have = a.task.n - 1;
+  g.advance(a, a.task);
+  assert.ok(a.task.done && a.mission === step && !step.done && a.story.i === i && a.story.have === 1);
+}
+
+// Det samme kan telle begge steder.
+{
+  const g = new Game();
+  const a = g.addPlayer('A');
+  a.missionAt = 0;
+  g.updateMissions();
+  a.task = { k: a.mission.k, n: 5, have: 0, pay: 100 };
+  const had = a.mission.have;
   g.progress(a, a.mission.k);
-  assert.ok(a.mission.done && !a.side);
-  a.missionAt = g.time;
-  g.tick(0.05);
-  assert.equal(a.mission.st, i);
+  assert.deepEqual([a.mission.have, a.task.have], [had + 1, 1]);
 }

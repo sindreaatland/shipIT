@@ -699,7 +699,7 @@ export function createIslands(islands) {
       for (let i = 0; i <= 24; i++) rim.push(new THREE.Vector2(...raw((i / 24) * 6.2832, coast(isl, (i / 24) * 6.2832) * pool)));
       lava.push(new THREE.ShapeGeometry(new THREE.Shape(rim)).rotateX(Math.PI / 2).translate(isl.x, y + isl.r * 0.055, isl.z));
       craters.push([isl.x, y + 4, isl.z]);
-    } else if (isl === biggest || isl.name === 'Fyrøya' || rnd() < 0.15) addLighthouse(isl.x + peak[0], peak[2] - 0.5, isl.z + peak[1], rnd, props, lamps);
+    } else if (isl === biggest || isl.name === 'Lighthouse Isle' || rnd() < 0.15) addLighthouse(isl.x + peak[0], peak[2] - 0.5, isl.z + peak[1], rnd, props, lamps);
     if (rnd() < 0.34) {
       const a = va + Math.PI * (0.6 + rnd() * 0.8);
       const [x, z] = raw(a, coast(isl, a) - 3.5);

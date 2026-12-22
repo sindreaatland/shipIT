@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="no">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -89,26 +89,31 @@
   #wind[data-w="good"] #windname, #wind[data-w="good"] #windpct { color: var(--good); }
   #wind[data-w="bad"] #windname, #wind[data-w="bad"] #windpct { color: var(--bad); }
 
-  /* Oppdraget står under vinden, med pil og avstand til målet */
-  #mission { position: absolute; left: 14px; top: 198px; width: 220px; padding: 7px 12px 8px; pointer-events: auto; cursor: pointer; }
-  #mission[hidden], #missionbar[hidden] { display: none; }
-  #mission h3 { display: flex; justify-content: space-between; margin: 0; }
-  #missiontext { font-size: 20px; line-height: 1.05; }
-  #mission .row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 16px; color: var(--muted); }
-  #missionpay { flex: 1; color: var(--gold); }
-  #missionarrow { width: 16px; height: 16px; }
-  #missionswap { display: flex; align-items: center; gap: 7px; width: 100%; margin-top: 7px; padding: 5px 0 0; font-size: 16px; text-align: left; cursor: pointer;
-    color: var(--muted); background: none; border: 0; border-top: 2px solid var(--edge); }
-  #missionswap[hidden] { display: none; }
-  #missionswap.back, #missionswap:hover { color: var(--gold); }
-  #missionarrow svg { display: block; width: 100%; height: 100%; }
-  #missionbar > div { background: var(--gold); }
+  /* Historien og det vanlige oppdraget står under vinden, hver med pil og avstand til målet */
+  #quests { position: absolute; left: 14px; top: 198px; width: 220px; display: flex; flex-direction: column; gap: 10px; }
+  .quest { --tint: var(--gold); padding: 7px 12px 8px; pointer-events: auto; }
+  #mission { cursor: pointer; }
+  #task { --tint: #c79bff; }
+  .quest[hidden], .quest .bar[hidden] { display: none; }
+  .quest h3 { display: flex; justify-content: space-between; align-items: center; margin: 0; color: var(--tint); }
+  .quest .text { font-size: 20px; line-height: 1.05; }
+  .quest .row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 16px; color: var(--muted); }
+  .quest .pay { flex: 1; color: var(--gold); }
+  .quest .arrow { width: 16px; height: 16px; }
+  .quest .arrow svg { display: block; width: 100%; height: 100%; fill: var(--tint); }
+  .quest .bar > div { background: var(--tint); }
+  .quest.done { border-color: var(--gold); background: #3d3a1f; }
+  .quest.done .pay { font-size: 20px; }
+  #taskswap { display: flex; align-items: center; gap: 6px; padding: 0; font-size: 15px; color: var(--muted); cursor: pointer; background: none; border: 0; }
+  #taskswap:hover { color: var(--text); }
+  .quest.done #taskswap { visibility: hidden; }
   /* Karakterene i historien */
   #talk { position: absolute; left: calc(50% - 30px); bottom: 92px; transform: translateX(-50%); width: min(560px, calc(100% - 560px));
     min-width: 430px; display: flex; gap: 12px; padding: 10px 12px; pointer-events: auto; cursor: pointer; z-index: 1; }
   #talk h3 { display: flex; justify-content: space-between; margin: 0 0 2px; }
   #talk > div { flex: 1; }
   #talkface { flex: none; width: 96px; height: 96px; border: 2px solid var(--gold-dim); image-rendering: pixelated; }
+  #talkface[hidden] { display: none; }
   #talkname { font-size: 22px; font-weight: 400; color: var(--gold); }
   #talkrole { color: var(--muted); }
   #talktext { margin: 2px 0 0; font-size: 19px; line-height: 1.1; }
@@ -120,8 +125,6 @@
   #talkpick button:hover:enabled { border-color: var(--gold); }
   #talkpick button:disabled { opacity: 0.45; cursor: default; }
   #talkpick small { color: var(--gold); font-size: 15px; }
-  #mission.done { border-color: var(--gold); background: #3d3a1f; }
-  #mission.done #missionpay { font-size: 20px; }
   .flycoin { position: fixed; left: 0; top: 0; width: 16px; height: 16px; background: var(--gold); border: 3px solid #fff0b0;
     border-right-color: #a8742a; border-bottom-color: #a8742a; pointer-events: none; z-index: 4; }
 
@@ -197,12 +200,17 @@
   /* Stort kart midt på skjermen så lenge Tab holdes */
   #bigmap { --size: min(74vh, 82vw, 640px); --roll: calc(var(--size) * 15 / 220); --knob: calc(var(--size) * 11 / 220);
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; }
-  /* Rulles ut fra midten når det åpnes */
+  /* Rulles ut fra midten når det åpnes, og sammen igjen når det lukkes */
   #bigmap .paper { animation: unroll 0.24s ease-out; }
   #bigmap .roll { --from: calc(var(--size) / 2); animation: rollout 0.24s ease-out; }
   #bigmap .roll.low { --from: calc(var(--size) / -2); }
   @keyframes unroll { from { clip-path: inset(50% 0); } to { clip-path: inset(0); } }
   @keyframes rollout { from { transform: translateY(var(--from)); } }
+  #bigmap.closing { pointer-events: none; }
+  #bigmap.closing .paper { animation: rollup 0.2s ease-in forwards; }
+  #bigmap.closing .roll { animation: rollin 0.2s ease-in forwards; }
+  @keyframes rollup { from { clip-path: inset(0); } to { clip-path: inset(50% 0); } }
+  @keyframes rollin { to { transform: translateY(var(--from)); } }
   #bigmap[hidden] { display: none; }
   #bigmap .mapnames { overflow: visible; font-size: 19px; --gap: 10px; }
   #bigmap .mapnames span { max-width: 9em; }
@@ -293,6 +301,7 @@
 
   #dead { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(60, 8, 8, 0.4); }
   #dead h2 { margin: 0; font-size: 72px; font-weight: 400; line-height: 1; color: #ffd9c9; text-shadow: 0 5px 0 #5a1510, 5px 9px 0 rgba(0, 0, 0, 0.5); }
+  #dead .say { color: #a9d3b0; }
   #dead p { font-size: 24px; padding: 0 16px; text-shadow: 2px 2px 0 #000; }
 
   /* Kompakt oppsett for smale eller lave vinduer: verftet blir en rad med små fliser over
@@ -309,12 +318,12 @@
     #windname { font-size: 17px; }
     #knots { font-size: 15px; }
     #windpct { display: none; }
-    #mission { left: 8px; top: 138px; width: 150px; padding: 4px 9px 5px; }
-    #mission h3 { display: none; }
-    #missiontext { font-size: 16px; }
-    #mission .row { gap: 5px; font-size: 14px; }
-    #missionswap { margin-top: 4px; padding: 5px 0 3px; font-size: 14px; }
-    #missionswap kbd { display: none; }
+    #quests { left: 8px; top: 138px; width: 150px; gap: 6px; }
+    .quest { padding: 4px 9px 5px; }
+    .quest h3 { font-size: 12px; letter-spacing: 0; }
+    .quest .text { font-size: 16px; }
+    .quest .row { gap: 5px; font-size: 14px; }
+    #taskswap kbd { display: none; }
 
     #board { right: 8px; top: 8px; width: 150px; padding: 5px 9px; font-size: 16px; }
     #board h3 { margin-bottom: 2px; font-size: 13px; }
@@ -334,7 +343,7 @@
   @media (max-width: 720px) {
     #minimap { bottom: 76px; }
     #crewlist b { flex-basis: 100%; }
-    #feed { top: 250px; width: max-content; max-width: calc(100vw - 16px); }
+    #feed { left: auto; right: 8px; top: 134px; transform: none; align-items: flex-end; max-width: calc(100vw - 174px); }
     #toggles { right: 8px; top: 96px; }
     body.solo #toggles { top: 8px; }
     .side { width: 86px; }
@@ -400,7 +409,7 @@
       / 76px 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px 76px; }
     body.touch #shopbtn { left: 50%; right: auto; bottom: 76px; transform: translateX(-50%); width: auto; padding: 6px 22px; }
     body.touch #wind { left: 166px; top: 8px; }
-    body.touch #mission { left: 166px; top: 58px; }
+    body.touch #quests { left: 166px; top: 58px; }
     body.touch #minimap { --size: 96px; top: 92px; bottom: auto; }
     body.touch #talk { left: auto; right: 8px; top: 44px; bottom: auto; width: 300px; }
     body.touch #talk:has(button) { width: 400px; }
@@ -432,36 +441,42 @@
 
   <div id="wind" class="panel">
     <div id="windring"><div id="windarrow"><svg viewBox="0 0 48 48"><g fill="none" stroke-width="5"><path stroke="#2d5674" d="M6.0 32.8A20 20 0 0 1 24.0 4.0M24.0 4.0A20 20 0 0 1 42.0 32.8"/><path stroke="#ff7a5c" d="M31.5 42.5A20 20 0 0 1 16.5 42.5"/><path stroke="#7be07a" d="M41.3 34.0A20 20 0 0 1 34.0 41.3M14.0 41.3A20 20 0 0 1 6.7 34.0"/></g><polygon fill="#8fa8ba" points="24,9 31,17 27,17 27,39 21,39 21,17 17,17"/></svg></div><div id="windship"><svg viewBox="0 0 48 48"><path fill="#f3ead2" stroke="#05101c" stroke-width="2" d="M24 1Q31 9 28 18H20Q17 9 24 1Z"/></svg></div></div>
-    <div><h3>Vind</h3><div id="windname"></div><b id="knots"></b> <span id="windpct"></span></div>
+    <div><h3>Wind</h3><div id="windname"></div><b id="knots"></b> <span id="windpct"></span></div>
   </div>
 
-  <div id="mission" class="panel" hidden>
-    <h3><span id="missiontitle">Oppdrag</span></h3>
-    <div id="missiontext"></div>
-    <div id="missionbar" class="bar"><div></div></div>
-    <div class="row"><span id="missionpay"></span><span id="missionhave"></span><span id="missiondist"></span>
-      <div id="missionarrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon fill="#ffd34f" points="8.5,0 15,8 11,8 11,17 6,17 6,8 2,8"/></svg></div></div>
-    <button id="missionswap" type="button"><kbd>N</kbd><span></span></button>
+  <div id="quests">
+    <div id="mission" class="panel quest" title="Read the last message again (J)" hidden>
+      <h3><span class="title"></span></h3>
+      <div class="text"></div>
+      <div class="bar"><div></div></div>
+      <div class="row"><span class="pay"></span><span class="have"></span><span class="dist"></span><div class="arrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon points="8.5,0 15,8 11,8 11,17 6,17 6,8 2,8"/></svg></div></div>
+    </div>
+    <div id="task" class="panel quest" hidden>
+      <h3><span class="title"></span><button id="taskswap" type="button" title="Drop this quest (N)">Drop<kbd>N</kbd></button></h3>
+      <div class="text"></div>
+      <div class="bar"><div></div></div>
+      <div class="row"><span class="pay"></span><span class="have"></span><span class="dist"></span><div class="arrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon points="8.5,0 15,8 11,8 11,17 6,17 6,8 2,8"/></svg></div></div>
+    </div>
   </div>
 
-  <div id="talk" class="panel" title="Lukk (J)" hidden>
+  <div id="talk" class="panel" title="Close (J)" hidden>
     <canvas id="talkface" width="24" height="24"></canvas>
     <div><h3><span id="talkchapter"></span><kbd>J</kbd></h3><b id="talkname"></b> <small id="talkrole"></small><p id="talktext"></p><div id="talkpick"></div></div>
   </div>
 
-  <div id="board" class="panel"><h3 id="boardhead" title="Allianser (P)">Rikeste pirater<kbd>P</kbd></h3><ol id="boardlist"></ol></div>
-  <div id="crew" class="panel" hidden><h3>Allianser<button id="crewclose" type="button">Lukk</button></h3><p id="crewhint"></p><div id="crewlist"></div></div>
+  <div id="board" class="panel"><h3 id="boardhead" title="Alliances (P)">Richest pirates<kbd>P</kbd></h3><ol id="boardlist"></ol></div>
+  <div id="crew" class="panel" hidden><h3>Alliances<button id="crewclose" type="button">Close</button></h3><p id="crewhint"></p><div id="crewlist"></div></div>
   <div id="toggles">
-    <button id="music" type="button" title="Musikk av og på">Musikk</button>
-    <button id="sound" type="button" title="Lyd av og på (M)">Lyd</button>
+    <button id="music" type="button" title="Music on and off">Music</button>
+    <button id="sound" type="button" title="Sound on and off (M)">Sound</button>
   </div>
 
   <div id="feed"></div>
   <div id="aground" class="panel" hidden></div>
 
-  <button id="shopbtn" type="button">Verft</button>
+  <button id="shopbtn" type="button">Shipyard</button>
   <div id="upgrades" class="panel">
-    <header><h3>Verft</h3><span id="shopgold"></span><button id="shopclose" type="button">Lukk</button></header>
+    <header><h3>Shipyard</h3><span id="shopgold"></span><button id="shopclose" type="button">Close</button></header>
     <div id="uplist"></div>
   </div>
 
@@ -472,60 +487,61 @@
   <div id="guide" hidden><i></i><span></span></div>
 
   <div id="helm" class="panel">
-    <div id="left" class="side"><b>Fyr</b><kbd>Q</kbd> Babord<div class="bar"><div></div></div></div>
-    <div id="bow" class="side chase" hidden><b>Fyr</b><kbd>R</kbd> <span>Baug</span><div class="bar"><div></div></div></div>
+    <div id="left" class="side"><b>Fire</b><kbd>Q</kbd> Port<div class="bar"><div></div></div></div>
+    <div id="bow" class="side chase" hidden><b>Fire</b><kbd>R</kbd> <span>Bow</span><div class="bar"><div></div></div></div>
     <div id="sails">
-      <button id="saildn" class="pad" type="button" aria-label="Rev seil"><svg viewBox="0 0 10 10"><polygon points="0,2 10,2 5,9"/></svg></button>
-      <div id="sailmid">Seil <kbd>W</kbd><kbd>S</kbd><div class="lv"><i></i><i></i></div></div>
-      <button id="sailup" class="pad" type="button" aria-label="Heis seil"><svg viewBox="0 0 10 10"><polygon points="0,8 10,8 5,1"/></svg></button>
+      <button id="saildn" class="pad" type="button" aria-label="Lower the sails"><svg viewBox="0 0 10 10"><polygon points="0,2 10,2 5,9"/></svg></button>
+      <div id="sailmid">Sails <kbd>W</kbd><kbd>S</kbd><div class="lv"><i></i><i></i></div></div>
+      <button id="sailup" class="pad" type="button" aria-label="Raise the sails"><svg viewBox="0 0 10 10"><polygon points="0,8 10,8 5,1"/></svg></button>
     </div>
-    <div id="aft" class="side chase" hidden><b>Fyr</b><span>Akter</span> <kbd>F</kbd><div class="bar"><div></div></div></div>
-    <div id="mine" class="side chase" hidden><b>Slipp</b><span id="minename">Tønne</span> <i id="minecount"></i> <em id="oilname">Olje</em> <kbd>G</kbd><div class="bar"><div></div></div></div>
-    <div id="right" class="side"><b>Fyr</b>Styrbord <kbd>E</kbd><div class="bar"><div></div></div></div>
-    <button id="steerl" class="pad" type="button" aria-label="Styr til babord"><svg viewBox="0 0 10 10"><polygon points="8,0 8,10 1,5"/></svg></button>
-    <button id="steerr" class="pad" type="button" aria-label="Styr til styrbord"><svg viewBox="0 0 10 10"><polygon points="2,0 2,10 9,5"/></svg></button>
+    <div id="aft" class="side chase" hidden><b>Fire</b><span>Stern</span> <kbd>F</kbd><div class="bar"><div></div></div></div>
+    <div id="mine" class="side chase" hidden><b>Drop</b><span id="minename">Keg</span> <i id="minecount"></i> <em id="oilname">Oil</em> <kbd>G</kbd><div class="bar"><div></div></div></div>
+    <div id="right" class="side"><b>Fire</b>Starboard <kbd>E</kbd><div class="bar"><div></div></div></div>
+    <button id="steerl" class="pad" type="button" aria-label="Steer to port"><svg viewBox="0 0 10 10"><polygon points="8,0 8,10 1,5"/></svg></button>
+    <button id="steerr" class="pad" type="button" aria-label="Steer to starboard"><svg viewBox="0 0 10 10"><polygon points="2,0 2,10 9,5"/></svg></button>
   </div>
 
   <div id="floaters"></div>
 
-  <div id="dead" hidden><div><h2>Skipet ditt sank!</h2><p id="deadtext"></p></div></div>
+  <div id="dead" hidden><div><h2>You sank!</h2><p id="deadtext"></p><p class="say">Mrs Fathom: “<span id="deadsay"></span>”</p></div></div>
 </div>
 
 <div id="start">
   <form class="card panel" id="joinform">
     <h1>Ship It!</h1>
-    <p class="tag">Seil, plyndre og oppgrader skuta di</p>
-    <input id="name" maxlength="16" placeholder="Piratnavnet ditt" autocomplete="off" spellcheck="false">
-    <button id="solo" class="go" type="submit">Spill alene</button>
-    <p id="saved" hidden><span id="savedtext"></span> <button id="newship" type="button">Nytt skip</button></p>
-    <button id="go" class="go" type="submit">Flerspiller</button>
+    <p class="tag">Every time you sink, the Sea takes half</p>
+    <input id="name" maxlength="16" placeholder="Your pirate name" autocomplete="off" spellcheck="false">
+    <button id="solo" class="go" type="submit">Play solo</button>
+    <p id="saved" hidden><span id="savedtext"></span> <button id="newship" type="button">New ship</button></p>
+    <button id="go" class="go" type="submit">Multiplayer</button>
     <div id="status"></div>
     <div class="keys fingers">
-      <span>Pilene</span><span>Styr til babord og styrbord</span>
-      <span>Seil</span><span>Heis og rev seil. Rev en gang til for å rygge</span>
-      <span>Fyr</span><span>Bredside til den siden knappen står på</span>
-      <span>Slipp</span><span>Krutttønne bak skipet. Hold inne for å helle brennende olje</span>
-      <span>Verft</span><span>Åpne verftet og trykk på det du vil kjøpe</span>
-      <span>Kart</span><span>Trykk på kartet for å se hele havet</span>
-      <span>Kamera</span><span>Dra for å se rundt, knip for å zoome</span>
+      <span>Arrows</span><span>Steer to port and starboard</span>
+      <span>Sails</span><span>Raise and lower the sails. Lower once more to go astern</span>
+      <span>Fire</span><span>Broadside to the side the button is on</span>
+      <span>Drop</span><span>Powder keg astern. Hold to pour burning oil</span>
+      <span>Shipyard</span><span>Open it and tap what you want to buy</span>
+      <span>Bottles</span><span>Sail over a message in a bottle for a quest</span>
+      <span>Map</span><span>Tap the map to see the whole sea</span>
+      <span>Camera</span><span>Drag to look around, pinch to zoom</span>
     </div>
     <div class="keys">
-      <span><kbd>W</kbd> <kbd>S</kbd></span><span>Heis og rev seil. <kbd>S</kbd> en gang til rygger</span>
-      <span><kbd>A</kbd> <kbd>D</kbd></span><span>Styr babord og styrbord</span>
-      <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Fyr av bredside til venstre og høyre</span>
-      <span><kbd>Mellomrom</kbd></span><span>Fyr av begge sider</span>
-      <span><kbd>R</kbd> <kbd>F</kbd></span><span>Jaktkanoner forover og akterut (fra 4 og 7 kanoner per side)</span>
-      <span><kbd>G</kbd></span><span>Slipp krutttønne bak skipet. Hold inne for å helle brennende olje (kjøpes i verftet)</span>
-      <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>B</kbd></span><span>Kjøp oppgraderinger og større skute for gullet</span>
-      <span><kbd>Tab</kbd></span><span>Hold inne for stort kart</span>
-      <span><kbd>T</kbd></span><span>Velg hvilken spiller pila peker mot</span>
-      <span><kbd>N</kbd></span><span>Sett historien på vent, eller gå tilbake til den</span>
-      <span><kbd>P</kbd></span><span>Allianser og gull til andre spillere</span>
-      <span><kbd>J</kbd></span><span>Les siste beskjed om igjen</span>
-      <span><kbd>M</kbd></span><span>Lyd av og på</span>
-      <span>Mus</span><span>Dra for å se rundt, rull for å zoome</span>
+      <span><kbd>W</kbd> <kbd>S</kbd></span><span>Raise and lower the sails. <kbd>S</kbd> once more goes astern</span>
+      <span><kbd>A</kbd> <kbd>D</kbd></span><span>Steer to port and starboard</span>
+      <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Fire a broadside to the left and right</span>
+      <span><kbd>Space</kbd></span><span>Fire both sides</span>
+      <span><kbd>R</kbd> <kbd>F</kbd></span><span>Chase guns ahead and astern (from 4 and 7 cannons per side)</span>
+      <span><kbd>G</kbd></span><span>Drop a powder keg astern. Hold to pour burning oil (sold in the shipyard)</span>
+      <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>B</kbd></span><span>Buy upgrades and a bigger ship with your gold</span>
+      <span><kbd>Tab</kbd></span><span>Hold for the big map</span>
+      <span><kbd>T</kbd></span><span>Choose which player the arrow points to</span>
+      <span><kbd>N</kbd></span><span>Drop the quest you found in a bottle, and fish up another</span>
+      <span><kbd>P</kbd></span><span>Alliances, and gold for other players</span>
+      <span><kbd>J</kbd></span><span>Read the last message again</span>
+      <span><kbd>M</kbd></span><span>Sound on and off</span>
+      <span>Mouse</span><span>Drag to look around, scroll to zoom</span>
     </div>
-    <p class="tip">Rett mot vinden står du nesten stille, men 45 grader på den går det fortest. Kryss deg fram! Renn baugen i fienden: sterkere skrog rammer hardere. Går du på grunn, må du rygge løs.</p>
+    <p class="tip">Straight into the wind you barely move, but at 45 degrees to it you go fastest. Zigzag your way up! Ram enemies with the bow: a stronger hull hits harder. If you run aground, back off.</p>
   </form>
 </div>
 

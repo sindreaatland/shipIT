@@ -65,7 +65,7 @@ export class GameRoom extends DurableObject {
     if (!m || typeof m !== 'object') return;
 
     if (m.t === 'join' && !c.id) {
-      const name = String(m.name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Pirat';
+      const name = String(m.name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Pirate';
       const key = /^[0-9a-f]{32}$/.test(m.key) ? m.key : '';
       // Samme spiller en gang til, gjerne etter et brudd serveren ikke har merket: den nye overtar skipet.
       for (const o of this.clients) if (key && o.key === key) this.drop(o, TAKEN);
@@ -85,7 +85,7 @@ export class GameRoom extends DurableObject {
       this.game.buy(c.id, m.k | 0);
       this.save(c);
     } else if (c.id && m.t === 'skip') {
-      this.game.skipMission(c.id);
+      this.game.dropTask(c.id);
     } else if (c.id && (m.t === 'ally' || m.t === 'give')) {
       if (m.t === 'ally') this.game.setAlly(c.id, m.o, !!m.on);
       else this.game.giveGold(c.id, m.o, m.g);

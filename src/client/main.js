@@ -10,7 +10,7 @@ import { drawChart, drawRoll } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
-import { STORY, CAST, EPILOGUES, TROPHIES, storyStep } from '../story.js';
+import { STORY, CAST, ENDINGS, LAST_WORDS, SINKING, SINKING_LATE, TROPHIES, hasTrophy, storyStep } from '../story.js';
 import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
@@ -124,9 +124,26 @@ const barrelGeo = (() => {
   return g.rotateZ(Math.PI / 2);
 })();
 const barrelMat = toon({ vertexColors: true });
+const bottleGeo = (() => {
+  const part = (g, color) => {
+    const c = new THREE.Color(color);
+    g = g.index ? g.toNonIndexed() : g;
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+    return g;
+  };
+  return mergeGeometries([
+    part(new THREE.CylinderGeometry(0.8, 0.8, 1.9, 9), 0x3fb58a),
+    part(new THREE.CylinderGeometry(0.84, 0.84, 0.9, 9), 0xfdf0c8), // brevet
+    part(new THREE.CylinderGeometry(0.3, 0.8, 0.6, 9).translate(0, 1.25, 0), 0x3fb58a),
+    part(new THREE.CylinderGeometry(0.28, 0.28, 0.7, 9).translate(0, 1.85, 0), 0x2f8f6e),
+    part(new THREE.CylinderGeometry(0.24, 0.24, 0.45, 7).translate(0, 2.35, 0), 0xb87a45),
+  ]);
+})();
+const bottleMat = toon({ vertexColors: true, emissive: 0x1c3a30 });
 // Krutttønner er mørke med en rød glød, så de kan skilles fra vanlige tønner.
 const mineMat = toon({ vertexColors: true, color: 0x6a5a5a, emissive: 0x5a0a00 });
 const mineGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff3b1f, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const bottleGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0x9b6fe0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 // Brennende olje: en mørk flekk på vannet med flammer over.
 const oilGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
 const oilMat = new THREE.MeshBasicMaterial({ color: 0x0c0705, transparent: true, opacity: 0.72, depthWrite: false, fog: false });
@@ -152,6 +169,7 @@ const state = {
   ships: new Map(),
   coins: new Map(),
   barrels: new Map(),
+  bottles: new Map(),
   mines: new Map(),
   oil: [], // brennende flekker: { x, z, r, until (servertid), mesh }
   balls: new Map(),
@@ -260,7 +278,7 @@ function setMeta(m) {
   s.meta = m;
   s.stats = shipStats(m.l, m.k);
   if (isNew && m.k === 'g' && state.joined) {
-    feed('Gulltransporten er sett til havs!');
+    feed('The gold transport has been sighted!');
     sfx.bell();
   }
   // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
@@ -268,7 +286,7 @@ function setMeta(m) {
   if (key !== s.viewKey) {
     // Nye oppgraderinger synes på skipet, så modellen bygges på nytt.
     const old = s.view;
-    s.view = buildShip(m.k, m.c, m.l, m.t);
+    s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t); // «Better Half» ligner spillerens egen
     s.viewKey = key;
     s.view.root.visible = false;
     scene.add(s.view.root);
@@ -507,6 +525,31 @@ function addBarrel(id, x, z) {
   state.barrels.set(id, { x, z, mesh, phase: (id * 0.9) % 6.28 });
 }
 
+// Flaskepost: et vanlig oppdrag for den som seiler over den.
+function addBottle(id, x, z) {
+  if (state.bottles.has(id)) return;
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(bottleGeo, bottleMat);
+  mesh.castShadow = true;
+  const glow = new THREE.Sprite(bottleGlowMat);
+  glow.scale.setScalar(7);
+  glow.position.y = 1.6;
+  group.add(mesh, glow);
+  group.position.set(x, 0, z);
+  scene.add(group);
+  state.bottles.set(id, { x, z, group, phase: (id * 1.1) % 6.28 });
+}
+let bottleTip = false;
+function updateBottles(me, t) {
+  for (const b of state.bottles.values()) {
+    b.group.position.y = waveHeight(b.x, b.z, t) + 0.5;
+    b.group.rotation.set(Math.sin(t * 1.2 + b.phase) * 0.3, b.phase + t * 0.2, 0.5 + Math.cos(t * 0.9 + b.phase) * 0.25);
+    if (bottleTip || !me?.alive || Math.hypot(b.x - me.x, b.z - me.z) > 150) continue;
+    bottleTip = true;
+    feed('A message in a bottle! Sail over it for a quest');
+  }
+}
+
 function addMine(id, x, z) {
   if (state.mines.has(id)) return;
   const group = new THREE.Group();
@@ -604,19 +647,23 @@ function feed(...parts) {
 
 // ---------- oppdrag ----------
 
-// Merket ved målet: en lysende bøye med en søyle av lys som synes på lang avstand.
-const beacon = new THREE.Group();
-{
+// Merket ved målet: en lysende bøye med en søyle av lys som synes på lang avstand. Historien er gul, og det
+// vanlige oppdraget lilla, også på pila og på kartet.
+const TASK_COLOR = '#c79bff';
+function makeBeacon(color) {
+  const beacon = new THREE.Group();
   const pillar = new THREE.Mesh(
     new THREE.CylinderGeometry(1.6, 2.6, 70, 10, 1, true).translate(0, 35, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffd34f, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: false }),
   );
   const cross = [-1, 1].map((d) => new THREE.BoxGeometry(9, 0.5, 1.6).rotateY((d * Math.PI) / 4));
   beacon.add(pillar, new THREE.Mesh(mergeGeometries(cross).translate(0, 0.4, 0), toon({ color: 0xe8402a, emissive: 0x5a0a00 })));
   beacon.visible = false;
   beacon.renderOrder = 3;
   scene.add(beacon);
+  return beacon;
 }
+const beacons = { mission: makeBeacon(0xffd34f), task: makeBeacon(new THREE.Color(TASK_COLOR)) };
 
 // Tåka i historien: flere halvgjennomsiktige skall rundt skipet, så alt blekner jo lenger unna det er.
 const mist = new THREE.Group();
@@ -628,46 +675,58 @@ for (let i = 0; i < 9; i++) {
 }
 scene.add(mist);
 
-let mission = null;
+let mission = null; // steget i historien
+let task = null; // det vanlige oppdraget ved siden av
 const heard = new Set(); // stegene karakterene alt har fortalt om
 function setMission(m, done, fresh) {
-  const isNew = !mission || mission.k !== m.k || mission.pay !== m.pay || mission.st !== m.st;
-  const step = m.st === undefined ? null : storyStep(m); // finnes bare når oppdraget hører til historien
-  mission = done ? null : m;
-  const el = $('mission');
+  const story = m.st !== undefined;
+  const was = story ? mission : task;
+  const isNew = !was || was.k !== m.k || was.pay !== m.pay || was.st !== m.st;
+  const id = story ? 'mission' : 'task';
+  if (story) mission = done ? null : m;
+  else task = done ? null : m;
+  const step = story ? storyStep(m) : null;
+  const el = $(id);
+  const part = (name) => el.querySelector(`.${name}`);
   el.hidden = false;
   el.classList.toggle('done', done);
-  $('missiontitle').textContent = step ? `Kapittel ${step.chapter}` : m.side ? 'Sideoppdrag' : 'Oppdrag';
-  // Historien kan bare settes på vent, og da står veien tilbake i boksen hele tiden.
-  $('missionswap').lastChild.textContent = m.side ? 'Tilbake til historien' : step ? 'Andre oppdrag' : 'Bytt oppdrag';
-  $('missionswap').classList.toggle('back', !!m.side);
-  $('missionswap').hidden = done;
-  $('missiontext').textContent = step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
+  part('title').textContent = step ? `Story, chapter ${step.chapter}` : 'Quest';
+  part('text').textContent = step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
   if (step && isNew && !done) {
-    // Går man fram og tilbake mellom historien og andre oppdrag, holder det å høre beskjeden én gang.
-    const id = `${m.st}${m.via}${m.pk}`;
-    talk(step, `Kapittel ${step.chapter}: ${step.title}`, step.options || m.lost || !heard.has(id));
-    if (!step.options && !m.lost) heard.add(id);
+    // Kobler man fra og til, holder det å høre beskjeden én gang.
+    const line = `${m.st}${m.pk}`;
+    if (step.say) talk(step, `Chapter ${step.chapter}: ${step.title}`, step.options || !heard.has(line));
+    if (!step.options) heard.add(line);
   }
   // Et valg blir borte sammen med oppdraget det hører til.
-  if (!step?.options && spoken?.options) {
+  if (step && !step.options && spoken?.options) {
     spoken = null;
     $('talk').hidden = true;
   }
-  if (done && step && !m.via && !m.lost && STORY[m.st + 1]?.chapter !== step.chapter) {
+  const last = m.st === STORY.length - 1;
+  if (done && step && !m.lost && (last || step.hook)) {
     const prize = TROPHIES[step.chapter - 1];
-    $('missiontext').textContent = `${prize}!`;
-    feed('Ny pynt på skuta: ', Object.assign(document.createElement('b'), { textContent: prize }));
+    part('text').textContent = `New on your ship: ${prize}`;
+    feed('New on your ship: ', Object.assign(document.createElement('b'), { textContent: prize }));
+    if (step.hook) talk({ say: step.hook, hold: true }, `Chapter ${step.chapter} complete`, true);
   }
-  if (done && m.st === STORY.length - 1 && !m.lost) talk(EPILOGUES[m.pk.includes('behold') ? 'behold' : 'del'], 'Slutten på historien', true);
-  $('missionpay').textContent = done ? (m.pay ? `Utført! +${m.pay}` : 'Utført!') : m.pay ? `${m.pay} gull` : m.k === 'choice' ? 'Ta et valg' : '';
-  $('missionbar').hidden = m.n === 1;
-  $('missionbar').firstElementChild.style.width = `${(m.have / m.n) * 100}%`;
-  $('missionhave').textContent = m.n > 1 ? `${m.have} / ${m.n}` : '';
+  if (done && last && !m.lost) {
+    const end = ENDINGS[m.pk.includes('two') ? 'two' : 'one'];
+    talk({ ...end, hold: true }, `The end: ${end.title}`, true);
+    talk(LAST_WORDS, 'The end', true);
+    setTimeout(() => (el.hidden = !mission), 6000); // boksen har gjort sitt
+  }
+  part('pay').textContent = done ? (m.pay ? `Done! +${m.pay}` : 'Done!') : m.pay ? `${m.pay} gold` : m.k === 'choice' ? 'Make a choice' : '';
+  part('bar').hidden = m.n === 1;
+  part('bar').firstElementChild.style.width = `${(m.have / m.n) * 100}%`;
+  part('have').textContent = m.n > 1 ? `${m.have} / ${m.n}` : '';
+  const beacon = beacons[id];
   beacon.visible = !done && !!m.r;
   // Øyas midte ligger på land, så lyset står der oppe og korset bare ute på havet.
   beacon.children[1].visible = m.k === 'treasure';
   if (isNew) el.animate([{ transform: 'translateX(-110%)' }, { transform: 'none' }], { duration: 260, easing: 'steps(6)' });
+  // Boksen til oppdraget står bare framme så lenge man har et.
+  if (done && !story) setTimeout(() => (el.hidden = !task), 5000);
   if (!done || !fresh) return;
   sfx.quest();
   const me = myShip();
@@ -675,18 +734,30 @@ function setMission(m, done, fresh) {
 }
 
 // Karakterene i historien snakker i et panel med portrett. Teksten skrives ut bokstav for bokstav, og panelet
-// lukker seg selv når den er lest. J viser siste beskjed igjen.
-let spoken = null; // { text, shown, left, options }
+// lukker seg selv når den er lest. J viser siste beskjed igjen. En linje uten `who` er et kapittelkort. Etter en
+// linje med `hold` må den neste vente til den er lest.
+let spoken = null; // { text, shown, left, options, hold }
+const waiting = [];
 function talk(line, heading, open) {
+  if (spoken?.hold && !$('talk').hidden) {
+    waiting.push([line, heading, open]);
+    return;
+  }
   const who = CAST[line.who];
-  drawPortrait($('talkface'), who.look);
+  $('talkface').hidden = !who;
+  if (who) drawPortrait($('talkface'), who.look);
   $('talkchapter').textContent = heading;
-  $('talkname').textContent = who.name;
-  $('talkrole').textContent = who.role;
-  spoken = { text: line.say.replaceAll('{navn}', myShip()?.meta.n || 'pirat'), shown: 0, left: 0, options: line.options };
+  $('talkname').textContent = who?.name ?? '';
+  $('talkrole').textContent = who?.role ?? '';
+  spoken = { text: named(line.say), shown: 0, left: 0, options: line.options, hold: line.hold };
   $('talkpick').replaceChildren(...(line.options || []).map(pickButton));
   if (open) openTalk();
   else $('talk').hidden = true;
+}
+const named = (text) => text.replaceAll('{navn}', myShip()?.meta.n || 'pirate');
+function closeTalk() {
+  $('talk').hidden = true;
+  if (waiting.length) talk(...waiting.shift());
 }
 function openTalk() {
   if (!spoken) return;
@@ -698,7 +769,7 @@ function openTalk() {
 const PICK_KEYS = ['KeyK', 'KeyL'];
 function pickButton(o, i) {
   const el = Object.assign(document.createElement('button'), { type: 'button' });
-  const price = o.gold ? `${o.gold > 0 ? '+' : '−'}${Math.abs(o.gold)} gull` : '';
+  const price = o.gold ? `${o.gold > 0 ? '+' : '−'}${Math.abs(o.gold)} gold` : '';
   el.append(Object.assign(document.createElement('kbd'), { textContent: PICK_KEYS[i].slice(3) }), o.label, Object.assign(document.createElement('small'), { textContent: price }));
   el.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -716,13 +787,13 @@ function pick(i) {
 // Første trykk skriver ut resten av teksten, neste lukker panelet.
 function skipTalk() {
   if (spoken.shown < spoken.text.length) spoken.shown = spoken.text.length;
-  else $('talk').hidden = true;
+  else closeTalk();
 }
 function updateTalk(dt) {
   if (!spoken || $('talk').hidden) return;
   spoken.options?.forEach((o, i) => ($('talkpick').children[i].disabled = !canPick(o)));
   if (spoken.shown < spoken.text.length) spoken.shown += dt * 55;
-  else if (!spoken.options && (spoken.left -= dt) < 0) $('talk').hidden = true;
+  else if (!spoken.options && (spoken.left -= dt) < 0) return closeTalk();
   const n = Math.min(spoken.text.length, Math.floor(spoken.shown));
   if (n === spoken.drawn) return;
   spoken.drawn = n;
@@ -732,12 +803,12 @@ function updateTalk(dt) {
 $('talk').addEventListener('click', skipTalk);
 
 // Der oppdragspila skal peke: målet på kartet, eller nærmeste skip av den typen som skal senkes.
-function missionTarget(me) {
-  if (!mission || mission.k === 'choice') return null;
-  if (mission.r) return mission;
-  if (mission.k === 'hunt') return state.ships.get(mission.ship);
-  const kind = { merchant: 'm', navy: 'n' }[mission.k];
-  const list = kind ? [...state.ships.values()].filter((s) => s.meta.k === kind && s.alive && s.sinking < 0) : mission.k === 'barrels' ? [...state.barrels.values()] : [...state.coins.values()];
+function missionTarget(me, m) {
+  if (!m || m.k === 'choice' || m.k === 'galleon') return null;
+  if (m.r) return m;
+  if (m.k === 'hunt') return state.ships.get(m.ship);
+  const kind = { merchant: 'm', navy: 'n' }[m.k];
+  const list = kind ? [...state.ships.values()].filter((s) => s.meta.k === kind && s.alive && s.sinking < 0) : m.k === 'barrels' ? [...state.barrels.values()] : [...state.coins.values()];
   let best = null;
   let bestD = Infinity;
   for (const o of list) {
@@ -748,37 +819,36 @@ function missionTarget(me) {
 }
 
 function updateMission(me, t, dt) {
-  if (beacon.visible) beacon.position.set(mission.x, mission.k === 'treasure' ? waveHeight(mission.x, mission.z, t) : 0, mission.z);
-  beacon.rotation.y = t * 0.5;
   // Tåka siger inn og letter igjen, tettest ytterst.
-  const thick = mission?.st !== undefined && storyStep(mission).fog ? 0.3 : 0;
+  const thick = mission && storyStep(mission).fog ? 0.3 : 0;
   mistMat.opacity += clamp(thick - mistMat.opacity, -dt * 0.08, dt * 0.08);
   mist.visible = mistMat.opacity > 0.002;
   mist.position.set(focus.x, 0, focus.z);
   if (mission?.until) {
     const left = Math.ceil(mission.until - (performance.now() / 1000 + state.timeOffset));
-    $('missionhave').textContent = left > 0 ? `${left} s` : '';
-    $('missionpay').textContent = `${mission.pay}${left > 0 ? ` + ${mission.bonus}` : ''} gull`;
+    $('mission').querySelector('.have').textContent = left > 0 ? `${left} s` : '';
+    $('mission').querySelector('.pay').textContent = `${mission.pay}${left > 0 ? ` + ${mission.bonus}` : ''} gold`;
   }
-  const target = me && me.alive ? missionTarget(me) : null;
-  $('missionarrow').style.visibility = target ? 'visible' : 'hidden';
-  if (!target) {
-    $('missiondist').textContent = '';
-    return;
+  for (const [id, m] of [['mission', mission], ['task', task]]) {
+    const beacon = beacons[id];
+    if (beacon.visible) beacon.position.set(m.x, m.k === 'treasure' ? waveHeight(m.x, m.z, t) : 0, m.z);
+    beacon.rotation.y = t * 0.5;
+    const target = me && me.alive ? missionTarget(me, m) : null;
+    const arrow = $(id).querySelector('.arrow');
+    arrow.style.visibility = target ? 'visible' : 'hidden';
+    if (target) arrow.style.transform = `rotate(${bearing(target.x - me.x, target.z - me.z).toFixed(2)}rad)`;
+    $(id).querySelector('.dist').textContent = target ? `${Math.round(Math.hypot(target.x - me.x, target.z - me.z))} m` : '';
   }
-  $('missionarrow').style.transform = `rotate(${bearing(target.x - me.x, target.z - me.z).toFixed(2)}rad)`;
-  $('missiondist').textContent = `${Math.round(Math.hypot(target.x - me.x, target.z - me.z))} m`;
 }
 
-function skipMission() {
-  if (state.joined && mission && ws.readyState === 1) ws.send(JSON.stringify({ t: 'skip' }));
+// Boksen til historien viser siste beskjed igjen.
+$('mission').addEventListener('click', openTalk);
+function dropTask() {
+  if (state.joined && task && ws.readyState === 1) ws.send(JSON.stringify({ t: 'skip' }));
 }
-// Boksen viser siste beskjed i historien igjen, så et trykk på måfå ikke bytter oppdrag.
-$('mission').addEventListener('click', () => mission?.st !== undefined && openTalk());
-$('missionswap').addEventListener('click', (e) => {
-  e.stopPropagation();
+$('taskswap').addEventListener('click', (e) => {
   e.currentTarget.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
-  skipMission();
+  dropTask();
 });
 
 const myShip = () => state.ships.get(state.myId);
@@ -818,6 +888,20 @@ function handleEvent(e, time, fresh) {
       }
       scene.remove(b.mesh);
       state.barrels.delete(e[1]);
+      break;
+    }
+    case 'f+':
+      addBottle(e[1], e[2], e[3]);
+      break;
+    case 'f-': {
+      const b = state.bottles.get(e[1]);
+      if (!b) break;
+      if (fresh) {
+        fx.sparkle(b.x, 2, b.z);
+        if (e[2] === state.myId) sfx.bell();
+      }
+      scene.remove(b.group);
+      state.bottles.delete(e[1]);
       break;
     }
     case 'b': {
@@ -927,11 +1011,14 @@ function handleEvent(e, time, fresh) {
         if (camera.position.distanceTo(victim.view.root.position) < 160) cam.shake = Math.max(cam.shake, 0.9);
       }
       const name = (s) => Object.assign(document.createElement('b'), { textContent: s });
-      feed(name(killer ? killer.meta.n : 'Havet'), ' senket ', name(victim.meta.n));
+      feed(name(killer ? killer.meta.n : 'The Sea'), ' sank ', name(victim.meta.n));
       if (e[1] === state.myId) {
         state.deadUntil = (time + 5 + INTERP - state.timeOffset) * 1000;
-        state.killedBy = killer ? killer.meta.n : 'havet';
+        state.killedBy = killer ? killer.meta.n : 'the Sea';
         $('dead').hidden = false;
+        // Etter kapittel 4 vet man hva Havet tok første gang.
+        const lines = hasTrophy(myShip().meta.t, 3) ? [...SINKING, SINKING_LATE] : SINKING;
+        $('deadsay').textContent = named(lines[Math.floor(Math.random() * lines.length)]);
         cam.shake = 1.8;
         if (fresh) sfx.lost();
         sail = 0;
@@ -946,14 +1033,21 @@ function handleEvent(e, time, fresh) {
       break;
     }
     case 'q':
-      if (e[1] === state.myId) setMission(e[2], !!e[3], fresh);
+      if (e[1] !== state.myId) break;
+      if (e[3] !== 2) setMission(e[2], !!e[3], fresh);
+      else {
+        // Oppdraget ble kastet.
+        task = null;
+        $('task').hidden = true;
+        beacons.task.visible = false;
+      }
       break;
     case 'gv': {
       const [from, to] = [state.ships.get(e[1]), state.ships.get(e[2])];
       if (!from || !to || (e[1] !== state.myId && e[2] !== state.myId)) break;
-      if (e[1] === state.myId) feed(`Du sendte ${e[3]} gull til `, other(to));
+      if (e[1] === state.myId) feed(`You sent ${e[3]} gold to `, other(to));
       else {
-        feed(other(from), ` sendte deg ${e[3]} gull`);
+        feed(other(from), ` sent you ${e[3]} gold`);
         if (fresh) flyCoins(to.x, 12, to.z, 14, state.myId);
       }
       if (fresh) sfx.buy();
@@ -963,7 +1057,8 @@ function handleEvent(e, time, fresh) {
       // Forfølgerne i historien dukker opp.
       const step = storyStep(e[2]);
       if (e[1] !== state.myId || !step.chase) break;
-      talk(step.chase, 'Skip i sikte!', true);
+      if (step.chase.say) talk(step.chase, 'Ships in sight!', true);
+      else feed('Ships in sight! They are after you');
       if (fresh) sfx.bell();
       break;
     }
@@ -992,7 +1087,7 @@ function playEvents(rt) {
 function onMessage(msg) {
   const now = performance.now() / 1000;
   if (msg.t === 'full') {
-    $('status').textContent = 'Havet er fullt akkurat nå – prøv igjen om litt.';
+    $('status').textContent = 'The sea is full right now. Try again in a moment.';
   } else if (msg.t === 'init') {
     state.myId = msg.id;
     state.timeOffset = msg.time - now;
@@ -1000,11 +1095,12 @@ function onMessage(msg) {
     for (const m of msg.ships) setMeta(m);
     for (const c of msg.coins) addCoin(...c);
     for (const b of msg.barrels) addBarrel(...b);
+    for (const b of msg.bottles) addBottle(...b);
     for (const m of msg.mines) addMine(...m);
     for (const [x, z, r, left] of msg.oil) addOil(x, z, r, msg.time + left);
     state.joined = true;
     const mine = msg.ships.find((m) => m.i === msg.id);
-    if (!solo && (mine.g || mine.l.some((v) => v))) feed('Velkommen tilbake! Skuta di er som du forlot den.');
+    if (!solo && (mine.g || mine.l.some((v) => v))) feed('Welcome back! Your ship is just as you left it.');
     cam.dist = 78;
     cam.pitch = 0.42;
     $('start').hidden = true;
@@ -1064,7 +1160,7 @@ function connect(name) {
     else {
       clearInterval(watch);
       $('go').disabled = $('solo').disabled = false;
-      if (!$('status').textContent) $('status').textContent = 'Fikk ikke kontakt med serveren.';
+      if (!$('status').textContent) $('status').textContent = 'Could not reach the server.';
     }
   };
 }
@@ -1087,7 +1183,7 @@ function playerKey() {
 async function reconnect(code) {
   const taken = code === 4001; // spillet er åpnet et annet sted med samme skip, så det skal ikke tas tilbake
   $('aground').hidden = false;
-  $('aground').textContent = 'Mistet kontakten. Kobler til igjen …';
+  $('aground').textContent = 'Connection lost. Reconnecting …';
   while (!taken && !(await fetch('/', { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false))) {
     await new Promise((r) => setTimeout(r, 2000));
   }
@@ -1104,7 +1200,7 @@ function playSolo(name) {
   solo.start();
 }
 
-const cleanName = (name) => String(name).replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Pirat';
+const cleanName = (name) => String(name).replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Pirate';
 
 // ---------- styring ----------
 
@@ -1114,8 +1210,8 @@ function setAground(dir = 0) {
   state.aground = dir;
   $('aground').hidden = !dir;
   if (!dir) return;
-  if (touch) $('aground').textContent = dir > 0 ? 'På grunn! Rev seilene og rygg løs' : 'På grunn! Heis seil';
-  else $('aground').innerHTML = dir > 0 ? 'På grunn! Rygg med <kbd>S</kbd>' : 'På grunn! Seil forover med <kbd>W</kbd>';
+  if (touch) $('aground').textContent = dir > 0 ? 'Aground! Lower the sails and back off' : 'Aground! Raise the sails';
+  else $('aground').innerHTML = dir > 0 ? 'Aground! Back off with <kbd>S</kbd>' : 'Aground! Sail forward with <kbd>W</kbd>';
   const me = myShip();
   if (me) sfx.thud(me.x, me.z);
   cam.shake = Math.max(cam.shake, 0.9);
@@ -1186,7 +1282,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyS' || e.code === 'ArrowDown') changeSail(-1);
   else if (e.code === 'KeyM') toggleSound();
   else if (e.code === 'KeyT') cycleFollow();
-  else if (e.code === 'KeyN') skipMission();
+  else if (e.code === 'KeyN') dropTask();
   else if (e.code === 'KeyP') openCrew();
   else if (e.code === 'KeyJ') $('talk').hidden ? openTalk() : skipTalk();
   else if (PICK_KEYS.includes(e.code)) pick(PICK_KEYS.indexOf(e.code));
@@ -1298,12 +1394,12 @@ view.addEventListener('wheel', (e) => {
 function showSave() {
   const save = loadSave();
   $('saved').hidden = !save;
-  $('solo').textContent = save ? 'Fortsett alene' : 'Spill alene';
-  $('newship').textContent = 'Nytt skip';
+  $('solo').textContent = save ? 'Continue solo' : 'Play solo';
+  $('newship').textContent = 'New ship';
   delete $('newship').dataset.sure;
   if (!save) return;
   const ups = save.lv.reduce((a, b) => a + b, 0);
-  $('savedtext').textContent = `Skuta di ligger klar: ${save.gold} gull og ${ups} ${ups === 1 ? 'oppgradering' : 'oppgraderinger'}.`;
+  $('savedtext').textContent = `Your ship is ready: ${save.gold} gold and ${ups} ${ups === 1 ? 'upgrade' : 'upgrades'}.`;
 }
 showSave();
 $('name').value = localStorage.getItem('shipit-name') || loadSave()?.name || '';
@@ -1311,7 +1407,7 @@ $('name').value = localStorage.getItem('shipit-name') || loadSave()?.name || '';
 $('newship').addEventListener('click', () => {
   if (!$('newship').dataset.sure) {
     $('newship').dataset.sure = 1;
-    $('newship').textContent = 'Slette skuta? Trykk igjen';
+    $('newship').textContent = 'Delete your ship? Press again';
     return;
   }
   clearSave();
@@ -1335,10 +1431,10 @@ $('joinform').addEventListener('submit', (e) => {
 {
   const back = sessionStorage.getItem('shipit-back');
   sessionStorage.removeItem('shipit-back');
-  if (back === 'taken') $('status').textContent = 'Skipet ditt seiler nå i et annet vindu.';
+  if (back === 'taken') $('status').textContent = 'Your ship is now sailing in another window.';
   else if (back) {
     $('go').disabled = $('solo').disabled = true;
-    $('status').textContent = 'Kobler til igjen …';
+    $('status').textContent = 'Reconnecting …';
     connect($('name').value);
     // Nettleseren slipper først til lyden når man gjør noe.
     const sound = () => {
@@ -1370,7 +1466,7 @@ function updateShop() {
   if (!me) return;
   const lvs = me.meta.l;
   $('goldv').textContent = me.meta.g;
-  $('shopgold').textContent = `${me.meta.g} gull`;
+  $('shopgold').textContent = `${me.meta.g} gold`;
   let any = false;
   UPGRADES.forEach((up, i) => {
     const lv = lvs[i];
@@ -1383,12 +1479,12 @@ function updateShop() {
     row.classList.toggle('max', cost === undefined);
     row.classList.toggle('locked', locked);
     row.classList.toggle('can', can);
-    row.querySelector('.cost').textContent = cost === undefined ? (up.stock ? 'FULLT' : 'MAKS') : locked ? 'Større skute' : cost;
+    row.querySelector('.cost').textContent = cost === undefined ? (up.stock ? 'FULL' : 'MAX') : locked ? 'Bigger ship' : cost;
     row.querySelectorAll('.pips i').forEach((p, j) => {
       p.classList.toggle('on', j < lv);
       p.classList.toggle('off', j >= levelCap(lvs, i));
     });
-    if (i === SHIP) row.querySelector('.name').textContent = cost === undefined ? SHIP_CLASSES[lv] : `Kjøp ${SHIP_CLASSES[lv + 1].toLowerCase()}`;
+    if (i === SHIP) row.querySelector('.name').textContent = cost === undefined ? SHIP_CLASSES[lv] : `Buy ${SHIP_CLASSES[lv + 1].toLowerCase()}`;
   });
   $('shopbtn').classList.toggle('can', any);
 }
@@ -1419,10 +1515,10 @@ function updateBonds() {
     const was = bonds.get(s.id) || '';
     if (now === was) continue;
     bonds.set(s.id, now);
-    if (now === 'ally') feed('Du er alliert med ', other(s));
-    else if (now === 'asks') feed(other(s), ' vil inngå allianse');
-    else if (was === 'ally') feed('Alliansen med ', other(s), ' er brutt');
-    else if (was === 'asked') feed(other(s), ' sa nei til allianse');
+    if (now === 'ally') feed('You are now allied with ', other(s));
+    else if (now === 'asks') feed(other(s), ' wants an alliance');
+    else if (was === 'ally') feed('The alliance with ', other(s), ' is over');
+    else if (was === 'asked') feed(other(s), ' declined the alliance');
     if (now === 'ally' || now === 'asks') sfx.bell();
   }
 }
@@ -1446,7 +1542,7 @@ function updateCrew() {
     });
     return el;
   };
-  $('crewhint').textContent = list.length ? 'Allierte kan ikke skade hverandre, og kan sende gull til hverandre.' : 'Du er alene på havet akkurat nå.';
+  $('crewhint').textContent = list.length ? 'Allies cannot hurt each other, and can send each other gold.' : 'You are alone at sea right now.';
   $('crewlist').replaceChildren(
     ...list.map((s) => {
       const bond = bonds.get(s.id);
@@ -1454,10 +1550,10 @@ function updateCrew() {
       row.className = bond || '';
       const ally = (text, on) => button(text, { t: 'ally', o: s.id, on });
       const buttons = {
-        ally: () => [...GIFTS.map((g) => button(`Gi ${g}`, { t: 'give', o: s.id, g }, gold < g)), ally('Bryt', 0)],
-        asks: () => [ally('Godta', 1), ally('Avslå', 0)],
-        asked: () => ['Venter på svar', ally('Angre', 0)],
-      }[bond] || (() => [ally('Spør om allianse', 1)]);
+        ally: () => [...GIFTS.map((g) => button(`Give ${g}`, { t: 'give', o: s.id, g }, gold < g)), ally('End', 0)],
+        asks: () => [ally('Accept', 1), ally('Decline', 0)],
+        asked: () => ['Waiting for a reply', ally('Cancel', 0)],
+      }[bond] || (() => [ally('Ask for an alliance', 1)]);
       row.append(other(s), ...buttons());
       return row;
     }),
@@ -1528,13 +1624,13 @@ function updateHud(now) {
   const factor = windFactor(me.rot, state.wind);
   $('windarrow').style.transform = `rotate(${(cam.heading + cam.yaw - state.wind).toFixed(2)}rad)`;
   $('windship').style.transform = `rotate(${(cam.heading + cam.yaw - me.rot).toFixed(2)}rad)`;
-  $('windname').textContent = along > 0.92 ? 'Medvind' : along > 0.38 ? 'Slør' : along > -0.38 ? 'Halv vind' : along > -0.88 ? 'Bidevind' : 'I vindøyet';
-  $('knots').textContent = `${Math.round(Math.abs(me.speed))} knop`;
-  $('windpct').textContent = `${Math.round(factor * 100)} %`;
+  $('windname').textContent = along > 0.92 ? 'Running' : along > 0.38 ? 'Broad reach' : along > -0.38 ? 'Beam reach' : along > -0.88 ? 'Close-hauled' : 'In irons';
+  $('knots').textContent = `${Math.round(Math.abs(me.speed))} knots`;
+  $('windpct').textContent = `${Math.round(factor * 100)}%`;
   $('wind').dataset.w = factor > 1.2 ? 'good' : factor < 0.8 ? 'bad' : '';
   if (!$('dead').hidden) {
     const left = Math.max(0, Math.ceil((state.deadUntil - now) / 1000));
-    $('deadtext').textContent = `Senket av ${state.killedBy}. Halve skatten gikk tapt. Nytt skip om ${left} …`;
+    $('deadtext').textContent = `Sunk by ${state.killedBy}. The Sea took half your gold. New ship in ${left} …`;
   }
 }
 
@@ -1623,6 +1719,16 @@ setTimeout(() => {
   }
 }, 600);
 
+// Kartet rulles sammen før det blir borte. Åpnes det igjen imens, rulles det bare ut på nytt.
+function showBigMap(open) {
+  const el = $('bigmap');
+  if (open) el.hidden = false;
+  el.classList.toggle('closing', !open && !el.hidden);
+}
+$('bigmap').addEventListener('animationend', (e) => {
+  if (e.animationName === 'rollup') $('bigmap').hidden = true;
+});
+
 function drawMap({ ctx: map, S, m, names, tags, chart }) {
   const p = (v) => (v / WORLD / 2 + 0.5) * S;
   const me = myShip();
@@ -1632,6 +1738,13 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
   const dot = Math.max(1, Math.round(m * 0.8));
   map.fillStyle = '#8a5a3c';
   for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot, dot);
+  for (const b of state.bottles.values()) {
+    const [x, y, r] = [Math.round(p(b.x)), Math.round(p(b.z)), Math.round(m * 1.3)];
+    map.fillStyle = '#3d2c4d';
+    map.fillRect(x - r, y - r, r * 2, r * 2);
+    map.fillStyle = TASK_COLOR;
+    map.fillRect(x - r + dot, y - r + dot, (r - dot) * 2, (r - dot) * 2);
+  }
   map.fillStyle = '#c23a3a';
   for (const b of state.mines.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot * 2, dot * 2);
   map.fillStyle = '#e8604a';
@@ -1641,10 +1754,11 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
     const r = (c.v >= 40 ? 2 : 1) * dot;
     map.fillRect(Math.round(p(c.x)), Math.round(p(c.z)), r, r);
   }
-  if (mission?.r) {
+  for (const [goal, color] of [[task, TASK_COLOR], [mission, '#ff5a3c']]) {
+    if (!goal?.r) continue;
     // Kryss der oppdraget skal utføres
-    const [x, y, r] = [p(mission.x), p(mission.z), 4 * m];
-    for (const [c, w] of [['#05101c', 4 * m], ['#ff5a3c', 2 * m]]) {
+    const [x, y, r] = [p(goal.x), p(goal.z), 4 * m];
+    for (const [c, w] of [['#05101c', 4 * m], [color, 2 * m]]) {
       map.strokeStyle = c;
       map.lineWidth = w;
       map.beginPath();
@@ -1690,7 +1804,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
       // Navnet er HTML over kartet, så det er skarpt og lesbart. På det store kartet står «Du» ved ditt eget skip.
       const el = tags[used] || (tags[used] = names.appendChild(document.createElement('span')));
       used++;
-      const text = mine ? 'Du' : s.meta.n;
+      const text = mine ? 'You' : s.meta.n;
       if (el.textContent !== text) el.textContent = text;
       const y = p(s.z) / S;
       el.hidden = false;
@@ -1810,7 +1924,7 @@ renderer.setAnimationLoop(() => {
       drawMap(miniMap);
     }
     const big = keys.has('Tab') || mapPinned;
-    $('bigmap').hidden = !big;
+    showBigMap(big);
     if (big && bigMap) drawMap(bigMap);
   } else {
     // Startskjerm: kameraet sirkler rolig rundt den største øya.
@@ -1831,6 +1945,7 @@ renderer.setAnimationLoop(() => {
     b.mesh.rotation.z = Math.cos(t * 0.9 + b.phase) * 0.15;
   }
 
+  updateBottles(state.joined ? myShip() : null, t);
   for (const m of state.mines.values()) {
     m.group.position.y = waveHeight(m.x, m.z, t) + 0.5;
     m.group.rotation.x = Math.sin(t * 1.3 + m.phase) * 0.18;

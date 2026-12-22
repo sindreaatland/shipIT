@@ -16,19 +16,13 @@ export function drawPortrait(canvas, p) {
   for (let i = 0; i < S * 5; i++) if ((i + ((i / S) | 0)) % 2) box(shade(p.bg, 1.25), i % S, (i / S) | 0, 1, 1); // rutete lys øverst
 
   // Hår bak hodet
-  if (p.style === 'long' || p.style === 'wild') box(hair2, 5, 6, 14, 13);
-  if (p.style === 'wild') for (const [x, y] of [[4, 5], [3, 9], [4, 13], [19, 5], [20, 9], [19, 13], [8, 2], [12, 1], [16, 2]]) box(p.hair, x, y, 2, 4);
+  if (p.style === 'long') box(hair2, 5, 6, 14, 13);
   if (p.style === 'bun') box(p.hair, 9, 0, 6, 5);
-  if (p.style === 'braid') {
-    for (let y = 10; y < 22; y += 3) {
-      box(p.hair, 17, y, 3, 2);
-      box(hair2, 18, y + 2, 2, 1);
-    }
-  }
 
   // Skuldre og krage
-  box(INK, 2, 19, 20, 5);
-  box(p.coat, 3, 19, 18, 5);
+  const wide = p.broad ? 2 : 0;
+  box(INK, 2 - wide, 19, 20 + wide * 2, 5);
+  box(p.coat, 3 - wide, 19, 18 + wide * 2, 5);
   box(shade(p.coat, 0.72), 3, 21, 4, 3);
   box(shade(p.coat, 0.72), 17, 21, 4, 3);
   box(dark, 9, 17, 6, 4);
@@ -49,25 +43,27 @@ export function drawPortrait(canvas, p) {
   box(hair2, 8, 7, 3, 1);
   box(hair2, 13, 7, 3, 1);
 
-  if (p.style === 'bald') {
-    box(hair2, 6, 8, 1, 5);
-    box(hair2, 17, 8, 1, 5);
-    box(shade(p.skin, 1.12), 9, 5, 3, 1);
+  if (p.style === 'combed') {
+    // Vannkjemmet, med sideskill
+    box(p.hair, 6, 3, 12, 3);
+    box(p.hair, 6, 6, 1, 3);
+    box(hair2, 17, 6, 1, 3);
+    box(shade(p.hair, 1.35), 10, 3, 7, 1);
+    box(dark, 9, 3, 1, 3);
   } else {
     box(p.hair, 6, 3, 12, 3);
     box(p.hair, 6, 5, 2, 5);
     box(hair2, 16, 5, 2, 5);
     box(shade(p.hair, 1.2), 8, 3, 5, 1);
   }
-  if (p.beard === 'full') {
-    box(p.hair, 7, 13, 10, 5);
-    box(hair2, 9, 18, 6, 2);
-    box(shade(p.skin, 0.55), 10, 14, 4, 1);
-  }
-  if (p.beard) box(p.beard === 'full' ? hair2 : p.hair, 8, 12.99 | 0, 8, 1);
   if (p.beard === 'moustache') {
-    box(p.hair, 7, 13, 2, 2);
-    box(p.hair, 15, 13, 2, 2);
+    // Svidd i endene
+    box(p.hair, 8, 12, 8, 1);
+    box(p.hair, 7, 13, 2, 1);
+    box(p.hair, 15, 13, 2, 1);
+    box(INK, 6, 12, 1, 1);
+    box(INK, 17, 12, 1, 1);
+    box('#ff8a3a', 18, 11, 1, 1);
   }
   if (p.glasses) {
     c.strokeStyle = '#ffd34f';
@@ -76,19 +72,40 @@ export function drawPortrait(canvas, p) {
     c.strokeRect(13.5, 8.5, 3, 3);
     box('#ffd34f', 12, 9, 1, 1);
   }
-  if (p.patch) {
-    box(INK, 13, 8, 4, 4);
-    box(INK, 6, 6, 3, 1);
-    box(INK, 9, 7, 5, 1);
+  if (p.star) {
+    // Sjøstjerne i knuten
+    box('#ff8a5a', 14, 0, 1, 5);
+    box('#ff8a5a', 12, 2, 5, 1);
+    box('#ffc08a', 14, 2, 1, 1);
   }
-  if (p.scar) for (const [x, y] of [[8, 11], [9, 12], [9, 13]]) box('#c23a3a', x, y, 1, 1);
+  if (p.crab) {
+    // En liten krabbe holder brillene
+    box('#e8402a', 17, 10, 4, 2);
+    box('#e8402a', 16, 9, 1, 1);
+    box('#e8402a', 21, 9, 1, 2);
+    box('#a82a1c', 17, 12, 1, 1);
+    box('#a82a1c', 20, 12, 1, 1);
+    box('#fff6dc', 18, 9, 1, 1);
+    box('#fff6dc', 20, 9, 1, 1);
+  }
+  if (p.wet) for (const [x, y] of [[4, 6], [5, 14], [19, 4], [8, 16], [3, 17], [20, 16]]) box('#8fe0ea', x, y, 1, 2);
+  if (p.mask) {
+    // Halv sølvmaske
+    box('#d5dee6', 12, 5, 5, 11);
+    box('#98a6b4', 16, 6, 1, 10);
+    box('#f6fbff', 12, 6, 1, 6);
+    box(INK, 14, 9, 2, 2);
+  }
 
-  if (p.hat === 'sou') {
-    // Sydvest
-    box(INK, 4, 4, 16, 2);
-    box('#f2c14e', 4, 3, 16, 2);
-    box('#f2c14e', 7, 0, 10, 4);
-    box('#c8902a', 13, 0, 4, 4);
+  if (p.hat === 'top') {
+    // Flosshatt som ryker litt
+    box(INK, 3, 4, 18, 2);
+    box(INK, 6, 0, 12, 4);
+    box('#2b2338', 7, 0, 10, 4);
+    box(p.trim, 7, 3, 10, 1);
+    box('#5a4a6a', 8, 0, 2, 3);
+    box('#ff8a3a', 15, 0, 1, 1);
+    for (const [x, y] of [[17, 1], [19, 0], [18, 2], [21, 1]]) box('#cfc8d8', x, y, 1, 1);
   } else if (p.hat === 'scarf') {
     box(p.coat, 6, 2, 12, 4);
     box(shade(p.coat, 0.7), 6, 5, 12, 1);
@@ -96,7 +113,14 @@ export function drawPortrait(canvas, p) {
     box(p.trim, 8, 3, 1, 1);
     box(p.trim, 12, 3, 1, 1);
     box(p.trim, 16, 3, 1, 1);
-    box('#ffd34f', 6, 12, 1, 2); // ørering
+    if (p.pencils) {
+      // En blyant bak hvert øre
+      for (const x of [4, 18]) {
+        box('#ffd34f', x, 8, 2, 4);
+        box('#fff6dc', x, 12, 2, 1);
+        box(INK, x, 13, 1, 1);
+      }
+    }
   } else if (p.hat === 'bicorne') {
     box(INK, 2, 3, 20, 3);
     box(p.coat, 3, 2, 18, 3);

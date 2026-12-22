@@ -10,17 +10,17 @@ export const MAX_PLAYERS = 24;
 // Rekkefølgen her er også rekkefølgen i nivå-arrayet (lv) og hurtigtastene i verftet. Nye oppgraderinger
 // legges til sist, så lagrede skip fra før fortsatt stemmer.
 export const UPGRADES = [
-  { key: 'hull', name: 'Skrog', desc: 'Tåler mer, større rambukk', costs: [60, 140, 280, 500, 850] },
-  { key: 'sails', name: 'Seil', desc: 'Raskere og kvikkere', costs: [50, 120, 240, 420, 700] },
-  { key: 'cannons', name: 'Kanoner', desc: 'Flere kanoner per side', costs: [100, 250, 500, 900] },
-  { key: 'power', name: 'Kaliber', desc: 'Mer skade per kule', costs: [70, 160, 320, 560, 900] },
-  { key: 'reload', name: 'Mannskap', desc: 'Raskere lading', costs: [60, 140, 280, 480, 800] },
-  { key: 'range', name: 'Krutt', desc: 'Lengre rekkevidde', costs: [40, 100, 200, 360, 600] },
-  { key: 'repair', name: 'Tømmermann', desc: 'Reparerer skroget raskere', costs: [50, 120, 240, 420, 700] },
+  { key: 'hull', name: 'Hull', desc: 'Tougher, with a bigger ram', costs: [60, 140, 280, 500, 850] },
+  { key: 'sails', name: 'Sails', desc: 'Faster and nimbler', costs: [50, 120, 240, 420, 700] },
+  { key: 'cannons', name: 'Cannons', desc: 'More cannons per side', costs: [100, 250, 500, 900] },
+  { key: 'power', name: 'Calibre', desc: 'More damage per ball', costs: [70, 160, 320, 560, 900] },
+  { key: 'reload', name: 'Crew', desc: 'Faster reloading', costs: [60, 140, 280, 480, 800] },
+  { key: 'range', name: 'Powder', desc: 'Longer range', costs: [40, 100, 200, 360, 600] },
+  { key: 'repair', name: 'Carpenter', desc: 'Repairs the hull faster', costs: [50, 120, 240, 420, 700] },
   // Forråd (`stock`): nivået er hvor mange man har om bord. De kjøpes én og én og brukes opp.
-  { key: 'kegs', name: 'Krutttønne', desc: 'Mine du slipper bak skipet', costs: [40, 40, 40, 40, 40], stock: true },
-  { key: 'oil', name: 'Brennende olje', desc: 'Flammer i kjølvannet ditt', costs: [200], stock: true },
-  { key: 'ship', name: 'Større skute', desc: 'Bedre, men starter på null', costs: [1000, 2500] },
+  { key: 'kegs', name: 'Powder keg', desc: 'A mine dropped astern', costs: [40, 40, 40, 40, 40], stock: true },
+  { key: 'oil', name: 'Burning oil', desc: 'Flames in your wake', costs: [200], stock: true },
+  { key: 'ship', name: 'Bigger ship', desc: 'Better, but starts from zero', costs: [1000, 2500] },
 ];
 export const UPGRADE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B'];
 export const KEGS = UPGRADES.findIndex((up) => up.key === 'kegs');
@@ -38,7 +38,7 @@ export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up
 // Skipsklassen er den siste «oppgraderingen». En ny skute begynner med alle oppgraderinger på null, men
 // er fra første stund litt bedre enn den forrige var fullt oppgradert, og kan oppgraderes ett nivå høyere.
 export const SHIP = UPGRADES.length - 1;
-export const SHIP_CLASSES = ['Korvett', 'Fregatt', 'Galeon'];
+export const SHIP_CLASSES = ['Corvette', 'Frigate', 'Galleon'];
 export const OIL_TIME = 5; // sekunder oljen renner ut, og sekunder hver flekk brenner
 export const MAX_GUNS_PER_DECK = 6;
 // Så mange nivåer er klassen verdt i seg selv: ett mer enn den forrige klassen kunne kjøpe.
@@ -128,28 +128,28 @@ export function mulberry32(seed) {
 
 // Øyene: navn, største radius, form og landskap. Den største står først og har landsbyen på startskjermen.
 const ISLANDS = [
-  ['Søylevågen', 74, 'bay', 'spruce'],
-  ['Skjelettøya', 66, 'claw', 'volcano'],
-  ['Fyrøya', 64, 'long', 'autumn'],
-  ['Papegøyholmen', 56, 'bay', 'palm'],
-  ['Granholmen', 56, 'twin', 'spruce'],
-  ['Stormhella', 50, 'claw', 'mesa'],
-  ['Kanelholmen', 48, 'star', 'autumn'],
-  ['Romvika', 44, 'star', 'palm'],
-  ['Tåkeneset', 44, 'long', 'mesa'],
-  ['Ankerøya', 38, 'twin', 'spruce'],
-  ['Svartstabben', 28, 'round', 'mesa'],
-  ['Krabbøya', 32, 'star', 'sand'],
-  ['Måkeskjær', 26, 'long', 'sand'],
-  ['Hvalbeinøya', 60, 'claw', 'autumn'],
-  ['Perlevika', 54, 'bay', 'palm'],
-  ['Gravholmen', 48, 'twin', 'mesa'],
-  ['Sukkertoppen', 46, 'round', 'volcano'],
-  ['Kobberneset', 44, 'long', 'spruce'],
-  ['Lanternøya', 40, 'star', 'palm'],
-  ['Ulveskjær', 34, 'claw', 'spruce'],
-  ['Solvika', 32, 'bay', 'sand'],
-  ['Smuglerhullet', 28, 'claw', 'mesa'],
+  ['Pillar Bay', 74, 'bay', 'spruce'],
+  ['Skeleton Island', 66, 'claw', 'volcano'],
+  ['Lighthouse Isle', 64, 'long', 'autumn'],
+  ['Parrot Islet', 56, 'bay', 'palm'],
+  ['Spruce Islet', 56, 'twin', 'spruce'],
+  ['Storm Rock', 50, 'claw', 'mesa'],
+  ['Cinnamon Islet', 48, 'star', 'autumn'],
+  ['Rum Cove', 44, 'star', 'palm'],
+  ['Foggy Point', 44, 'long', 'mesa'],
+  ['Anchor Isle', 38, 'twin', 'spruce'],
+  ['Black Stack', 28, 'round', 'mesa'],
+  ['Crab Island', 32, 'star', 'sand'],
+  ['Gull Skerry', 26, 'long', 'sand'],
+  ['Whalebone Isle', 60, 'claw', 'autumn'],
+  ['Pearl Cove', 54, 'bay', 'palm'],
+  ['Grave Islet', 48, 'twin', 'mesa'],
+  ['Sugarloaf', 46, 'round', 'volcano'],
+  ['Copper Point', 44, 'long', 'spruce'],
+  ['Lantern Isle', 40, 'star', 'palm'],
+  ['Wolf Skerry', 34, 'claw', 'spruce'],
+  ['Sunny Cove', 32, 'bay', 'sand'],
+  ['Smuggler’s Hole', 28, 'claw', 'mesa'],
 ];
 
 // Øyene er deterministiske, så server og klient er alltid enige uten å sende dem over nettet.
@@ -227,12 +227,12 @@ export const islandBlockRadius = (isl) => isl.r;
 // Oppdrag: ett om gangen per spiller. `n` er antallet som skal til, `pay` lønnen med en korvett. {n} er
 // antallet og {name} øya i teksten.
 export const MISSIONS = {
-  coins: { text: 'Fisk opp {n} gullmynter', n: 12, pay: 80 },
-  barrels: { text: 'Skyt {n} flytende tønner', n: 5, pay: 100 },
-  merchant: { text: 'Senk {n} handelsskip', n: 2, pay: 200 },
-  navy: { text: 'Senk et marineskip', n: 1, pay: 300 },
-  post: { text: 'Lever brevet på {name}', n: 1, pay: 130 },
-  treasure: { text: 'Finn skatten ved krysset', n: 1, pay: 150 },
+  coins: { text: 'Fish up {n} gold coins', n: 12, pay: 80 },
+  barrels: { text: 'Shoot {n} floating barrels', n: 5, pay: 100 },
+  merchant: { text: 'Sink {n} merchant ships', n: 2, pay: 200 },
+  navy: { text: 'Sink a navy ship', n: 1, pay: 300 },
+  post: { text: 'Deliver the letter to {name}', n: 1, pay: 130 },
+  treasure: { text: 'Find the treasure at the cross', n: 1, pay: 150 },
 };
 
 export const PLAYER_COLORS = [

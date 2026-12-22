@@ -279,16 +279,13 @@ const STYLE = {
   m: { hull: 0x7d5236, upper: 0xa8743f, bottom: 0x4a2c2a, rail: 0xeba352, sail: 0xf9e6a8, wall: 0xb8804c, trim: 0x2f7c80 },
   n: { hull: 0x14203f, upper: 0x1c3560, bottom: 0x3a1f26, rail: 0xd9a03a, sail: 0xfdf4d3, wall: 0x2a4570, trim: 0xe0a92e },
   g: { hull: 0x8c2636, upper: 0xe0a92e, bottom: 0x3a1f26, rail: 0xffd34f, sail: 0xffd75e, wall: 0xa8323a, trim: 0xffe27a },
-  b: { hull: 0x1f1a26, upper: 0x3a2b3a, bottom: 0x3a1f26, rail: 0x8c2636, sail: 0x3a3346, wall: 0x2b2130, trim: 0xc23a3a }, // von Ståls menn
+  b: { hull: 0x1f1a26, upper: 0x3a2b3a, bottom: 0x3a1f26, rail: 0x8c2636, sail: 0x3a3346, wall: 0x2b2130, trim: 0xc23a3a }, // Admiralens menn i historien
 };
 
-// Den som beholdt skatten i historien, har råd til å forgylle skroget.
-const GILT = { ...STYLE.p, belt: 0xf0b83a, upper: 0xb9782a };
-
 // `cannons` er portene i det fargede beltet, `lower` portene på dekket under (bare de største skipene).
-function hullTexture(kind, trim, cannons, lower, gilt) {
-  const st = gilt ? GILT : STYLE[kind];
-  return canvasTexture(`hull${kind}${trim}${cannons}/${lower}${gilt}`, 512, 256, (ctx, W, H) => {
+function hullTexture(kind, trim, cannons, lower) {
+  const st = STYLE[kind];
+  return canvasTexture(`hull${kind}${trim}${cannons}/${lower}`, 512, 256, (ctx, W, H) => {
     const py = (y) => H * (1 - vOf(y));
     const band = (y0, y1, color) => {
       ctx.fillStyle = color;
@@ -364,9 +361,9 @@ function hullTexture(kind, trim, cannons, lower, gilt) {
 }
 
 // Akterspeil med vindusrekke. `lit` gir bare vinduene, til bruk som lyskart.
-function transomTexture(kind, trim, lit, gilt) {
-  const st = gilt ? GILT : STYLE[kind];
-  return canvasTexture(`transom${kind}${trim}${lit}${gilt}`, 256, 256, (ctx, W, H) => {
+function transomTexture(kind, trim, lit) {
+  const st = STYLE[kind];
+  return canvasTexture(`transom${kind}${trim}${lit}`, 256, 256, (ctx, W, H) => {
     const px = (x) => ((x + 2.4) / 4.8) * W;
     const py = (y) => H * (1 - (y - TEX_Y0) / (TEX_Y1 - TEX_Y0));
     const rect = (x0, y0, x1, y1, color) => {
@@ -473,9 +470,9 @@ const SKULL = `
 
 // Seilduk malt i flate toner: lys øverst der duken er stram, mørke folder nedover og en mørk, hakkete kant nederst.
 // `emblem` er merket midt på seilet: 'p' er hodeskalle med korslagte knokler, 'n' er marinens kors og 'g' kongens mynt.
-// `striped` gir gullstriper, som på Rosas røde seil.
-function sailTexture(base, emblem = null, striped = false) {
-  return canvasTexture(`sail${base}${emblem}${striped}`, 128, 128, (ctx) => {
+// `split` er seilet fra slutten på historien: marinens duk på den ene halvdelen, sydd fast med gulltråd.
+function sailTexture(base, emblem = null, split = false) {
+  return canvasTexture(`sail${base}${emblem}${split}`, 128, 128, (ctx) => {
     const tone = (hex, k) => css(new THREE.Color(base).lerp(new THREE.Color(hex), k).getHex());
     ctx.fillStyle = css(base);
     ctx.fillRect(0, 0, 128, 128);
@@ -494,11 +491,17 @@ function sailTexture(base, emblem = null, striped = false) {
     ctx.fillStyle = tone(0x1a1423, 0.55);
     for (let x = 0; x < 128; x += 4) ctx.fillRect(x, 121 - Math.floor(rnd() * 5), 4, 12);
     ctx.fillRect(0, 0, 128, 3);
-    if (striped) {
+    if (split) {
+      ctx.drawImage(sailTexture(STYLE.n.sail).image, 64, 0, 64, 128, 64, 0, 64, 128);
+      ctx.fillStyle = tone(0x1a1423, 0.55);
+      ctx.fillRect(62, 0, 4, 128);
       ctx.fillStyle = '#ffc23a';
-      for (const x of [10, 106]) ctx.fillRect(x, 3, 12, 118);
+      for (let y = 4; y < 122; y += 10) {
+        ctx.fillRect(56, y, 9, 4);
+        ctx.fillRect(63, y + 3, 9, 4);
+      }
     }
-    if (emblem === 'p') {
+    if (emblem === 'p' && !split) {
       const [w, h] = [2.7, 3.4];
       const x0 = 64 - (SKULL[0].length * w) / 2;
       ctx.fillStyle = '#fdf4d3';
@@ -616,6 +619,26 @@ function flagTexture(kind) {
   });
 }
 
+// Flagget fra kapittel 1: stemplet DECEASED, med dødsdatoen strøket over.
+const deceasedTexture = () =>
+  canvasTexture('deceased', 160, 100, (ctx) => {
+    ctx.fillStyle = '#fdf4d3';
+    ctx.fillRect(0, 0, 160, 100);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#c4283a';
+    ctx.fillRect(6, 14, 148, 44);
+    ctx.fillStyle = '#fdf4d3';
+    ctx.fillRect(10, 18, 140, 36);
+    ctx.fillStyle = '#c4283a';
+    ctx.font = 'bold 26px monospace';
+    ctx.fillText('DECEASED', 80, 45, 132);
+    ctx.fillStyle = '#2b1f38';
+    ctx.font = 'bold 20px monospace';
+    ctx.fillText('7 YEARS AGO', 80, 82, 120);
+    ctx.fillStyle = '#c4283a';
+    ctx.fillRect(14, 73, 132, 5);
+  });
+
 // ---------- delte materialer ----------
 
 const MAT = {
@@ -627,10 +650,8 @@ const MAT = {
   nest: toon({ color: 0xc87a3e, side: THREE.DoubleSide }),
   rope: new THREE.LineBasicMaterial({ color: 0x2b1f38 }),
   glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc860).multiplyScalar(2.4) }),
-  redGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff5a30).multiplyScalar(2) }),
-  beam: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc860).multiplyScalar(0.6), vertexColors: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false }),
-  dragon: toon({ color: 0x3fa88a, emissive: 0x06281e }),
-  bunting: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+  silver: toon({ color: 0xd5dee6, emissive: 0x20262e, side: THREE.DoubleSide }),
+  sea: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x35e0c0).multiplyScalar(1.7) }),
 };
 
 // [underkant, overkant, bredde oppe, bredde nede] målt fra dekket ved masten
@@ -674,15 +695,14 @@ export function buildShip(kind, color, lv, won = 0) {
   };
 
   // ----- skrog, akterspeil, dekk og skott -----
-  const gilt = hasTrophy(won, 6);
-  const hullMat = own(toon({ map: hullTexture(kind, trim, upper, lower, gilt), side: THREE.DoubleSide }));
+  const hullMat = own(toon({ map: hullTexture(kind, trim, upper, lower), side: THREE.DoubleSide }));
   add(hullGeometry(), hullMat);
   add(
     transomGeometry(),
     own(
       toon({
-        map: transomTexture(kind, trim, false, gilt),
-        emissiveMap: transomTexture(kind, trim, true, gilt),
+        map: transomTexture(kind, trim, false),
+        emissiveMap: transomTexture(kind, trim, true),
         emissive: 0xffffff,
         emissiveIntensity: 1.6,
         side: THREE.DoubleSide,
@@ -795,10 +815,10 @@ export function buildShip(kind, color, lv, won = 0) {
   const turning = [];
   const braces = [];
   // Piratenes seil har spillerens farge, mørknet mot lilla.
-  const rosas = hasTrophy(won, 3);
-  const cloth = rosas ? 0xc4283a : style.sail ?? new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38).getHex();
-  const plain = own(sailMaterial(sailTexture(cloth, null, rosas)));
-  const marked = kind === 'm' ? plain : own(sailMaterial(sailTexture(cloth, kind, rosas)));
+  const cloth = style.sail ?? new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38).getHex();
+  const plain = own(sailMaterial(sailTexture(cloth)));
+  const marked = kind === 'm' ? plain : own(sailMaterial(sailTexture(cloth, kind)));
+  const main = hasTrophy(won, 4) ? own(sailMaterial(sailTexture(cloth, kind, true))) : marked; // storseilet
   const heads = []; // mastetopper, til stag og flagg
   const nests = []; // utkikkstønner
   masts.forEach((m, mi) => {
@@ -819,7 +839,7 @@ export function buildShip(kind, color, lv, won = 0) {
     m.sails.forEach(([y0, y1, wTop, wBot], i) => {
       const zs = m.z + 0.42;
       yards.push(spar([-wTop / 2 - 0.45, base + y1, 0.14], [wTop / 2 + 0.45, base + y1, 0.14], 0.085, 0.085, 6));
-      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), (mi === 1 && i < 2) || mi === 2 ? marked : plain);
+      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), mi === 1 && i === 0 ? main : (mi === 1 && i < 2) || mi === 2 ? marked : plain);
       mesh.position.set(0, base + (y0 + y1) / 2 - 0.08, zs - m.z - 0.2);
       pivot.add(mesh);
       hoistSquare(mesh, i === 1 || mi === 2 ? 1 : 2, y1 - y0 - 0.15);
@@ -968,12 +988,10 @@ export function buildShip(kind, color, lv, won = 0) {
   add(mergeGeometries(gold.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.gold);
   add(mergeGeometries(glow.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.glow, false);
 
-  // Lasten på gulltransporten, og skatten til den som beholdt den: hauger av gull midtskips og på akterdekket.
-  if (kind === 'g' || gilt) {
+  // Lasten på gulltransporten: hauger av gull midtskips og på akterdekket.
+  if (kind === 'g') {
     const pile = [];
-    const heap = kind === 'g' ? 1 : 1.5;
-    for (const [x, z, r0] of [[1.1, 1.2, 1], [-1.2, 2.2, 1.1], [0.9, -1.9, 0.9], [-1, -1.4, 0.8], [1, -6.6, 0.8], [-1, -7, 0.7], [0, 3.1, 0.9]]) {
-      const r = r0 * heap;
+    for (const [x, z, r] of [[1.1, 1.2, 1], [-1.2, 2.2, 1.1], [0.9, -1.9, 0.9], [-1, -1.4, 0.8], [1, -6.6, 0.8], [-1, -7, 0.7], [0, 3.1, 0.9]]) {
       pile.push(new THREE.ConeGeometry(r, r * 1.1, 7).translate(x, deckAt(z) + r * 0.5, z));
       pile.push(new THREE.IcosahedronGeometry(r * 0.3, 0).translate(x + r * 0.7, deckAt(z) + r * 0.25, z + 0.3));
     }
@@ -1085,89 +1103,45 @@ export function buildShip(kind, color, lv, won = 0) {
   // ----- pynt fra historien -----
   const flags = [flag, ensign, pennant, pennant2];
   if (hasTrophy(won, 0)) {
-    // Solveigs lanterner: på stolper langs rekka, annenhver gul og rød.
-    const posts = [];
-    const lamps = [[], []];
-    for (const sx of [-1, 1]) {
-      for (let i = 0; i < 7; i++) {
-        const z = -7 + i * 2;
-        const [x, y] = [sx * (hullX(tOf(z), railY(tOf(z))) + 0.05), railY(tOf(z))];
-        posts.push(new THREE.BoxGeometry(0.1, 0.9, 0.1).translate(x, y + 0.45, z));
-        posts.push(new THREE.ConeGeometry(0.5, 0.35, 6).translate(x, y + 1.75, z));
-        lamps[i % 2].push(new THREE.CylinderGeometry(0.42, 0.34, 0.75, 6).translate(x, y + 1.22, z));
-      }
-    }
-    add(mergeGeometries(posts.map((g) => g.toNonIndexed())), MAT.dark);
-    lamps.forEach((l, i) => add(mergeGeometries(l), i ? MAT.redGlow : MAT.glow, false));
+    // Flagget med dødsstempelet, under gaffelen.
+    const stamped = add(flagGeo(4, 2.5, 16), waving({ map: deceasedTexture() }, 4), false);
+    stamped.position.set(0, gaff1[1] + 0.9, gaff1[2] - 0.1);
+    flags.push(stamped);
   }
-  let rays = null;
   if (hasTrophy(won, 1)) {
-    // Magnhilds fyrlykt på mesanmasten, med to lyskjegler som går rundt.
-    const [, y, z] = mizzenHead;
-    add(mergeGeometries([new THREE.CylinderGeometry(0.75, 0.55, 0.3, 8).translate(0, y + 0.2, z), new THREE.ConeGeometry(0.85, 0.7, 8).translate(0, y + 1.75, z)]), MAT.gold);
-    add(new THREE.CylinderGeometry(0.5, 0.5, 1.1, 8).translate(0, y + 0.88, z), MAT.glow, false);
-    const cone = (d) => {
-      // Lyset dør ut mot enden av kjeglen.
-      const g = new THREE.CylinderGeometry(0.2, 1.7, 17, 10, 1, true).translate(0, -8.5, 0);
-      const p = g.attributes.position;
-      g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count * 3 }, (_, i) => 1 + p.getY(Math.floor(i / 3)) / 17), 3));
-      return g.rotateZ((d * Math.PI) / 2);
-    };
-    rays = add(mergeGeometries([cone(1), cone(-1)]), MAT.beam, false);
-    rays.receiveShadow = false;
-    rays.position.set(0, y + 0.9, z);
+    // Bettys hammer, spikret utenpå baugen på styrbord side, med hodet over rekka.
+    const t = 0.88;
+    const g = [new THREE.CylinderGeometry(0.15, 0.19, 3.4, 7), new THREE.BoxGeometry(0.9, 0.9, 1.9).translate(0, 1.7, 0), new THREE.CylinderGeometry(0.58, 0.58, 0.25, 8).rotateX(Math.PI / 2).translate(0, 1.7, 1.05)];
+    add(mergeGeometries(g.map((o) => o.toNonIndexed().rotateX(-0.25).translate(-hullX(t, railY(t)) - 0.1, railY(t) + 0.1, zOf(t) + 0.5))), MAT.gold);
   }
   if (hasTrophy(won, 2)) {
-    // Gudruns havdrage strekker hals under baugsprydet.
-    const z0 = zOf(1) + rake(1, 0.8);
-    const y0 = railY(1) - 1.3;
-    const at = (y, z) => [0, y0 + y, z0 + z];
-    const bone = [
-      spar(at(-0.5, -0.4), at(0.1, 1.2), 0.62, 0.55, 7),
-      spar(at(0.1, 1.2), at(1.2, 2.1), 0.55, 0.42, 7),
-      spar(at(1.1, 1.9), at(1.35, 3.0), 0.5, 0.42, 7),
-      new THREE.BoxGeometry(0.72, 0.3, 1.5).translate(0, y0 + 1.45, z0 + 3.5),
-      new THREE.BoxGeometry(0.6, 0.18, 1.2).rotateX(0.3).translate(0, y0 + 0.98, z0 + 3.3),
+    // Gallionsfiguren får et ansikt under baugsprydet, foran blindeseilet, med halv maske og hull til øyet.
+    const z = 11.9;
+    const y = onSprit(z) - 1.35;
+    add(new THREE.SphereGeometry(0.8, 10, 10).scale(0.85, 1.3, 0.75).translate(0, y, z), MAT.gold);
+    add(new THREE.SphereGeometry(0.95, 10, 10, Math.PI / 2, Math.PI / 2).scale(0.85, 1.3, 0.75).translate(0, y, z), MAT.silver);
+    add(mergeGeometries([-1, 1].map((sx) => new THREE.SphereGeometry(0.2, 7, 5).scale(1.3, 0.8, 0.6).translate(sx * 0.34, y + 0.25, z + 0.58 + (sx > 0 ? 0.06 : 0)))), MAT.iron);
+  }
+  const drips = [];
+  if (hasTrophy(won, 3)) {
+    // Akterlanterna med Havets segl. Den drypper oppover.
+    const y = sternTop + 2.1;
+    const z = sternZ - 1.1;
+    const brass = [
+      spar([0, sternTop - 0.3, sternZ], [0, y - 0.75, z], 0.12, 0.1, 6),
+      new THREE.CylinderGeometry(0.95, 0.7, 0.25, 8).translate(0, y - 0.7, z),
+      new THREE.ConeGeometry(1.05, 0.7, 8).translate(0, y + 1.05, z),
+      new THREE.TorusGeometry(0.42, 0.09, 5, 12).translate(0, y, z - 0.85), // seglet
+      new THREE.BoxGeometry(0.12, 0.95, 0.12).translate(0, y, z - 0.85),
     ];
-    for (let i = 0; i < 4; i++) bone.push(new THREE.ConeGeometry(0.16, 0.7, 4).rotateX(-0.7).translate(0, y0 + 0.55 + i * 0.42, z0 + 0.5 + i * 0.4));
-    for (const sx of [-1, 1]) {
-      bone.push(spar([sx * 0.3, y0 + 1.6, z0 + 2.7], [sx * 0.75, y0 + 2.5, z0 + 1.7], 0.15, 0.03, 5));
-      bone.push(new THREE.ConeGeometry(0.5, 1.7, 3).scale(0.25, 1, 1).rotateZ(-sx * 1.1).rotateX(-0.5).translate(sx * 1.05, y0 + 0.5, z0 + 0.6));
+    add(mergeGeometries(brass.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.gold);
+    add(new THREE.CylinderGeometry(0.8, 0.62, 1.35, 8).translate(0, y, z), MAT.sea, false);
+    for (let i = 0; i < 6; i++) {
+      const d = add(new THREE.SphereGeometry(0.24, 6, 5).scale(1, 1.5, 1), MAT.sea, false);
+      d.position.set(Math.cos(i * 2.4) * 0.8, 0, z + Math.sin(i * 2.4) * 0.8);
+      d.userData.y = y + 0.6;
+      drips.push(d);
     }
-    add(mergeGeometries(bone.map((g) => g.toNonIndexed())), MAT.dragon);
-    add(mergeGeometries([-1, 1].map((sx) => new THREE.BoxGeometry(0.12, 0.2, 0.28).translate(sx * 0.38, y0 + 1.62, z0 + 3.15))), MAT.redGlow, false);
-  }
-  if (hasTrophy(won, 4)) {
-    // Von Ståls flagg, skutt i filler, under gaffelen.
-    const m = waving({ map: flagTexture('n'), alphaMap: tornTexture(1), alphaTest: 0.5 }, 2.8);
-    const taken = add(flagGeo(2.8, 1.75, 16), m, false);
-    taken.position.set(0, gaff1[1] + 0.9, gaff1[2] - 0.1);
-    flags.push(taken);
-  }
-  if (hasTrophy(won, 5)) {
-    // Flaggspill fra øyfolket: vimpler i alle farger over hele riggen.
-    const pos = [];
-    const col = [];
-    const tints = [0xe8402a, 0xffd34f, 0x2f9fd8, 0xfdf4d3, 0x35a85a].map((c) => new THREE.Color(c));
-    const line = [sprit1, foreHead, mainHead, mizzenHead, staffTop];
-    let n = 0;
-    for (let i = 0; i < 4; i++) {
-      const [a, b] = [line[i], line[i + 1]];
-      const len = Math.hypot(b[1] - a[1], b[2] - a[2]);
-      const p = (k) => [0, lerp(a[1], b[1], k) - Math.sin(k * Math.PI) * 0.7, lerp(a[2], b[2], k)];
-      const count = Math.floor(len / 1.6);
-      for (let j = 0; j < count; j++) {
-        const [q, r] = [p((j + 0.1) / count), p((j + 0.9) / count)];
-        pos.push(...q, ...r, 0.12, (q[1] + r[1]) / 2 - 1.9, (q[2] + r[2]) / 2);
-        const c = tints[n++ % tints.length];
-        for (let v = 0; v < 3; v++) col.push(c.r, c.g, c.b);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals();
-    add(g, MAT.bunting, false);
   }
 
   return {
@@ -1182,7 +1156,12 @@ export function buildShip(kind, color, lv, won = 0) {
       for (const g of turning) g.rotation.y += (brace - g.rotation.y) * ease;
       aft.rotation.y += (-Math.sin(rel) * 0.55 - aft.rotation.y) * ease * 1.5;
       placeLoose();
-      if (rays) rays.rotation.y = t * 0.9;
+      drips.forEach((d, i) => {
+        // Dråpene renner oppover og krymper til de er borte.
+        const k = (t * 0.45 + i / drips.length) % 1;
+        d.position.y = d.userData.y + k * 3.2;
+        d.scale.setScalar(Math.max(0.01, Math.min(1, k * 6) * (1 - k)));
+      });
       rudder.rotation.y = -steer * 0.6;
       wheel.rotation.z = -steer * 5;
       sails.forEach((o, i) => {
@@ -1212,13 +1191,13 @@ export function buildShip(kind, color, lv, won = 0) {
     // Lyser opp skrog og seil et øyeblikk når skipet blir truffet (k fra 0 til 1).
     flash(k) {
       hullMat.emissive.setRGB(k, k * 0.8, k * 0.65);
-      plain.emissiveIntensity = marked.emissiveIntensity = SAIL_GLOW + k * 0.7;
+      plain.emissiveIntensity = marked.emissiveIntensity = main.emissiveIntensity = SAIL_GLOW + k * 0.7;
     },
     // 0 er helt, 1 har kulehull i seilene, 2 har seilene i filler.
     setDamage(level) {
       if (level === damage) return;
       damage = level;
-      for (const m of new Set([plain, marked])) {
+      for (const m of new Set([plain, marked, main])) {
         m.alphaMap = level ? tornTexture(level) : null;
         m.alphaTest = level ? 0.5 : 0;
         m.needsUpdate = true;

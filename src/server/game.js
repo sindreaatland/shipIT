@@ -34,11 +34,11 @@ const RESPAWN_TIME = 5;
 const NPC_RESPAWN_TIME = 20;
 const WANTED_SCORE = 150;
 const NPC_TYPES = {
-  m: { name: 'Handelsskip', lv: [2, 0, 0, 0, 0, 0], reward: 120, count: 11 },
+  m: { name: 'Merchant ship', lv: [2, 0, 0, 0, 0, 0], reward: 120, count: 11 },
   // En korvett til å begynne med. Den ruster opp og bytter til større skute i takt med piratene.
-  n: { name: 'Marinen', lv: [3, 2, 0, 3, 1, 2], reward: 300, count: 5 },
+  n: { name: 'Navy', lv: [3, 2, 0, 3, 1, 2], reward: 300, count: 5 },
   // Gulltransporten: én om gangen, tungt bevæpnet, og bare farlig for den som angriper den.
-  g: { name: 'Gulltransport', lv: [4, 0, 3, 3, 2, 3, 0, 0, 0, 2], reward: 1500, count: 0, respawn: 240 },
+  g: { name: 'Gold transport', lv: [4, 0, 3, 3, 2, 3, 0, 0, 0, 2], reward: 1500, count: 0, respawn: 240 },
   // Navngitte fiender i historien. De venter på én bestemt spiller og bryr seg ikke om andre som er i fred.
   b: { name: '', lv: [], reward: 100, count: 0 },
 };
@@ -52,14 +52,15 @@ const NAVY_GRUDGE = 60; // sekunder den husker hvem som angrep
 const COMBAT = 6; // de seks første oppgraderingene (skrog … krutt) er dem marinen ruster opp
 const GOLD_FIRST = 75; // sekunder før den første gulltransporten legger ut
 const GOLD_CHESTS = 30; // kister som flyter opp når den synker
-const MISSION_PAUSE = 5; // sekunder mellom to oppdrag
-const STORY_PAUSE = 2.5; // kortere pause mellom stegene i historien
+const STORY_START = 5; // sekunder før historien begynner
+const STORY_PAUSE = 2.5; // sekunder mellom stegene
+const GALLEON = 2; // skipsklassen historien krever til slutt
 const CHASE_AFTER = 120; // så langt må man ha seilt før forfølgerne dukker opp
 const CHASE_SIGHT = 700;
 const CHASE_SOFT = 1.6; // forfølgerne tåler så mye mindre enn andre skip med samme utstyr
-const RICH_SIGHT = 330; // så langt unna ser marinen gullet på dekk hos den som beholdt skatten
+const CHASE_WAIT = 15; // sekunder før de dukker opp når steget ikke er en seiltur
+const BOTTLE_TARGET = 12; // flaskeposter i sjøen, hver med et oppdrag
 const MAX_PALS = 50;
-const MISSION_SKIP = 15; // sekunder mellom hver gang man kan bytte oppdrag
 const MINE_ARM = 1.5; // sekunder før en krutttønne er skarp
 const MINE_LIFE = 90;
 const MINE_BLAST = 9;
@@ -101,6 +102,7 @@ export class Game {
     this.balls = [];
     this.coins = new Map();
     this.barrels = new Map();
+    this.bottles = new Map();
     this.mines = new Map();
     this.oil = []; // brennende flekker: { x, z, r, until, owner }
     this.npcRespawns = [];
@@ -115,6 +117,7 @@ export class Game {
     this.windHold = 0;
     for (let i = 0; i < COIN_TARGET; i++) this.spawnCoin();
     for (let i = 0; i < BARREL_TARGET; i++) this.spawnBarrel();
+    for (let i = 0; i < BOTTLE_TARGET; i++) this.spawnBottle();
     for (const kind of Object.keys(NPC_TYPES)) {
       for (let i = 0; i < NPC_TYPES[kind].count; i++) this.spawnNpc(kind);
     }
@@ -168,6 +171,13 @@ export class Game {
     this.events.push(['c+', c.id, c.x, c.z, c.v]);
   }
 
+  spawnBottle() {
+    const p = this.freeSpot(6);
+    const b = { id: this.nextId++, x: r1(p.x), z: r1(p.z) };
+    this.bottles.set(b.id, b);
+    this.events.push(['f+', b.id, b.x, b.z]);
+  }
+
   spawnBarrel() {
     const p = this.freeSpot(10);
     const b = { id: this.nextId++, x: r1(p.x), z: r1(p.z) };
@@ -212,9 +222,10 @@ export class Game {
       dead: false,
       respawnAt: 0,
       ai: null,
-      mission: null,
-      missionAt: this.time + MISSION_PAUSE, // da kommer neste oppdrag
-      skipAt: 0,
+      mission: null, // steget i historien
+      missionAt: this.time + STORY_START, // da kommer neste steg
+      task: null, // et vanlig oppdrag, fisket opp som flaskepost
+      lastTask: '',
       story: savedStory(), // hvor langt spilleren er kommet i historien, og valgene underveis
       uid: '', // nøkkelen til spilleren. Hemmelig, så den sendes aldri ut
       pals: new Set(), // `uid` til dem skipet vil være alliert med. Vil begge, er de allierte
@@ -222,7 +233,6 @@ export class Game {
       leg: 0, // avstanden til målet da seilturen begynte
       met: '', // turen forfølgerne sist dukket opp på
       hunted: 0, // så langt unna ser marinen spilleren uansett hvor ettersøkt hen er
-      side: false, // tar et annet oppdrag mens historien venter
       latchL: false,
       latchR: false,
       latchF: false,
@@ -466,8 +476,8 @@ export class Game {
   }
 
   // En fiende i historien som bare er ute etter spilleren `s`.
-  makeFoe(s, name, lv, pos, ai) {
-    const foe = this.makeShip('b', name, lv, 0, pos);
+  makeFoe(s, name, lv, pos, ai, color = 0) {
+    const foe = this.makeShip('b', name, lv, color, pos);
     foe.ai = { wx: pos.x, wz: pos.z, until: 0, aggro: 0, aggroUntil: 0, back: 0, escort: 0, flee: false, prey: s.id, ...ai };
     s.foes.push(foe.id);
     return foe;
@@ -490,12 +500,13 @@ export class Game {
   // Forfølgerne ligger på lur foran spilleren, litt til hver sin side. De følger utviklingen til skuta.
   ambush(s, step) {
     const m = s.mission;
-    const ahead = Math.atan2(m.x - s.x, m.z - s.z);
+    const ahead = m.r ? Math.atan2(m.x - s.x, m.z - s.z) : s.rot;
     const lv = UPGRADES.map((_, i) => (i < COMBAT ? Math.floor(s.lv[i] / 2) : i === SHIP ? s.lv[i] : 0));
     step.chase.ships.forEach((name, n) => {
       let p = null;
       for (let i = 0; i < 80 && !p; i++) {
-        const a = ahead + (n % 2 ? -1 : 1) * rand(0.2, 0.7 + i * 0.05);
+        // Ved kanten av verden er det kanskje ikke plass foran. Da duger alle retninger.
+        const a = i < 30 ? ahead + (n % 2 ? -1 : 1) * rand(0.2, 0.7 + i * 0.05) : rand(-Math.PI, Math.PI);
         const d = rand(150, 190);
         const q = { x: s.x + Math.sin(a) * d, z: s.z + Math.cos(a) * d };
         if (Math.max(Math.abs(q.x), Math.abs(q.z)) > WORLD - 30) continue;
@@ -506,47 +517,52 @@ export class Game {
     this.events.push(['t', s.id, m]);
   }
 
-  // Historien går foran til den er ferdig, men spilleren kan ta en pause fra den med et annet oppdrag.
+  // Historien fortsetter der den var til den er ferdig.
   nextMission(s) {
     this.callOff(s);
+    s.hunted = 0;
+    if (STORY[s.story.i]?.k === 'galleon' && s.st.cls >= GALLEON) s.story.i++;
     const ended = s.story.i >= STORY.length;
-    s.hunted = ended && s.story.picks.includes('behold') ? RICH_SIGHT : 0;
-    if (s.side || ended) this.newMission(s);
+    if (ended) Object.assign(s, { mission: null, missionAt: Infinity });
     else this.storyMission(s);
   }
 
   storyMission(s) {
-    const { i, have, picks, via, lost } = s.story;
+    const { i, have, picks, lost } = s.story;
     const m = { st: i, pk: picks };
-    if (via) m.via = via;
     if (lost) m.lost = 1;
     const step = storyStep(m);
     Object.assign(m, { k: step.k, n: step.n || 1, have, pay: step.pay });
     if (step.k === 'go') {
       const o = this.islands.find((isl) => isl.name === step.to);
       Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26 });
-      s.leg = Math.hypot(o.x - s.x, o.z - s.z);
-      s.hunted = step.hunted || 0;
-      // Den som seiler jevnt godt rett mot målet, rekker det med litt å gå på.
-      if (step.haste) Object.assign(m, { bonus: step.haste, until: r1(this.time + 12 + s.leg / (s.st.maxSpeed * 0.8)) });
     } else if (step.k === 'treasure') {
       const p = lost || this.spotNear(step.at);
       Object.assign(m, { x: r1(p.x), z: r1(p.z), r: 14 });
     } else if (step.k === 'hunt') {
       const p = this.spotNear(step.at);
-      m.ship = this.makeFoe(s, step.ship.name, step.ship.lv, p, { home: p, soft: step.ship.soft }).id;
+      const { name, lv, soft, mirror } = step.ship;
+      // Speilbildet er en galeon i spillerens farge, som følger utviklingen til skuta.
+      const like = UPGRADES.map((_, n) => (n < COMBAT ? Math.floor(s.lv[n] * 0.7) : n === SHIP ? GALLEON : 0));
+      m.ship = this.makeFoe(s, name, mirror ? like : lv, p, { home: p, soft }, mirror ? s.color : 0).id;
     }
+    s.leg = m.r ? Math.hypot(m.x - s.x, m.z - s.z) : 0;
+    s.stepAt = this.time;
+    s.hunted = step.hunted || 0;
+    // Den som seiler jevnt godt rett mot målet, rekker det med litt å gå på.
+    if (step.haste) Object.assign(m, { bonus: step.haste, until: r1(this.time + 12 + s.leg / (s.st.maxSpeed * 0.8)) });
     s.mission = m;
     this.events.push(['q', s.id, { ...m }]);
   }
 
-  newMission(s) {
-    const last = s.mission?.k;
+  // De vanlige oppdragene ligger i flaskepost og går ved siden av historien. De er alltid av en annen type enn
+  // steget i den.
+  newTask(s) {
+    const last = s.lastTask;
     const far = this.islands.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
-    const kinds = Object.keys(MISSIONS).filter((k) => k !== last && (k !== 'navy' || s.score >= 4 * WANTED_SCORE) && (k !== 'post' || far.length));
+    const kinds = Object.keys(MISSIONS).filter((k) => k !== last && k !== s.mission?.k && (k !== 'navy' || s.score >= 4 * WANTED_SCORE) && (k !== 'post' || far.length));
     const k = kinds[Math.floor(Math.random() * kinds.length)];
     const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay };
-    if (s.side) m.side = 1; // historien venter
     if (k === 'post') {
       const o = far[Math.floor(Math.random() * far.length)];
       Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26, name: o.name });
@@ -557,16 +573,19 @@ export class Game {
     }
     // Lange turer betaler bedre, og større skuter får større oppdrag.
     if (m.r) m.pay += Math.hypot(m.x - s.x, m.z - s.z) * 0.12;
-    // Øyfolket betaler ekstra til den som ga dem skatten.
-    if (s.story.picks.includes('del')) m.pay *= 1.25;
     m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls)) / 10) * 10;
-    s.mission = m;
+    s.task = m;
+    s.lastTask = k;
     this.events.push(['q', s.id, { ...m }]);
   }
 
+  // Det samme kan telle både i historien og i oppdraget ved siden av.
   progress(s, k) {
-    const m = s.mission;
-    if (!m || m.done || m.k !== k) return;
+    for (const m of [s.mission, s.task]) if (m?.k === k) this.advance(s, m);
+  }
+
+  advance(s, m) {
+    if (m.done) return;
     const story = m.st !== undefined;
     if (++m.have < m.n) {
       if (story) s.story.have = m.have;
@@ -575,15 +594,14 @@ export class Game {
     }
     if (this.time <= m.until) m.pay += m.bonus;
     this.events.push(['q', s.id, { ...m }, 1]);
-    s.missionAt = this.time + (story ? STORY_PAUSE : MISSION_PAUSE);
     m.done = true;
     if (story) {
+      s.missionAt = this.time + STORY_PAUSE;
       if (m.lost) s.story.lost = null;
-      else if (m.via) s.story.via = '';
       else s.story.i++;
       s.story.have = 0;
       this.callOff(s);
-    } else s.side = false; // tilbake til historien
+    }
     if (m.pay) this.addGold(s, m.pay);
     s.dirty = true;
   }
@@ -598,7 +616,7 @@ export class Game {
     if (o.gold > 0) this.addGold(s, o.gold);
     else s.gold += o.gold || 0;
     s.story.picks = [...s.story.picks, o.flag];
-    s.story.via = o.via || '';
+    if (o.repair) s.hp = s.st.maxHp;
     s.dirty = true;
     this.nextMission(s);
   }
@@ -606,29 +624,41 @@ export class Game {
   updateMissions() {
     for (const s of this.ships.values()) {
       if (s.kind !== 'p' || s.dead) continue;
-      const m = s.mission;
-      if (!m || m.done) {
-        if (this.time >= s.missionAt) this.nextMission(s);
-      } else if (m.r) {
-        const d = Math.hypot(m.x - s.x, m.z - s.z);
-        if (d < m.r) this.progress(s, m.k);
-        else if (m.k === 'go' && s.met !== `${m.st}` && s.leg - d > CHASE_AFTER && d > m.r + 150) {
-          s.met = `${m.st}`;
-          const step = storyStep(m);
-          if (step.chase) this.ambush(s, step);
-        }
+      if ((!s.mission || s.mission.done) && this.time >= s.missionAt) this.nextMission(s);
+      if (s.st.cls >= GALLEON) this.progress(s, 'galleon');
+      this.updateChase(s);
+      for (const m of [s.mission, s.task]) {
+        if (m?.r && !m.done && Math.hypot(m.x - s.x, m.z - s.z) < m.r) this.advance(s, m);
+      }
+      if (s.task && !s.task.done) continue;
+      for (const b of this.bottles.values()) {
+        if ((b.x - s.x) ** 2 + (b.z - s.z) ** 2 > 81) continue;
+        this.bottles.delete(b.id);
+        this.events.push(['f-', b.id, s.id]);
+        this.newTask(s);
+        break;
       }
     }
   }
 
-  // Liker man ikke oppdraget, kan man be om et annet. Midt i historien veksler man mellom den og andre oppdrag,
-  // og veien tilbake til historien er alltid åpen.
-  skipMission(id) {
+  // Forfølgerne dukker opp et stykke ut i seilturen, eller etter en stund når steget er noe annet.
+  updateChase(s) {
+    const m = s.mission;
+    if (!m || m.done || m.lost || s.met === `${m.st}`) return;
+    const step = storyStep(m);
+    if (!step.chase) return;
+    const d = Math.hypot(m.x - s.x, m.z - s.z);
+    if (m.r ? s.leg - d < CHASE_AFTER || d < m.r + 150 : m.k === 'choice' || this.time < s.stepAt + CHASE_WAIT) return;
+    s.met = `${m.st}`;
+    this.ambush(s, step);
+  }
+
+  // Liker man ikke oppdraget, kan man kaste det og fiske opp et annet. Historien kan ikke kastes.
+  dropTask(id) {
     const s = this.ships.get(id);
-    if (!s || s.dead || !s.mission || s.mission.done || (this.time < s.skipAt && !s.side)) return;
-    s.skipAt = this.time + MISSION_SKIP;
-    s.side = !s.side && s.story.i < STORY.length;
-    this.nextMission(s);
+    if (!s?.task || s.task.done) return;
+    this.events.push(['q', s.id, { ...s.task }, 2]);
+    s.task = null;
   }
 
   meta(s) {
@@ -650,6 +680,7 @@ export class Game {
       ships: [...this.ships.values()].map((s) => this.meta(s)),
       coins: [...this.coins.values()].map((c) => [c.id, c.x, c.z, c.v]),
       barrels: [...this.barrels.values()].map((b) => [b.id, b.x, b.z]),
+      bottles: [...this.bottles.values()].map((b) => [b.id, b.x, b.z]),
       mines: [...this.mines.values()].map((m) => [m.id, m.x, m.z, m.owner]),
       oil: this.oil.map((o) => [o.x, o.z, o.r, r2(o.until - this.time)]),
     };
@@ -1082,7 +1113,7 @@ export class Game {
       if (s.kind === 'b') {
         // Uansett hvem som senker fienden, er steget i historien gjort.
         const prey = this.ships.get(s.ai.prey);
-        if (prey) this.progress(prey, 'hunt');
+        if (prey?.mission?.ship === s.id) this.progress(prey, 'hunt');
       } else this.npcRespawns.push({ at: this.time + (NPC_TYPES[s.kind].respawn ?? NPC_RESPAWN_TIME), kind: s.kind });
       if (s.kind === 'g') {
         // Lasten flyter opp i en ring rundt vraket, fritt fram for alle.
@@ -1136,6 +1167,7 @@ export class Game {
       this.spawnTimer = 0;
       if (this.coins.size < COIN_TARGET) this.spawnCoin();
       if (this.barrels.size < BARREL_TARGET) this.spawnBarrel();
+      if (this.bottles.size < BOTTLE_TARGET) this.spawnBottle();
     }
     if ((this.refitTimer += dt) >= NAVY_REFIT) {
       this.refitTimer = 0;
