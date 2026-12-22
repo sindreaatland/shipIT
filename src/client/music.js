@@ -1,31 +1,44 @@
-// Bakgrunnsmusikk fra serveren. Cloudflare tar maks 25 MiB per fil, så musikken ligger som biter
-// (public/music/theme-1.mp3, theme-2.mp3 … laget med scripts/split-music.mjs) som spilles etter
-// hverandre i løkke.
+// Bakgrunnsmusikk i løkke (laget med scripts/make-music.py). Hele fila hentes før den spilles, for
+// Safari spiller bare lydfiler rett fra servere som kan sende dem i biter, og det gjør ikke Cloudflare.
 const el = new Audio();
 el.volume = 0.35;
+el.loop = true;
 
-let part = 0;
+let started = false;
+let loading = null;
 let on = localStorage.getItem('music') !== 'off';
 
-function load(n) {
-  part = n;
-  el.src = `/music/theme-${n}.mp3`;
-  if (on) el.play().catch(() => {});
+function load() {
+  loading ||= fetch('/music/sjovise.m4a')
+    .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(res.status)))
+    .then((data) => {
+      el.src = URL.createObjectURL(new Blob([data], { type: 'audio/mp4' }));
+    })
+    .catch(() => (loading = null)); // prøver igjen neste gang musikken slås på
+  return loading;
 }
-el.addEventListener('ended', () => load(part + 1));
-// Finnes ikke neste bit, er musikken slutt: start forfra. Mangler første bit, er det ingen musikk.
-el.addEventListener('error', () => part > 1 && load(1));
+if (on) load();
+
+async function play() {
+  await load();
+  if (!started || !on || !el.src || !el.paused) return;
+  // Ble fila ferdig for lenge etter klikket, sier nettleseren nei. Da starter musikken ved neste trykk.
+  el.play().catch(() => {
+    for (const type of ['pointerup', 'keydown']) addEventListener(type, play, { once: true });
+  });
+}
 
 // Kalles når spillet starter (etter et klikk, ellers nekter nettleseren å spille av).
 export function initMusic() {
-  if (!part) load(1);
+  started = true;
+  play();
   return on;
 }
 
 export function toggleMusic() {
   on = !on;
   localStorage.setItem('music', on ? 'on' : 'off');
-  if (on) el.play().catch(() => {});
+  if (on) play();
   else el.pause();
   return on;
 }

@@ -110,14 +110,15 @@ høykant og på tvers.
 
 ## Musikk
 
-Bakgrunnsmusikken ligger ikke i repoet. Cloudflare tar maks 25 MiB per fil, så en MP3 deles i biter
-som spillet spiller etter hverandre i løkke:
+Bakgrunnsmusikken er en original sjøvise som lages med kode (krever Python med numpy og scipy, og macOS for `afconvert`):
 
 ```bash
-node scripts/split-music.mjs sti/til/musikk.mp3
+python3 scripts/make-music.py sjovise.wav
 ```
 
-Bitene havner i `public/music/` (utelatt fra git) og følger med ved neste `npm run deploy`.
+```bash
+afconvert -f m4af -d aac -b 128000 -q 127 sjovise.wav public/music/sjovise.m4a
+```
 
 ## Test
 
