@@ -180,6 +180,8 @@ export class Game {
       z: pos.z,
       rot: rand(-Math.PI, Math.PI),
       speed: 0,
+      slip: 0, // fart sidelengs, mot babord
+      yaw: 0, // hvor fort skipet dreier
       hp: st.maxHp,
       gold: 0,
       score: 0,
@@ -494,7 +496,7 @@ export class Game {
   snapshot() {
     const s = [];
     for (const o of this.ships.values()) {
-      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground, this.time < o.burnUntil ? 1 : 0]);
+      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground, this.time < o.burnUntil ? 1 : 0, r2(o.input.th)]);
     }
     const msg = { t: 's', time: Math.round(this.time * 1000) / 1000, w: r2(this.wind), s, e: this.events };
     this.events = [];
@@ -508,15 +510,23 @@ export class Game {
     let target = th >= 0 ? st.maxSpeed * th * windFactor(s.rot, this.wind) : st.maxSpeed * 0.35 * th;
     // På grunn står skipet fast og kommer bare løs samme vei som det kom.
     if (s.aground) target = s.aground > 0 ? Math.min(target, 0) : Math.max(target, 0);
-    const acc = target > s.speed ? 5 : 4;
+    // Skipet er tungt: det glir lenge når seilene reves, men bremser hardere når seilene bakkes.
+    const acc = target > s.speed ? 5 : th < 0 ? 4 : 2.6;
     s.speed += clamp(target - s.speed, -acc * dt, acc * dt);
     // Roret biter dårligere uten fart, men skipet kan alltid snu litt, unntatt når det står på grunn.
     const bite = s.aground ? 0 : 0.35 + 0.65 * Math.min(1, Math.abs(s.speed) / (st.maxSpeed * 0.5));
-    s.rot = wrap(s.rot + s.input.tu * st.turn * bite * dt);
+    // Dreiningen bygger seg opp og dør ut igjen, og i svingen vil skipet fortsette dit det var på vei: det
+    // skrenser sidelengs til kjølen får tak. Store skuter skrenser lengst.
+    s.yaw = s.aground ? 0 : s.yaw + (s.input.tu * st.turn * bite - s.yaw) * (1 - Math.exp(-dt * 5));
+    const turn = s.yaw * dt;
+    s.rot = wrap(s.rot + turn);
+    const slip = s.slip * Math.cos(turn) - s.speed * Math.sin(turn);
+    s.speed += s.slip * Math.sin(turn) * 0.5;
+    s.slip = slip * Math.exp((-dt * 2.1) / st.size);
     const fx = Math.sin(s.rot);
     const fz = Math.cos(s.rot);
-    s.x += fx * s.speed * dt;
-    s.z += fz * s.speed * dt;
+    s.x += (fx * s.speed + fz * s.slip) * dt;
+    s.z += (fz * s.speed - fx * s.slip) * dt;
 
     // Øyer: test baug, midt og akter som tre sirkler. Skipet som renner inn i stranda setter seg fast.
     let hit = false;
@@ -536,6 +546,7 @@ export class Game {
       }
     }
     if (hit) {
+      s.slip = 0;
       if (!s.aground && Math.abs(s.speed) > 0.5) s.aground = Math.sign(s.speed);
       if (s.speed * s.aground >= 0) s.speed = 0;
     } else if (!near) {
@@ -588,8 +599,10 @@ export class Game {
 
         // Farten skipene møtes med langs støtretningen. Lette dytt og skip som ligger og gnisser
         // mot hverandre gir ingen skade, og NPC-er skader ikke hverandre.
-        const va = (fa.x * nx + fa.z * nz) * a.speed;
-        const vb = -(fb.x * nx + fb.z * nz) * b.speed;
+        const va = (fa.x * nx + fa.z * nz) * a.speed + (fa.z * nx - fa.x * nz) * a.slip;
+        const vb = -(fb.x * nx + fb.z * nz) * b.speed - (fb.z * nx - fb.x * nz) * b.slip;
+        a.slip *= 0.8;
+        b.slip *= 0.8;
         const closing = va + vb;
         // Den som presser på mister farten, så et nytt støt krever ny fart: man kan ikke ligge og
         // skyve på et skip og skade det hvert sekund.
@@ -856,7 +869,7 @@ export class Game {
     s.x = p.x;
     s.z = p.z;
     s.rot = rand(-Math.PI, Math.PI);
-    s.speed = 0;
+    s.speed = s.slip = s.yaw = 0;
     s.hp = s.st.maxHp;
     s.reloadL = s.reloadR = s.reloadF = s.reloadB = s.reloadM = 0;
     s.burnUntil = s.oilUntil = 0;

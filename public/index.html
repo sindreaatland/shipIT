@@ -79,8 +79,9 @@
   #hp.burn + #hptext { color: #ffb070; }
 
   #wind { position: absolute; left: 14px; top: 114px; width: 220px; display: flex; align-items: center; gap: 12px; padding: 7px 12px; }
-  #windarrow { flex: none; width: 34px; height: 34px; }
-  #windarrow svg { display: block; width: 100%; height: 100%; }
+  #windring { position: relative; flex: none; width: 54px; height: 54px; margin: -2px 0; }
+  #windarrow, #windship { position: absolute; inset: 0; }
+  #windring svg { display: block; width: 100%; height: 100%; }
   #wind h3 { margin: 0; }
   #windname { font-size: 22px; line-height: 1; }
   #windpct { font-size: 16px; color: var(--muted); }
@@ -177,14 +178,26 @@
   .side { width: 120px; text-align: center; color: var(--muted); pointer-events: auto; cursor: pointer; touch-action: none; }
   .side b, .pad { display: none; }
   #minecount { font-style: normal; color: var(--gold); }
-  body:not(.touch) #mine { width: 106px; }
+  #oilname { font-style: normal; color: #ff9a4a; }
+  #mine [hidden] { display: none; }
+  body:not(.touch) #mine { width: auto; min-width: 78px; white-space: nowrap; }
   body.touch #mine { position: relative; }
+  /* Med begge deler om bord står oljen som et merke på knappen, slik antallet tønner gjør. */
+  body.touch #mine.both #oilname { position: absolute; left: -5px; top: -14px; padding: 1px 5px; font-size: 15px; line-height: 1;
+    color: #2a1a05; background: #ff9a4a; }
   body.touch #minecount { position: absolute; right: -5px; top: -8px; padding: 1px 5px; font-size: 15px; line-height: 1;
     color: #2a1a05; background: var(--gold); }
   .side .bar { height: 10px; margin-top: 4px; }
   .side .bar > div { background: var(--gold-dim); transition: none; }
   .side.chase { width: 78px; }
   @media (max-width: 1240px) { .side.chase { width: 44px; } .side.chase span { display: none; } }
+  /* Smalt vindu: bare antallet tønner, og en dråpe når det er olje om bord. */
+  @media (max-width: 1240px) {
+    body:not(.touch) #mine { min-width: 44px; }
+    body:not(.touch) #oilname { display: inline-block; width: 9px; height: 9px; margin: 0 4px; font-size: 0; background: #ff9a4a;
+      border-radius: 0 50% 50% 50%; transform: rotate(45deg); vertical-align: middle; }
+    body:not(.touch) #oilname[hidden] { display: none; }
+  }
   @media (max-width: 1100px) { .side { width: 104px; } }
   .side[hidden] { display: none; }
   .side.ready { color: var(--text); }
@@ -245,7 +258,7 @@
     #hptext { font-size: 14px; }
     #wind { left: 8px; top: 84px; width: 150px; gap: 8px; padding: 4px 9px; }
     #wind h3 { display: none; }
-    #windarrow { width: 26px; height: 26px; }
+    #windring { width: 38px; height: 38px; margin: -3px 0; }
     #windname { font-size: 17px; }
     #windpct { font-size: 14px; }
     #mission { left: 8px; top: 138px; width: 150px; padding: 4px 9px 5px; }
@@ -302,7 +315,7 @@
      høyre til styrbord, og seilene heises og reves i midten. */
   body.touch #hud kbd { display: none; }
   body.touch #helm { left: 8px; right: 8px; bottom: 8px; transform: none; display: grid; gap: 8px; align-items: stretch;
-    grid-template: "left bow oil mine aft right" 56px "steerl sails sails sails sails steerr" 60px / 76px 1fr 1fr 1fr 1fr 76px;
+    grid-template: "left bow mine mine aft right" 56px "steerl sails sails sails sails steerr" 60px / 76px 1fr 1fr 1fr 1fr 76px;
     padding: 0; font-size: 16px; background: none; border: 0; box-shadow: none; }
   body.touch .pad, body.touch .side, body.touch #sailmid { display: grid; place-content: center; width: auto; padding: 2px 6px;
     color: var(--text); background: rgba(10, 26, 44, 0.72); border: 2px solid var(--edge); border-radius: 0;
@@ -315,7 +328,7 @@
   body.touch .side.ready b { color: var(--gold); }
   body.touch .side .bar { width: 56px; height: 8px; margin: 3px auto 0; }
   body.touch .side.chase span { display: inline; }
-  #left { grid-area: left; } #right { grid-area: right; } #bow { grid-area: bow; } #aft { grid-area: aft; } #mine { grid-area: mine; } #oil { grid-area: oil; }
+  #left { grid-area: left; } #right { grid-area: right; } #bow { grid-area: bow; } #aft { grid-area: aft; } #mine { grid-area: mine; }
   @media (orientation: portrait) {
     body.touch #helm { gap: 6px; }
     body.touch .side.chase { padding: 2px 0; letter-spacing: 0; }
@@ -330,7 +343,7 @@
   body.touch #minimap canvas { width: 104px; height: 104px; }
   /* Telefonen på tvers: knappene i hjørnene, seil og verft i midten, kartet oppe til venstre. */
   @media (orientation: landscape) {
-    body.touch #helm { grid-template: "left oil . . . . . mine right" 56px "steerl . . bow sails aft . . steerr" 60px
+    body.touch #helm { grid-template: "left . . . . . . mine right" 56px "steerl . . bow sails aft . . steerr" 60px
       / 76px 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px 76px; }
     body.touch #shopbtn { left: 50%; right: auto; bottom: 76px; transform: translateX(-50%); width: auto; padding: 6px 22px; }
     body.touch #wind { left: 166px; top: 8px; }
@@ -362,7 +375,7 @@
   </div>
 
   <div id="wind" class="panel">
-    <div id="windarrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon fill="#eaf6ff" points="8.5,0 15,7 11,7 11,17 6,17 6,7 2,7"/></svg></div>
+    <div id="windring"><div id="windarrow"><svg viewBox="0 0 48 48"><g fill="none" stroke-width="5"><path stroke="#2d5674" d="M6.0 32.8A20 20 0 0 1 24.0 4.0M24.0 4.0A20 20 0 0 1 42.0 32.8"/><path stroke="#ff7a5c" d="M31.5 42.5A20 20 0 0 1 16.5 42.5"/><path stroke="#7be07a" d="M41.3 34.0A20 20 0 0 1 34.0 41.3M14.0 41.3A20 20 0 0 1 6.7 34.0"/></g><polygon fill="#8fa8ba" points="24,9 31,17 27,17 27,39 21,39 21,17 17,17"/></svg></div><div id="windship"><svg viewBox="0 0 48 48"><path fill="#f3ead2" stroke="#05101c" stroke-width="2" d="M24 1Q31 9 28 18H20Q17 9 24 1Z"/></svg></div></div>
     <div><h3>Vind</h3><div id="windname"></div><div id="windpct"></div></div>
   </div>
 
@@ -395,15 +408,14 @@
 
   <div id="helm" class="panel">
     <div id="left" class="side"><b>Fyr</b><kbd>Q</kbd> Babord<div class="bar"><div></div></div></div>
-    <div id="bow" class="side chase" hidden><b>Fyr</b><kbd>F</kbd> <span>Baug</span><div class="bar"><div></div></div></div>
+    <div id="bow" class="side chase" hidden><b>Fyr</b><kbd>R</kbd> <span>Baug</span><div class="bar"><div></div></div></div>
     <div id="sails">
       <button id="saildn" class="pad" type="button" aria-label="Rev seil"><svg viewBox="0 0 10 10"><polygon points="0,2 10,2 5,9"/></svg></button>
       <div id="sailmid">Seil <kbd>W</kbd><kbd>S</kbd><div class="lv"><i></i><i></i></div></div>
       <button id="sailup" class="pad" type="button" aria-label="Heis seil"><svg viewBox="0 0 10 10"><polygon points="0,8 10,8 5,1"/></svg></button>
     </div>
-    <div id="aft" class="side chase" hidden><b>Fyr</b><span>Akter</span> <kbd>R</kbd><div class="bar"><div></div></div></div>
-    <div id="oil" class="side chase ready" hidden><b>Hell</b><span>Olje</span> <kbd>H</kbd><div class="bar"><div></div></div></div>
-    <div id="mine" class="side chase" hidden><b>Slipp</b><span>Tønne</span> <i id="minecount"></i> <kbd>G</kbd><div class="bar"><div></div></div></div>
+    <div id="aft" class="side chase" hidden><b>Fyr</b><span>Akter</span> <kbd>F</kbd><div class="bar"><div></div></div></div>
+    <div id="mine" class="side chase" hidden><b>Slipp</b><span id="minename">Tønne</span> <i id="minecount"></i> <em id="oilname">Olje</em> <kbd>G</kbd><div class="bar"><div></div></div></div>
     <div id="right" class="side"><b>Fyr</b>Styrbord <kbd>E</kbd><div class="bar"><div></div></div></div>
     <button id="steerl" class="pad" type="button" aria-label="Styr til babord"><svg viewBox="0 0 10 10"><polygon points="8,0 8,10 1,5"/></svg></button>
     <button id="steerr" class="pad" type="button" aria-label="Styr til styrbord"><svg viewBox="0 0 10 10"><polygon points="2,0 2,10 9,5"/></svg></button>
@@ -427,6 +439,7 @@
       <span>Pilene</span><span>Styr til babord og styrbord</span>
       <span>Seil</span><span>Heis og rev seil. Rev en gang til for å rygge</span>
       <span>Fyr</span><span>Bredside til den siden knappen står på</span>
+      <span>Slipp</span><span>Krutttønne bak skipet. Hold inne for å helle brennende olje</span>
       <span>Verft</span><span>Åpne verftet og trykk på det du vil kjøpe</span>
       <span>Kart</span><span>Trykk på kartet for å se hele havet</span>
       <span>Kamera</span><span>Dra for å se rundt, knip for å zoome</span>
@@ -436,8 +449,8 @@
       <span><kbd>A</kbd> <kbd>D</kbd></span><span>Styr babord og styrbord</span>
       <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Fyr av bredside til venstre og høyre</span>
       <span><kbd>Mellomrom</kbd></span><span>Fyr av begge sider</span>
-      <span><kbd>F</kbd> <kbd>R</kbd></span><span>Jaktkanoner forover og akterut (fra 4 og 7 kanoner per side)</span>
-      <span><kbd>G</kbd> <kbd>H</kbd></span><span>Slipp krutttønne og hell brennende olje bak skipet (kjøpes i verftet)</span>
+      <span><kbd>R</kbd> <kbd>F</kbd></span><span>Jaktkanoner forover og akterut (fra 4 og 7 kanoner per side)</span>
+      <span><kbd>G</kbd></span><span>Slipp krutttønne bak skipet. Hold inne for å helle brennende olje (kjøpes i verftet)</span>
       <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>B</kbd></span><span>Kjøp oppgraderinger og større skute for gullet</span>
       <span><kbd>Tab</kbd></span><span>Hold inne for stort kart</span>
       <span><kbd>T</kbd></span><span>Velg hvilken spiller pila peker mot</span>
@@ -445,7 +458,7 @@
       <span><kbd>M</kbd></span><span>Lyd av og på</span>
       <span>Mus</span><span>Dra for å se rundt, rull for å zoome</span>
     </div>
-    <p class="tip">Medvind gir fart, motvind bremser. Renn baugen i fienden: sterkere skrog rammer hardere. Går du på grunn, må du rygge løs.</p>
+    <p class="tip">Rett mot vinden står du nesten stille, men 45 grader på den går det fortest. Kryss deg fram! Renn baugen i fienden: sterkere skrog rammer hardere. Går du på grunn, må du rygge løs.</p>
   </form>
 </div>
 

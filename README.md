@@ -36,9 +36,8 @@ npm run deploy
 | A / D | Styr |
 | Q / E | Bredside til babord / styrbord |
 | Mellomrom | Begge sider |
-| F / R | Jaktkanoner forover / akterut (fra fire og sju kanoner per side) |
-| G | Slipp krutttønne bak skipet |
-| H | Hell brennende olje bak skipet |
+| R / F | Jaktkanoner forover / akterut (fra fire og sju kanoner per side) |
+| G | Slipp krutttønne bak skipet. Hold inne for å helle brennende olje. Har du bare det ene, brukes det med en gang |
 | 1–9 | Kjøp oppgraderinger, tønner og olje |
 | B | Kjøp større skute |
 | Tab | Hold inne for stort kart |
@@ -47,7 +46,9 @@ npm run deploy
 | M | Lyd av og på |
 | Mus | Dra for å se rundt, rull for å zoome |
 
-Vinden dreier sakte: medvind gir 125 % fart, motvind 55 %. Skip som støter sammen tar skade, og den
+Vinden dreier sakte: rett mot vinden er farten 45 %, men 45 grader på den
+(bidevind, grønt i vindringen) går skipet fortest, 130 %. Skal du mot vinden, må du krysse. Skipene er tunge og
+skrenser i skarpe svinger. Første seiltrinn heiser toppseil, klyver og mesan, andre trinn resten. Skip som støter sammen tar skade, og den
 som renner baugen inn i den andre gir mest og tar minst. Skrogoppgraderinger gjør rambukken sterkere.
 Renner du inn i en øy, står skipet på grunn til du rygger løs.
 

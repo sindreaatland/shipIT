@@ -82,10 +82,17 @@ export function cannonRange(st) {
   return st.ballSpeed * t;
 }
 
-// Vinden blåser mot retningen `wind` (samme vinkelmål som skipets kurs). Medvind gir 125 % fart,
-// motvind 55 %, og sidevind omtrent normal fart.
+// Vinden blåser mot retningen `wind` (samme vinkelmål som skipets kurs). Farten avhenger av vinkelen mellom
+// dem: rett mot vinden nesten stopper skipet, men 45 grader på den (bidevind) går det aller fortest. Skal
+// man mot vinden, må man altså krysse fram og tilbake.
+const POLAR = [[0, 1.1], [45, 1.18], [90, 1.12], [135, 1.3], [160, 0.7], [180, 0.45]]; // [grader fra medvind, fart]
 export function windFactor(rot, wind) {
-  return 0.9 + 0.35 * Math.cos(rot - wind);
+  const a = (Math.acos(Math.max(-1, Math.min(1, Math.cos(rot - wind)))) * 180) / Math.PI;
+  let i = 1;
+  while (i < POLAR.length - 1 && a > POLAR[i][0]) i++;
+  const [[a0, f0], [a1, f1]] = [POLAR[i - 1], POLAR[i]];
+  const k = (a - a0) / (a1 - a0);
+  return f0 + (f1 - f0) * k * k * (3 - 2 * k);
 }
 
 // Kanonenes plassering langs skroget (lokal z), likt på server og klient.

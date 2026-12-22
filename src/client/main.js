@@ -172,6 +172,8 @@ let mapPinned = false; // det store kartet holdes åpent etter et trykk på mini
 let touch = matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', touch);
 let lastInput = '';
+let drop = ''; // det som slippes bak skipet akkurat nå: 'keg' eller 'oil'
+let dropTimer = 0;
 const keys = new Set();
 const cam = { heading: 0, yaw: 0, pitch: 0.42, dist: 78, shake: 0 };
 let muted = false;
@@ -245,7 +247,7 @@ function setMeta(m) {
   if (!s) {
     s = {
       id: m.i, buf: [], alive: false, sinking: -1, gone: false, x: 0, z: 0, rot: 0, speed: 0, hp: 1, label: makeLabel(), view: null, viewKey: '',
-      wake: 0, flap: Math.random() * 6, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0, burning: 0,
+      wake: 0, flap: Math.random() * 6, sail: 0, leanV: 0, steer: 0, slip: 0, accel: 0, prevX: 0, prevZ: 0, prevSpeed: 0, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0, burning: 0,
     };
     state.ships.set(m.i, s);
   }
@@ -323,7 +325,10 @@ function updateShip(s, rt, t, dt) {
     // Nytt eller gjenoppstått skip
     s.sinking = -1;
     view.tilt.rotation.set(0, 0, 0);
-    s.roll = s.pitch = s.jolt = s.joltV = 0;
+    s.roll = s.pitch = s.jolt = s.joltV = s.lean = s.leanV = s.steer = s.slip = s.accel = 0;
+    s.prevX = s.x;
+    s.prevZ = s.z;
+    s.prevSpeed = s.speed;
     s.prevRot = s.rot;
     if (s.id === state.myId) {
       cam.heading = s.rot;
@@ -375,7 +380,22 @@ function updateShip(s, rt, t, dt) {
   const k = 1 - Math.exp(-dt * 5);
   const turn = Math.atan2(Math.sin(s.rot - s.prevRot), Math.cos(s.rot - s.prevRot)) / Math.max(dt, 0.001);
   s.prevRot = s.rot;
-  s.lean = lerp(s.lean, clamp(turn, -1.2, 1.2) * 0.16 * (s.speed / s.stats.maxSpeed), k);
+  s.steer = lerp(s.steer, clamp(turn / s.stats.turn, -1, 1), k);
+  // Fart sidelengs (mot babord) når skipet skrenser, og hvor fort farten endrer seg.
+  const moved = Math.hypot(s.x - s.prevX, s.z - s.prevZ);
+  const slip = moved < 5 ? ((s.x - s.prevX) * f.z - (s.z - s.prevZ) * f.x) / Math.max(dt, 0.001) : 0;
+  s.slip = lerp(s.slip, clamp(slip, -14, 14), k);
+  s.accel = lerp(s.accel, clamp((s.speed - s.prevSpeed) / Math.max(dt, 0.001), -8, 8), k * 0.5);
+  s.prevX = s.x;
+  s.prevZ = s.z;
+  s.prevSpeed = s.speed;
+  // Skipet krenger ut av svingen og bort fra vinden, mest når det går bidevind. Skroget er en treg fjær: det
+  // legger seg over, svinger litt for langt og retter seg opp igjen.
+  const rel = Math.atan2(Math.sin(state.wind - s.rot), Math.cos(state.wind - s.rot));
+  const pace = clamp(s.speed / s.stats.maxSpeed, 0, 1.3);
+  const heel = clamp(turn, -1.2, 1.2) * 0.17 * pace - s.slip * 0.01 - Math.sin(rel) * pace * (0.05 + 0.07 * clamp(-Math.cos(rel), 0, 1));
+  s.leanV += ((heel - s.lean) * 24 - s.leanV * 5) * dt;
+  s.lean += s.leanV * dt;
   s.pitch = lerp(s.pitch, Math.atan2(hs - hb, 12) * 0.8, k);
   s.roll = lerp(s.roll, Math.atan2(hl - hr, 5.4) * 0.6 + s.lean, k);
   // Treff og rekyl gir skipet et rykk som dør ut som en dempet fjær.
@@ -383,17 +403,15 @@ function updateShip(s, rt, t, dt) {
   s.jolt += s.joltV * dt;
   view.root.position.set(s.x, lerp(y, ((hb + hs + hl + hr) / 4) * 0.85, k * 1.5), s.z);
   view.root.rotation.y = s.rot;
-  view.tilt.rotation.x = s.pitch;
+  view.tilt.rotation.x = s.pitch - s.accel * 0.009; // baugen løfter seg når seilene tar
   view.tilt.rotation.z = s.roll + s.jolt;
 
   // Seilene står fulle i fart. Mot vinden mister de trykket og blafrer.
-  const rel = state.wind - s.rot;
   const against = clamp(-Math.cos(rel), 0, 1);
   const full = clamp(s.speed / (s.stats.maxSpeed * 1.25), 0, 1);
-  s.fill = lerp(s.fill, 0.18 + 0.82 * full, k * 0.5);
-  view.sails.forEach((m, i) => {
-    m.scale.z = s.fill * (1 + against * 0.45 * Math.sin(t * 13 + i * 1.9 + s.id));
-  });
+  s.fill = lerp(s.fill, 0.2 + 0.8 * Math.max(full, 0.55 * windFactor(s.rot, state.wind)), k * 0.5); // vinden fyller duken før farten kommer
+  // Bidevind står seilene fulle. Først når baugen peker nesten rett i vinden, begynner de å blafre.
+  view.trim({ dt, t: t + s.id, level: s.sail < 0 ? 0.4 : s.sail, rel, fill: s.fill, luff: clamp(against * 4 - 3.1, 0, 0.6), steer: s.steer });
   view.flags.forEach((flag, i) => {
     flag.rotation.y = rel - Math.PI / 2 + Math.sin(t * (1.3 + i * 0.3) + s.id + i * 2) * 0.1;
   });
@@ -432,6 +450,13 @@ function updateShip(s, rt, t, dt) {
   const [sx, sz] = at(0, -7.6);
   wakes.track(s.trail, sx, sz, s.rot, s.speed, t);
   s.head = [sx, sz, f.z, -f.x, t, Math.abs(s.speed)];
+  // Skrens: vannet bygger seg opp og spruter langs siden skipet glir mot.
+  if (Math.abs(s.slip) > 2 && Math.random() < Math.abs(s.slip) * dt * 5) {
+    const side = Math.sign(s.slip);
+    const [bx, bz] = at(side * 2.7, rand(-6, 5));
+    fx.wake(bx, bz, 0.8);
+    if (Math.abs(s.slip) > 3.2) fx.spray(bx, y + 0.4, bz, f.z * side, -f.x * side);
+  }
   s.wake += Math.abs(s.speed) * dt * 0.9;
   while (s.wake > 1) {
     s.wake -= 1;
@@ -847,11 +872,12 @@ function onMessage(msg) {
     const off = msg.time - now;
     state.timeOffset = state.timeOffset === null || off > state.timeOffset ? off : state.timeOffset + (off - state.timeOffset) * 0.01;
     state.windTarget = msg.w;
-    for (const [id, x, z, rot, speed, hp, aground, burning] of msg.s) {
+    for (const [id, x, z, rot, speed, hp, aground, burning, th] of msg.s) {
       if (id === state.myId) setAground(aground);
       const s = state.ships.get(id);
       if (!s) continue;
       s.burning = burning;
+      s.sail = th;
       s.buf.push([msg.time, x, z, rot, speed, hp]);
       if (s.buf.length > 60) s.buf.shift();
     }
@@ -915,8 +941,45 @@ function sendInput() {
   if (!state.joined || ws.readyState !== 1) return;
   const tu = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   const both = keys.has('Space');
-  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyF'), fb: keys.has('KeyR'), fm: keys.has('KeyG'), fo: keys.has('KeyH') });
+  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyR'), fb: keys.has('KeyF'), fm: drop === 'keg', fo: drop === 'oil' });
   if (msg !== lastInput) ws.send((lastInput = msg));
+}
+
+// G slipper det du har om bord: et kort trykk gir en krutttønne, og holdes den inne, renner oljen. Har
+// skipet bare det ene, brukes det med en gang.
+function startDrop() {
+  clearTimeout(dropTimer);
+  dropTimer = 0;
+  const l = myShip()?.meta.l;
+  if (!l) return;
+  if (!l[KEGS] || !l[OIL]) drop = l[OIL] ? 'oil' : 'keg';
+  else {
+    dropTimer = setTimeout(() => {
+      dropTimer = 0;
+      drop = 'oil';
+      sendInput();
+    }, 300);
+  }
+}
+function endDrop(tap) {
+  if (dropTimer && tap) {
+    drop = 'keg';
+    sendInput();
+  }
+  clearTimeout(dropTimer);
+  dropTimer = 0;
+  drop = '';
+}
+
+function pressKey(code) {
+  keys.add(code);
+  if (code === 'KeyG') startDrop();
+  sendInput();
+}
+function releaseKey(code) {
+  if (!keys.delete(code)) return;
+  if (code === 'KeyG') endDrop(true);
+  sendInput();
 }
 
 function buy(i) {
@@ -934,15 +997,12 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'Escape') openShop(false);
   else if (UPGRADE_CODES.includes(e.code)) buy(UPGRADE_CODES.indexOf(e.code));
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-  keys.add(e.code);
-  sendInput();
+  pressKey(e.code);
 });
-addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-  sendInput();
-});
+addEventListener('keyup', (e) => releaseKey(e.code));
 addEventListener('blur', () => {
   keys.clear();
+  endDrop(false);
   sendInput();
 });
 
@@ -961,7 +1021,7 @@ function holdKey(id, code) {
   const el = $(id);
   const release = () => {
     el.classList.remove('down');
-    if (keys.delete(code)) sendInput();
+    releaseKey(code);
   };
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -969,8 +1029,7 @@ function holdKey(id, code) {
       el.setPointerCapture(e.pointerId); // fingeren kan gli utenfor knappen uten å slippe den
     } catch {}
     el.classList.add('down');
-    keys.add(code);
-    sendInput();
+    pressKey(code);
   });
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);
@@ -978,10 +1037,9 @@ function holdKey(id, code) {
 }
 holdKey('left', 'KeyQ');
 holdKey('right', 'KeyE');
-holdKey('bow', 'KeyF');
-holdKey('aft', 'KeyR');
+holdKey('bow', 'KeyR');
+holdKey('aft', 'KeyF');
 holdKey('mine', 'KeyG');
-holdKey('oil', 'KeyH');
 holdKey('steerl', 'KeyA');
 holdKey('steerr', 'KeyD');
 $('sailup').addEventListener('pointerdown', () => changeSail(1));
@@ -1163,18 +1221,25 @@ function updateHud(now) {
   $('bow').hidden = !me.stats.bow;
   $('aft').hidden = !me.stats.stern;
   // Tønner og olje vises bare når det er noe om bord.
-  $('mine').hidden = !me.meta.l[KEGS];
-  $('minecount').textContent = me.meta.l[KEGS];
-  $('oil').hidden = !me.meta.l[OIL];
+  const kegs = me.meta.l[KEGS];
+  const oil = me.meta.l[OIL];
+  $('mine').hidden = !kegs && !oil;
+  $('mine').classList.toggle('both', !!(kegs && oil));
+  $('minename').hidden = $('minecount').hidden = !kegs;
+  $('minecount').textContent = kegs;
+  $('oilname').hidden = !oil;
   $('sails').querySelectorAll('.lv i').forEach((el, i) => el.classList.toggle('on', i < sail));
   $('sails').classList.toggle('back', sail < 0);
 
-  // Vindpila viser hvor vinden blåser i bildet; teksten sier hva den gjør med farten din.
+  // Vindpila viser hvor vinden blåser i bildet, og skipet i ringen hvor du peker. Røde streker er rett i
+  // vinden, grønne er bidevind på hver side. Teksten sier hva vinden gjør med farten din.
   const along = Math.cos(state.wind - me.rot);
+  const factor = windFactor(me.rot, state.wind);
   $('windarrow').style.transform = `rotate(${(cam.heading + cam.yaw - state.wind).toFixed(2)}rad)`;
-  $('windname').textContent = along > 0.5 ? 'Medvind' : along < -0.5 ? 'Motvind' : 'Sidevind';
-  $('windpct').textContent = `${Math.round(windFactor(me.rot, state.wind) * 100)} % fart`;
-  $('wind').dataset.w = along > 0.5 ? 'good' : along < -0.5 ? 'bad' : '';
+  $('windship').style.transform = `rotate(${(cam.heading + cam.yaw - me.rot).toFixed(2)}rad)`;
+  $('windname').textContent = along > 0.92 ? 'Medvind' : along > 0.38 ? 'Slør' : along > -0.38 ? 'Halv vind' : along > -0.88 ? 'Bidevind' : 'I vindøyet';
+  $('windpct').textContent = `${Math.round(factor * 100)} % fart`;
+  $('wind').dataset.w = factor > 1.2 ? 'good' : factor < 0.8 ? 'bad' : '';
   if (!$('dead').hidden) {
     const left = Math.max(0, Math.ceil((state.deadUntil - now) / 1000));
     $('deadtext').textContent = `Senket av ${state.killedBy}. Halve skatten gikk tapt. Nytt skip om ${left} …`;
@@ -1444,7 +1509,7 @@ renderer.setAnimationLoop(() => {
       const wz = Math.cos(state.wind);
       for (let i = 0; i < 4; i++) fx.gust(focus.x + Math.cos(a) * r - wx * i * 1.3, focus.z + Math.sin(a) * r - wz * i * 1.3, wx * 24, wz * 24);
     }
-    ambience(dt, me && me.alive ? clamp(me.speed / me.stats.maxSpeed, 0, 1.25) / 1.25 : 0, me && me.alive ? 0.35 + 0.5 * clamp(me.speed / me.stats.maxSpeed, 0, 1.25) : 0.3, me ? Math.abs(me.lean) * 5 : 0);
+    ambience(dt, me && me.alive ? clamp(me.speed / me.stats.maxSpeed, 0, 1.25) / 1.25 : 0, me && me.alive ? 0.35 + 0.5 * clamp(me.speed / me.stats.maxSpeed, 0, 1.25) : 0.3, me ? Math.abs(me.steer) : 0);
     updateHud(nowMs);
     updateFlying(dt);
     updateMission(me, t);

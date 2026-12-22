@@ -704,7 +704,9 @@ export function buildShip(kind, color, lv) {
   const sternTop = railY(0);
   const sternZ = zOf(0) + rake(0, 1);
   dark.push(new THREE.BoxGeometry(beam(0) * side(1) * 2 + 0.3, 0.2, 0.32).translate(0, sternTop + 0.08, sternZ));
-  dark.push(new THREE.BoxGeometry(0.2, 2.6, 1.0).translate(0, 0.1, zOf(0) - 0.35));
+  // Roret henger i akterstevnen og dreier med svingen.
+  const rudder = add(new THREE.BoxGeometry(0.2, 2.6, 1.1).translate(0, 0, -0.5), MAT.dark);
+  rudder.position.set(0, 0.1, zOf(0) + 0.12);
   for (const [t, level, dir] of [[Q_END, DECK.quarter, 1], [F_START, DECK.fore, -1]]) {
     // Rekkverk langs kanten av det hevede dekket, med åpning der trappene kommer opp.
     const y = level(t);
@@ -738,10 +740,10 @@ export function buildShip(kind, color, lv) {
   const wheelZ = -6.5;
   const wheelY = deckAt(wheelZ) + 1.0;
   dark.push(new THREE.BoxGeometry(0.3, 1.0, 0.3).translate(0, deckAt(wheelZ) + 0.5, wheelZ - 0.25));
-  dark.push(new THREE.TorusGeometry(0.55, 0.05, 6, 18).translate(0, wheelY, wheelZ));
-  for (let i = 0; i < 4; i++) {
-    dark.push(new THREE.BoxGeometry(1.4, 0.06, 0.06).rotateZ((i * Math.PI) / 4).translate(0, wheelY, wheelZ));
-  }
+  const spokes = [new THREE.TorusGeometry(0.55, 0.05, 6, 18)];
+  for (let i = 0; i < 4; i++) spokes.push(new THREE.BoxGeometry(1.4, 0.06, 0.06).rotateZ((i * Math.PI) / 4));
+  const wheel = add(mergeGeometries(spokes), MAT.dark);
+  wheel.position.set(0, wheelY, wheelZ);
   add(mergeGeometries(dark.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.dark);
 
   // Rist i luka, tønner og kasser på dekk
@@ -762,7 +764,20 @@ export function buildShip(kind, color, lv) {
   const spars = [];
   const ropes = [];
   const rope = (a, b) => ropes.push(...a, ...b);
+  // Hvert seil heises for seg: `set` er hvor langt det er oppe, og `step` hvilket seiltrinn det hører til.
   const sails = [];
+  const hoist = (mesh, step, place) => sails.push({ mesh, step, place, set: 0, wait: 0, up: null, order: sails.filter((o) => o.step === step).length });
+  const hoistSquare = (mesh, step, h) => {
+    const top = mesh.position.y + h / 2;
+    // Seilet slippes ned fra råa, og ligger rullet sammen under den når det er beslått.
+    hoist(mesh, step, (k, fill) => {
+      mesh.scale.set(1, Math.max(0.09, k), fill * (0.35 + 0.65 * k));
+      mesh.position.y = top - (h * mesh.scale.y) / 2;
+    });
+  };
+  // Alt som sitter på en mast og dreier med vinden: rær, seil og brasene ned til rekka.
+  const turning = [];
+  const braces = [];
   // Piratenes seil har spillerens farge, mørknet mot lilla.
   const cloth = style.sail ?? new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38).getHex();
   const plain = own(sailMaterial(sailTexture(cloth)));
@@ -779,18 +794,25 @@ export function buildShip(kind, color, lv) {
     nests.push(new THREE.CylinderGeometry(1.08, 0.74, 0.85, 9, 1, true).translate(0, fighting + 0.42, m.z + 0.1));
     nests.push(new THREE.TorusGeometry(1.08, 0.09, 4, 9).rotateX(Math.PI / 2).translate(0, fighting + 0.86, m.z + 0.1));
     heads.push([0, top, m.z + 0.2]);
+    const pivot = new THREE.Group();
+    pivot.position.z = m.z + 0.2;
+    tilt.add(pivot);
+    turning.push(pivot);
+    const yards = [];
     m.sails.forEach(([y0, y1, wTop, wBot], i) => {
       const zs = m.z + 0.42;
-      spars.push(spar([-wTop / 2 - 0.45, base + y1, zs - 0.08], [wTop / 2 + 0.45, base + y1, zs - 0.08], 0.085, 0.085, 6));
+      yards.push(spar([-wTop / 2 - 0.45, base + y1, 0.14], [wTop / 2 + 0.45, base + y1, 0.14], 0.085, 0.085, 6));
       const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), (mi === 1 && i < 2) || mi === 2 ? marked : plain);
-      mesh.position.set(0, base + (y0 + y1) / 2 - 0.08, zs);
-      sails.push(mesh);
+      mesh.position.set(0, base + (y0 + y1) / 2 - 0.08, zs - m.z - 0.2);
+      pivot.add(mesh);
+      hoistSquare(mesh, i === 1 || mi === 2 ? 1 : 2, y1 - y0 - 0.15);
       // Braser fra rånokkene ned mot rekka
       for (const sx of [-1, 1]) {
         const zr = m.z - 2.4;
-        rope([sx * (wTop / 2 + 0.4), base + y1, zs], [sx * hullX(tOf(zr), railY(tOf(zr))), railY(tOf(zr)), zr]);
+        braces.push({ pivot, x: sx * (wTop / 2 + 0.4), y: base + y1, to: [sx * hullX(tOf(zr), railY(tOf(zr))), railY(tOf(zr)), zr] });
       }
     });
+    pivot.add(add(mergeGeometries(yards), MAT.spar));
     // Vant med vevlinger opp til merset, og bardun fra toppen
     for (const sx of [-1, 1]) {
       const foot = [-1.7, -1.15, -0.6, -0.05].map((dz) => {
@@ -830,9 +852,15 @@ export function buildShip(kind, color, lv) {
   const boom1 = [0, mBase + 2.0, mz - 4.5 * wide];
   const gaff0 = [0, mBase + 5.6 * tall, mz - 0.3];
   const gaff1 = [0, mBase + 7.5 * tall, mz - 3.5 * wide];
-  spars.push(spar(boom0, boom1, 0.1, 0.07, 6), spar(gaff0, gaff1, 0.09, 0.06, 6));
-  rope(gaff1, mizzenHead);
-  rope(boom1, [0, sternTop + 0.2, sternZ]);
+  // Bommen svinger ut til le side og slår over når vinden kommer fra den andre kanten.
+  const aft = new THREE.Group();
+  aft.position.set(...boom0);
+  tilt.add(aft);
+  const fromBoom = (p) => p.map((v, i) => v - boom0[i]);
+  aft.add(add(mergeGeometries([spar([0, 0, 0], fromBoom(boom1), 0.1, 0.07, 6), spar(fromBoom(gaff0), fromBoom(gaff1), 0.09, 0.06, 6)]), MAT.spar));
+  const spanker = add(quadSail(boom0, boom1, gaff0, gaff1, 0.5).translate(-boom0[0], -boom0[1], -boom0[2]), plain);
+  aft.add(spanker);
+  hoist(spanker, 1, (k) => spanker.scale.set(k, 1, Math.max(0.05, k))); // trekkes ut fra masten
   // Fregatten og galeonen fører blindseil på en rå under baugsprydet.
   if (st.cls) {
     const w = 4.6 * wide;
@@ -840,25 +868,52 @@ export function buildShip(kind, color, lv) {
     spars.push(spar([-w / 2 - 0.3, blindY, 10.2], [w / 2 + 0.3, blindY, 10.2], 0.08, 0.08, 6));
     const blind = add(squareSail(w, w * 0.9, 2.3, 0.9), plain);
     blind.position.set(0, blindY - 1.2, 10.3);
-    sails.push(blind);
+    hoistSquare(blind, 2, 2.3);
     for (const sx of [-1, 1]) rope([sx * (w / 2 + 0.3), blindY, 10.2], [0, DECK.fore(0.9) + 0.6, zOf(0.9)]);
   }
   add(mergeGeometries(spars.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.spar);
   add(mergeGeometries(nests.map((g) => g.toNonIndexed())), MAT.nest);
 
-  add(
-    mergeGeometries([
-      quadSail(boom0, boom1, gaff0, gaff1, 0.5),
-      triSail([0, onSprit(12.9), 12.9], [0, foreHead[1] - 1.2, foreHead[2] + 0.15], [0.3, 4.3, 7.4], 0.7),
-      triSail([0, onSprit(10.6), 10.6], [0, foreTopY + 0.6, 4.75], [0.3, 4.0, 5.9], 0.6),
-    ]),
-    plain,
-  );
+  // Forseilene heises oppover staget fra baugsprydet.
+  const jib = (foot, head, clew, belly, step) => {
+    const mesh = add(triSail(foot, head, clew, belly).translate(-foot[0], -foot[1], -foot[2]), plain);
+    mesh.position.set(...foot);
+    hoist(mesh, step, (k) => mesh.scale.setScalar(Math.max(0.04, k)));
+  };
+  jib([0, onSprit(12.9), 12.9], [0, foreHead[1] - 1.2, foreHead[2] + 0.15], [0.3, 4.3, 7.4], 0.7, 1);
+  jib([0, onSprit(10.6), 10.6], [0, foreTopY + 0.6, 4.75], [0.3, 4.0, 5.9], 0.6, 2);
 
   const ropeGeo = new THREE.BufferGeometry();
   ropeGeo.setAttribute('position', new THREE.Float32BufferAttribute(ropes, 3));
   tilt.add(new THREE.LineSegments(ropeGeo, MAT.rope));
   owned.push(ropeGeo);
+  // Tauene som følger rærne og bommen, regnes ut på nytt når de dreier.
+  const loose = new THREE.BufferGeometry();
+  const loosePos = new THREE.Float32BufferAttribute(new Float32Array((braces.length + 2) * 6), 3);
+  loose.setAttribute('position', loosePos);
+  const looseLines = new THREE.LineSegments(loose, MAT.rope);
+  looseLines.frustumCulled = false;
+  tilt.add(looseLines);
+  owned.push(loose);
+  const placeLoose = () => {
+    let n = 0;
+    const line = (a, b) => {
+      loosePos.setXYZ(n++, ...a);
+      loosePos.setXYZ(n++, ...b);
+    };
+    for (const b of braces) {
+      const r = b.pivot.rotation.y;
+      line([b.x * Math.cos(r), b.y, b.pivot.position.z - b.x * Math.sin(r)], b.to);
+    }
+    const swung = (p) => {
+      const [, y, z] = fromBoom(p);
+      const r = aft.rotation.y;
+      return [z * Math.sin(r), boom0[1] + y, boom0[2] + z * Math.cos(r)];
+    };
+    line(swung(gaff1), mizzenHead);
+    line(swung(boom1), [0, sternTop + 0.2, sternZ]);
+    loosePos.needsUpdate = true;
+  };
 
   // ----- forgylling og lys: gallionsfigur, akterlanterner -----
   const gold = [new THREE.SphereGeometry(0.2, 8, 6).scale(0.8, 1.5, 1.1).translate(0, railY(1) - 0.75, zOf(1) + rake(1, 0.8) + 0.12)];
@@ -1011,7 +1066,31 @@ export function buildShip(kind, color, lv) {
   return {
     root,
     tilt,
-    sails,
+    // Seil og ror, hvert bilde. `level` er seilføringen (0 til 1), `rel` vindens retning sett fra skipet, `fill`
+    // hvor fulle seilene står, `luff` hvor mye de blafrer, og `steer` hvor hardt det svinges (−1 til 1).
+    trim({ dt, t, level, rel, fill, luff, steer }) {
+      // Rærne brases mot vinden, og bommen svinger ut til le.
+      const ease = 1 - Math.exp(-dt * 2.2);
+      const brace = clamp(rel * 0.45, -0.6, 0.6);
+      for (const g of turning) g.rotation.y += (brace - g.rotation.y) * ease;
+      aft.rotation.y += (-Math.sin(rel) * 0.55 - aft.rotation.y) * ease * 1.5;
+      placeLoose();
+      rudder.rotation.y = -steer * 0.6;
+      wheel.rotation.z = -steer * 5;
+      sails.forEach((o, i) => {
+        // Trinn 1 bærer toppseil, klyver og mesan. Resten kommer på når det settes full føring.
+        const up = level > (o.step === 1 ? 0.2 : 0.52);
+        if (o.up === null) o.set = up ? 1 : 0; // skipet kommer til syne med seilene slik de står
+        else if (up !== o.up) o.wait = o.order * 0.16; // mannskapet tar ett seil om gangen
+        o.up = up;
+        if ((o.wait -= dt) <= 0) o.set = clamp(o.set + (up ? dt : -dt) * 1.3, 0, 1);
+        // Under heising slår duken, og den smeller på plass med et lite rykk.
+        const moving = o.set > 0 && o.set < 1;
+        const k = o.set * o.set * (3 - 2 * o.set);
+        const flap = 1 + (moving ? 0.5 : luff) * Math.sin(t * (moving ? 21 : 13) + i * 1.9);
+        o.place(k, fill * flap);
+      });
+    },
     flags: [flag, ensign, pennant, pennant2],
     // Lar flaggene bølge: `flap` er hvor langt bølgen har løpt, `wind` hvor hardt det tar i duken (rundt 1).
     wave(flap, wind) {

@@ -285,7 +285,7 @@ const run = (g, secs) => {
   assert.ok(fired, 'marinen skyter på en ettersøkt pirat');
 }
 
-// Medvind gir høyere toppfart enn motvind.
+// Rett mot vinden går det tregt, men 45 grader på den går det fortere enn i medvind, så det lønner seg å krysse.
 {
   const top = (wind) => {
     const g = new Game();
@@ -301,8 +301,11 @@ const run = (g, secs) => {
   };
   const tail = top(0);
   const head = top(Math.PI);
-  assert.ok(Math.abs(tail - 20) < 0.5, `medvind ga ${tail}`);
-  assert.ok(Math.abs(head - 8.8) < 0.5, `motvind ga ${head}`);
+  const close = top((Math.PI * 3) / 4);
+  assert.ok(Math.abs(tail - 17.6) < 0.5, `medvind ga ${tail}`);
+  assert.ok(Math.abs(head - 7.2) < 0.5, `motvind ga ${head}`);
+  assert.ok(Math.abs(close - 20.8) < 0.5, `bidevind ga ${close}`);
+  assert.ok(close * Math.SQRT1_2 > head * 1.8, 'kryssing er raskeste vei mot vinden');
 }
 
 console.log('ok');
@@ -639,4 +642,28 @@ console.log('ok');
     }
   }
   assert.ok(bays > 15, 'man kan seile inn i buktene');
+}
+
+// Moment: i en skarp sving glir skipet videre dit det var på vei, retter seg så inn, og siger lenge uten seil.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  g.ships.clear();
+  g.npcRespawns.length = 0;
+  g.wind = g.windTarget = 0;
+  g.windHold = 1e9;
+  const a = g.addPlayer('A');
+  Object.assign(a, { x: 0, z: -300, rot: 0 });
+  g.setInput(a.id, 1, 0, false, false);
+  run(g, 6);
+  g.setInput(a.id, 1, 1, false, false);
+  run(g, 1.5);
+  assert.ok(a.rot > 0.8 && a.slip < -3 && a.slip > -12, `skrens ${a.slip}`);
+  assert.ok(a.speed > 10, 'farten er med gjennom svingen');
+  g.setInput(a.id, 1, 0, false, false);
+  run(g, 3);
+  assert.ok(Math.abs(a.slip) < 0.5 && Math.abs(a.yaw) < 0.01, 'kjølen får tak igjen');
+  g.setInput(a.id, 0, 0, false, false);
+  run(g, 3);
+  assert.ok(a.speed > 5, 'skipet siger videre uten seil');
 }
