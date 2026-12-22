@@ -5,7 +5,9 @@ spillere, og bruk gullet på å oppgradere skuta.
 
 - **Spill alene:** simuleringen kjører i nettleseren (`src/client/solo.js`), uten server. Skuta lagres i
   nettleseren, så oppgraderingene og gullet er der neste gang. «Nytt skip» på startskjermen begynner forfra.
-- **Flerspiller:** alle i samme rom seiler på samme hav. Her starter man alltid med nytt skip.
+- **Flerspiller:** alle i samme rom seiler på samme hav. Serveren husker
+  skuta, gullet og historien din i hvert rom (SQLite i Durable Object-en) under en hemmelig nøkkel som ligger
+  i nettleseren. Mister du kontakten, kobler spillet seg til igjen av seg selv.
 
 - **Klient:** Three.js (`src/client`), bygges med esbuild til `public/game.js`.
 - **Server:** Cloudflare Worker + Durable Object (`src/server`). Hvert rom er én Durable Object som
@@ -42,7 +44,8 @@ npm run deploy
 | B | Kjøp større skute |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
-| N | Bytt oppdrag (eller trykk på oppdraget) |
+| N | Bytt mellom historien og andre oppdrag (eller trykk på oppdraget) |
+| J | Les siste beskjed i historien om igjen |
 | M | Lyd av og på |
 | Mus | Dra for å se rundt, rull for å zoome |
 
@@ -58,12 +61,20 @@ samme kystlinje, så det går an å seile inn i buktene.
 
 ## Oppdrag og gulltransport
 
-Du har alltid ett oppdrag: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en
+Historien går gjennom fem kapitler og 18 steg, med navngitte karakterer som sender deg videre til hverandre:
+gjelda til Solveig Dram fører til et brev fra en druknet mann, et skattekart i tre biter og kommandør von Stål.
+Den ligger i `src/story.js` og er lett å bygge videre på. **N** veksler mellom historien og andre oppdrag, og
+**J** viser siste beskjed om igjen.
+
+Utenom historien får du ett oppdrag om gangen: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en
 skatt. Pila i oppdragspanelet viser veien, og kartet får et kryss. Lønnen øker med skuteklassen.
 
 Gulltransporten legger ut etter litt over ett minutt og kommer tilbake fire minutter etter at den er
 senket. Den er treg, men har enormt skrog, full bredside og følge av marinen. Den angriper bare den som
 skyter på den. Senkes den, flyter 30 kister opp rundt vraket, og de er fritt fram for alle.
+
+Marinen ruster seg opp etter den sterkeste piraten på havet, men slåss med hver spiller som om den var
+rustet for akkurat hen: skade, skrog, fart og rekkevidde tilpasses den den angriper.
 
 ## Verftet
 

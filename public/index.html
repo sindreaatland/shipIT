@@ -98,6 +98,16 @@
   #missionarrow { width: 16px; height: 16px; }
   #missionarrow svg { display: block; width: 100%; height: 100%; }
   #missionbar > div { background: var(--gold); }
+  /* Karakterene i historien */
+  #talk { position: absolute; left: calc(50% - 30px); bottom: 92px; transform: translateX(-50%); width: min(560px, calc(100% - 560px));
+    min-width: 430px; display: flex; gap: 12px; padding: 10px 12px; pointer-events: auto; cursor: pointer; z-index: 1; }
+  #talk h3 { display: flex; justify-content: space-between; margin: 0 0 2px; }
+  #talk > div { flex: 1; }
+  #talkface { flex: none; width: 96px; height: 96px; border: 2px solid var(--gold-dim); image-rendering: pixelated; }
+  #talkname { font-size: 22px; font-weight: 400; color: var(--gold); }
+  #talkrole { color: var(--muted); }
+  #talktext { margin: 2px 0 0; font-size: 19px; line-height: 1.1; }
+  #talktext i { visibility: hidden; font-style: normal; }
   #mission.done { border-color: var(--gold); background: #3d3a1f; }
   #mission.done #missionpay { font-size: 20px; }
   .flycoin { position: fixed; left: 0; top: 0; width: 16px; height: 16px; background: var(--gold); border: 3px solid #fff0b0;
@@ -228,6 +238,7 @@
   .nametag span { display: block; margin-left: -100px; width: 200px; text-align: center; font-size: 18px; line-height: 1;
     text-shadow: 2px 2px 0 #05101c, -1px -1px 0 #05101c, 1px -1px 0 #05101c, -1px 1px 0 #05101c; }
   .nametag[data-kind="n"] span { color: #ffb4a8; }
+  .nametag[data-kind="b"] span { color: #ff7a5c; font-size: 22px; }
   .nametag[data-kind="m"] span { color: #f3e6b8; }
   .nametag[data-kind="g"] span { color: #ffd34f; font-size: 22px; }
   .nametag i { display: block; width: 54px; height: 8px; margin: 2px 0 0 -27px; background: #05101c; border: 2px solid #05101c; }
@@ -309,6 +320,9 @@
   body.compact .up { margin: 0; padding: 4px 8px; }
   body.compact .up.ship { margin: 0; }
   body.compact .up kbd { display: inline-block; }
+  body.compact #talk { left: 8px; right: 8px; bottom: 118px; transform: none; width: auto; min-width: 0; max-width: 560px; margin: 0 auto; gap: 8px; padding: 7px 9px; }
+  body.compact #talkface { width: 72px; height: 72px; }
+  body.compact #talktext { font-size: 17px; }
   body.compact.touch .up { grid-template-columns: 1fr auto; padding: 6px 8px; }
 
   /* Berøringsskjerm: styrepanelet blir knapper langs bunnen. Venstre tommel styrer og fyrer til babord,
@@ -341,6 +355,7 @@
   body.touch #shopbtn { left: auto; right: 8px; bottom: 140px; transform: none; width: 76px; padding: 8px 0; }
   body.touch #minimap { bottom: 140px; }
   body.touch #minimap canvas { width: 104px; height: 104px; }
+  body.touch #talk { bottom: 264px; }
   /* Telefonen på tvers: knappene i hjørnene, seil og verft i midten, kartet oppe til venstre. */
   @media (orientation: landscape) {
     body.touch #helm { grid-template: "left . . . . . . mine right" 56px "steerl . . bow sails aft . . steerr" 60px
@@ -349,6 +364,9 @@
     body.touch #wind { left: 166px; top: 8px; }
     body.touch #mission { left: 166px; top: 58px; }
     body.touch #minimap { top: 96px; bottom: auto; }
+    body.touch #talk { left: auto; right: 8px; top: 44px; bottom: auto; width: 300px; }
+    body.touch #talkface { width: 48px; height: 48px; }
+    body.touch #talkrole { display: none; }
     body.touch #minimap canvas { width: 96px; height: 96px; }
     body.touch #feed { top: 8px; }
     body.touch #toggles { right: 166px; top: 8px; }
@@ -379,12 +397,17 @@
     <div><h3>Vind</h3><div id="windname"></div><div id="windpct"></div></div>
   </div>
 
-  <div id="mission" class="panel" title="Bytt oppdrag (N)" hidden>
-    <h3><span>Oppdrag</span><kbd>N</kbd></h3>
+  <div id="mission" class="panel" title="Bytt mellom historien og andre oppdrag (N)" hidden>
+    <h3><span id="missiontitle">Oppdrag</span><kbd>N</kbd></h3>
     <div id="missiontext"></div>
     <div id="missionbar" class="bar"><div></div></div>
     <div class="row"><span id="missionpay"></span><span id="missionhave"></span><span id="missiondist"></span>
       <div id="missionarrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon fill="#ffd34f" points="8.5,0 15,8 11,8 11,17 6,17 6,8 2,8"/></svg></div></div>
+  </div>
+
+  <div id="talk" class="panel" title="Lukk (J)" hidden>
+    <canvas id="talkface" width="24" height="24"></canvas>
+    <div><h3><span id="talkchapter"></span><kbd>J</kbd></h3><b id="talkname"></b> <small id="talkrole"></small><p id="talktext"></p></div>
   </div>
 
   <div id="board" class="panel"><h3>Rikeste pirater</h3><ol id="boardlist"></ol></div>
@@ -454,7 +477,8 @@
       <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>B</kbd></span><span>Kjøp oppgraderinger og større skute for gullet</span>
       <span><kbd>Tab</kbd></span><span>Hold inne for stort kart</span>
       <span><kbd>T</kbd></span><span>Velg hvilken spiller pila peker mot</span>
-      <span><kbd>N</kbd></span><span>Bytt oppdrag</span>
+      <span><kbd>N</kbd></span><span>Bytt mellom historien og andre oppdrag</span>
+      <span><kbd>J</kbd></span><span>Les siste beskjed om igjen</span>
       <span><kbd>M</kbd></span><span>Lyd av og på</span>
       <span>Mus</span><span>Dra for å se rundt, rull for å zoome</span>
     </div>

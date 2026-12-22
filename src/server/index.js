@@ -2,9 +2,11 @@
 // og kringkaster øyeblikksbilder til alle tilkoblede spillere over WebSocket.
 import { DurableObject } from 'cloudflare:workers';
 import { Game } from './game.js';
-import { MAX_PLAYERS } from '../shared.js';
+import { MAX_PLAYERS, saveOf, savedLevels } from '../shared.js';
 
 const TICK_MS = 50;
+const SAVE_TICKS = 200; // hvor ofte framgangen lagres mens man spiller
+const TAKEN = 4001; // lukkekode: samme spiller koblet til fra et annet sted
 
 export class GameRoom extends DurableObject {
   constructor(ctx, env) {
@@ -13,6 +15,26 @@ export class GameRoom extends DurableObject {
     this.clients = new Set();
     this.timer = null;
     this.last = 0;
+    this.ticks = 0;
+    // Framgangen til hver spiller. Nøkkelen er hemmelig, lages i nettleseren og sendes aldri til andre.
+    this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS players (key TEXT PRIMARY KEY, data TEXT NOT NULL, seen INTEGER NOT NULL)');
+  }
+
+  load(key) {
+    const row = this.sql.exec('SELECT data FROM players WHERE key = ?', key).toArray()[0];
+    if (!row) return null;
+    const s = JSON.parse(row.data);
+    return { ...s, lv: savedLevels(s.keys, s.lv) };
+  }
+
+  save(c) {
+    const ship = c.key && this.game?.ships.get(c.id);
+    if (!ship) return;
+    const data = JSON.stringify(saveOf(ship));
+    if (data === c.saved) return;
+    c.saved = data;
+    this.sql.exec('INSERT OR REPLACE INTO players (key, data, seen) VALUES (?, ?, ?)', c.key, data, Date.now());
   }
 
   async fetch() {
@@ -23,7 +45,7 @@ export class GameRoom extends DurableObject {
       server.send(JSON.stringify({ t: 'full' }));
       server.close(1013, 'full');
     } else {
-      const c = { ws: server, id: 0 };
+      const c = { ws: server, id: 0, key: '', saved: '' };
       this.clients.add(c);
       server.addEventListener('message', (ev) => this.onMessage(c, ev.data));
       server.addEventListener('close', () => this.drop(c));
@@ -44,8 +66,14 @@ export class GameRoom extends DurableObject {
 
     if (m.t === 'join' && !c.id) {
       const name = String(m.name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Pirat';
+      const key = /^[0-9a-f]{32}$/.test(m.key) ? m.key : '';
+      // Samme spiller en gang til, gjerne etter et brudd serveren ikke har merket: den nye overtar skipet.
+      for (const o of this.clients) if (key && o.key === key) this.drop(o, TAKEN);
       if (!this.game) this.game = new Game();
-      c.id = this.game.addPlayer(name).id;
+      const ship = this.game.addPlayer(name, key && this.load(key));
+      c.id = ship.id;
+      c.key = key;
+      c.saved = JSON.stringify(saveOf(ship)); // et helt nytt skip lagres først når det har noe å huske
       c.ws.send(JSON.stringify(this.game.initMessage(c.id)));
       if (!this.timer) {
         this.last = Date.now();
@@ -55,15 +83,17 @@ export class GameRoom extends DurableObject {
       this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo);
     } else if (c.id && m.t === 'buy') {
       this.game.buy(c.id, m.k | 0);
+      this.save(c);
     } else if (c.id && m.t === 'skip') {
       this.game.skipMission(c.id);
     }
   }
 
-  drop(c) {
+  drop(c, code = 1000) {
     if (!this.clients.delete(c)) return;
+    this.save(c);
     try {
-      c.ws.close();
+      c.ws.close(code);
     } catch {}
     if (c.id && this.game) this.game.removePlayer(c.id);
     if (![...this.clients].some((o) => o.id)) {
@@ -76,9 +106,13 @@ export class GameRoom extends DurableObject {
 
   tick() {
     const now = Date.now();
-    const dt = Math.min(0.1, Math.max(0.001, (now - this.last) / 1000));
+    // Har serveren hengt et øyeblikk, tas tiden igjen i flere steg. Ellers ville spillklokka sakke etter
+    // klokka hos spillerne.
+    const dt = Math.min(1, Math.max(0.001, (now - this.last) / 1000));
     this.last = now;
-    this.game.tick(dt);
+    const steps = Math.ceil(dt / 0.1);
+    for (let i = 0; i < steps; i++) this.game.tick(dt / steps);
+    if (++this.ticks % SAVE_TICKS === 0) for (const c of this.clients) this.save(c);
     const msg = JSON.stringify(this.game.snapshot());
     for (const c of this.clients) {
       if (!c.id) continue;

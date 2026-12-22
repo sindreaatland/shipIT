@@ -10,6 +10,8 @@ import { drawChart } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
+import { STORY, CAST, EPILOGUE } from '../story.js';
+import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 import { createSolo, loadSave, clearSave } from './solo.js';
@@ -172,6 +174,7 @@ let mapPinned = false; // det store kartet holdes åpent etter et trykk på mini
 let touch = matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', touch);
 let lastInput = '';
+const offsets = []; // anslag på serverklokka fra de siste pakkene
 let drop = ''; // det som slippes bak skipet akkurat nå: 'keg' eller 'oil'
 let dropTimer = 0;
 const keys = new Set();
@@ -296,9 +299,9 @@ function sampleShip(s, rt) {
   const buf = s.buf;
   while (buf.length > 1 && buf[1][0] <= rt) buf.shift();
   const a = buf[0];
-  if (!a || a[0] > rt) return false;
+  if (!a || a[0] > rt || a.length === 1) return false; // bare et tidspunkt: skipet var senket eller borte
   const b = buf[1];
-  if (b && b[0] - a[0] <= 0.3) {
+  if (b && b.length > 1) {
     const k = (rt - a[0]) / (b[0] - a[0]);
     s.x = lerp(a[1], b[1], k);
     s.z = lerp(a[2], b[2], k);
@@ -307,9 +310,8 @@ function sampleShip(s, rt) {
     s.hp = b[5];
     return true;
   }
-  // Ingen nyere bilder: skipet er senket, borte, eller pakkene er forsinket.
-  const age = rt - a[0];
-  if (age > 0.3) return false;
+  // Ingen nyere bilder: pakkene er forsinket. Skipet glir litt videre og blir så liggende til de kommer.
+  const age = Math.min(0.3, rt - a[0]);
   s.x = a[1] + Math.sin(a[3]) * a[4] * age;
   s.z = a[2] + Math.cos(a[3]) * a[4] * age;
   s.rot = a[3];
@@ -617,12 +619,16 @@ const beacon = new THREE.Group();
 
 let mission = null;
 function setMission(m, done, fresh) {
-  const isNew = !mission || mission.k !== m.k || mission.pay !== m.pay;
+  const isNew = !mission || mission.k !== m.k || mission.pay !== m.pay || mission.st !== m.st;
+  const step = STORY[m.st]; // finnes bare når oppdraget hører til historien
   mission = done ? null : m;
   const el = $('mission');
   el.hidden = false;
   el.classList.toggle('done', done);
-  $('missiontext').textContent = MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
+  $('missiontitle').textContent = step ? `Kapittel ${step.chapter}` : 'Oppdrag';
+  $('missiontext').textContent = step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
+  if (step && isNew && !done) talk(step, `Kapittel ${step.chapter}: ${step.title}`);
+  if (done && m.st === STORY.length - 1) talk(EPILOGUE, 'Slutten på historien');
   $('missionpay').textContent = done ? `Utført! +${m.pay}` : `${m.pay} gull`;
   $('missionbar').hidden = m.n === 1;
   $('missionbar').firstElementChild.style.width = `${(m.have / m.n) * 100}%`;
@@ -637,10 +643,46 @@ function setMission(m, done, fresh) {
   if (me) flyCoins(m.k === 'treasure' ? m.x : me.x, m.k === 'treasure' ? 1 : 12, m.k === 'treasure' ? m.z : me.z, 14, state.myId);
 }
 
+// Karakterene i historien snakker i et panel med portrett. Teksten skrives ut bokstav for bokstav, og panelet
+// lukker seg selv når den er lest. J viser siste beskjed igjen.
+let spoken = null; // { text, shown, left }
+function talk(line, heading) {
+  const who = CAST[line.who];
+  drawPortrait($('talkface'), who.look);
+  $('talkchapter').textContent = heading;
+  $('talkname').textContent = who.name;
+  $('talkrole').textContent = who.role;
+  spoken = { text: line.say.replaceAll('{navn}', myShip()?.meta.n || 'pirat'), shown: 0, left: 0 };
+  openTalk();
+}
+function openTalk() {
+  if (!spoken) return;
+  spoken.shown = 0;
+  spoken.left = 5 + spoken.text.length * 0.045;
+  $('talk').hidden = false;
+}
+// Første trykk skriver ut resten av teksten, neste lukker panelet.
+function skipTalk() {
+  if (spoken.shown < spoken.text.length) spoken.shown = spoken.text.length;
+  else $('talk').hidden = true;
+}
+function updateTalk(dt) {
+  if (!spoken || $('talk').hidden) return;
+  if (spoken.shown < spoken.text.length) spoken.shown += dt * 55;
+  else if ((spoken.left -= dt) < 0) $('talk').hidden = true;
+  const n = Math.min(spoken.text.length, Math.floor(spoken.shown));
+  if (n === spoken.drawn) return;
+  spoken.drawn = n;
+  // Resten av teksten ligger usynlig på plass, så linjene ikke hopper mens den skrives.
+  $('talktext').replaceChildren(spoken.text.slice(0, n), Object.assign(document.createElement('i'), { textContent: spoken.text.slice(n) }));
+}
+$('talk').addEventListener('click', skipTalk);
+
 // Der oppdragspila skal peke: målet på kartet, eller nærmeste skip av den typen som skal senkes.
 function missionTarget(me) {
   if (!mission) return null;
   if (mission.r) return mission;
+  if (mission.k === 'hunt') return state.ships.get(mission.ship);
   const kind = { merchant: 'm', navy: 'n' }[mission.k];
   const list = kind ? [...state.ships.values()].filter((s) => s.meta.k === kind && s.alive && s.sinking < 0) : mission.k === 'barrels' ? [...state.barrels.values()] : [...state.coins.values()];
   let best = null;
@@ -807,6 +849,8 @@ function handleEvent(e, time, fresh) {
       const killer = state.ships.get(e[2]);
       if (!victim) break;
       victim.sinking = 0;
+      // Har fanen vært skjult, kan skipet alt være erstattet av et nytt. Det skal vises som et nytt skip.
+      victim.alive = false;
       if (fresh) {
         fx.explosion(victim.x, 3, victim.z);
         debris.burst(victim.x, 3, victim.z, 18, 13);
@@ -816,11 +860,11 @@ function handleEvent(e, time, fresh) {
       const name = (s) => Object.assign(document.createElement('b'), { textContent: s });
       feed(name(killer ? killer.meta.n : 'Havet'), ' senket ', name(victim.meta.n));
       if (e[1] === state.myId) {
-        state.deadUntil = performance.now() + 5000;
+        state.deadUntil = (time + 5 + INTERP - state.timeOffset) * 1000;
         state.killedBy = killer ? killer.meta.n : 'havet';
         $('dead').hidden = false;
         cam.shake = 1.8;
-        sfx.lost();
+        if (fresh) sfx.lost();
         sail = 0;
         setAground(0);
         sendInput();
@@ -848,6 +892,15 @@ function handleEvent(e, time, fresh) {
   }
 }
 
+function playEvents(rt) {
+  let n = 0;
+  while (n < state.pending.length && state.pending[n][0] <= rt) {
+    const [time, e] = state.pending[n++];
+    handleEvent(e, time, !document.hidden && rt - time < 1);
+  }
+  if (n) state.pending.splice(0, n);
+}
+
 function onMessage(msg) {
   const now = performance.now() / 1000;
   if (msg.t === 'full') {
@@ -862,29 +915,39 @@ function onMessage(msg) {
     for (const m of msg.mines) addMine(...m);
     for (const [x, z, r, left] of msg.oil) addOil(x, z, r, msg.time + left);
     state.joined = true;
+    const mine = msg.ships.find((m) => m.i === msg.id);
+    if (!solo && (mine.g || mine.l.some((v) => v))) feed('Velkommen tilbake! Skuta di er som du forlot den.');
     cam.dist = 78;
     cam.pitch = 0.42;
     $('start').hidden = true;
     $('hud').hidden = false;
     updateShop();
   } else if (msg.t === 's') {
-    // Den minst forsinkede pakken gir det beste anslaget på serverklokka.
-    const off = msg.time - now;
-    state.timeOffset = state.timeOffset === null || off > state.timeOffset ? off : state.timeOffset + (off - state.timeOffset) * 0.01;
+    // Den minst forsinkede pakken de siste to sekundene gir det beste anslaget på serverklokka. Sakker den
+    // etter, senkes anslaget litt om gangen, så skipene aldri går bakover.
+    offsets.push(msg.time - now);
+    if (offsets.length > 40) offsets.shift();
+    const off = Math.max(...offsets);
+    state.timeOffset = state.timeOffset === null || off > state.timeOffset ? off : Math.max(off, state.timeOffset - 0.03);
     state.windTarget = msg.w;
+    const seen = new Set();
     for (const [id, x, z, rot, speed, hp, aground, burning, th] of msg.s) {
       if (id === state.myId) setAground(aground);
       const s = state.ships.get(id);
       if (!s) continue;
+      seen.add(s);
       s.burning = burning;
       s.sail = th;
       s.buf.push([msg.time, x, z, rot, speed, hp]);
       if (s.buf.length > 60) s.buf.shift();
     }
+    // Skip som mangler i bildet, er senket eller borte. Det merkes av, så det ikke forveksles med hakk i nettet.
+    for (const s of state.ships.values()) if (!seen.has(s) && s.buf.at(-1)?.length !== 1) s.buf.push([msg.time]);
     for (const e of msg.e) {
       if (e[0] === 'm') setMeta(e[1]);
       else state.pending.push([msg.time, e]);
     }
+    if (document.hidden) playEvents(now + state.timeOffset); // ingenting tegnes, så hendelsene må tas unna her
   }
 }
 
@@ -892,16 +955,58 @@ function connect(name) {
   const room = new URLSearchParams(location.search).get('room');
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${room ? `?room=${encodeURIComponent(room)}` : ''}`;
   ws = new WebSocket(url);
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name }));
-  ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
-  ws.onclose = () => {
-    // Enklest og tryggest: last siden på nytt for å starte med blanke ark.
-    if (state.joined) location.reload();
+  let quiet = 0;
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, key: playerKey() }));
+  ws.onmessage = (ev) => {
+    quiet = 0;
+    onMessage(JSON.parse(ev.data));
+  };
+  // Etter dvale kan forbindelsen være død uten at nettleseren sier fra. Da er det bare stille.
+  const watch = setInterval(() => {
+    if (state.joined && ++quiet > 6) lost();
+  }, 1000);
+  const lost = (code) => {
+    clearInterval(watch);
+    ws.onclose = ws.onmessage = null;
+    ws.close();
+    reconnect(code);
+  };
+  ws.onclose = (ev) => {
+    if (state.joined) lost(ev.code);
     else {
+      clearInterval(watch);
       $('go').disabled = $('solo').disabled = false;
       if (!$('status').textContent) $('status').textContent = 'Fikk ikke kontakt med serveren.';
     }
   };
+}
+
+// Serveren husker skipet mitt under en hemmelig nøkkel som bare ligger i denne nettleseren.
+function playerKey() {
+  try {
+    let key = localStorage.getItem('shipit-player');
+    if (!key) {
+      key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('shipit-player', key);
+    }
+    return key;
+  } catch {
+    return ''; // uten lagring kan man fortsatt spille, men skipet huskes ikke
+  }
+}
+
+// Mistet kontakten: vent til serveren svarer, last siden på nytt for å starte med blanke ark, og seil videre.
+async function reconnect(code) {
+  const taken = code === 4001; // spillet er åpnet et annet sted med samme skip, så det skal ikke tas tilbake
+  $('aground').hidden = false;
+  $('aground').textContent = 'Mistet kontakten. Kobler til igjen …';
+  while (!taken && !(await fetch('/', { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false))) {
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  try {
+    sessionStorage.setItem('shipit-back', taken ? 'taken' : 'rejoin');
+  } catch {}
+  location.reload();
 }
 
 // Alene: verdenen simuleres her i nettleseren, og skipet lagres mellom øktene.
@@ -994,6 +1099,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyM') toggleSound();
   else if (e.code === 'KeyT') cycleFollow();
   else if (e.code === 'KeyN') skipMission();
+  else if (e.code === 'KeyJ') $('talk').hidden ? openTalk() : skipTalk();
   else if (e.code === 'Escape') openShop(false);
   else if (UPGRADE_CODES.includes(e.code)) buy(UPGRADE_CODES.indexOf(e.code));
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -1131,6 +1237,27 @@ $('joinform').addEventListener('submit', (e) => {
   if (e.submitter === $('go')) connect($('name').value);
   else playSolo($('name').value);
 });
+
+// Siden ble lastet på nytt etter et brudd: gå rett inn i spillet igjen.
+{
+  const back = sessionStorage.getItem('shipit-back');
+  sessionStorage.removeItem('shipit-back');
+  if (back === 'taken') $('status').textContent = 'Skipet ditt seiler nå i et annet vindu.';
+  else if (back) {
+    $('go').disabled = $('solo').disabled = true;
+    $('status').textContent = 'Kobler til igjen …';
+    connect($('name').value);
+    // Nettleseren slipper først til lyden når man gjør noe.
+    const sound = () => {
+      removeEventListener('pointerdown', sound);
+      removeEventListener('keydown', sound);
+      initAudio();
+      showMusic(initMusic());
+    };
+    addEventListener('pointerdown', sound);
+    addEventListener('keydown', sound);
+  }
+}
 
 // ---------- HUD ----------
 
@@ -1367,7 +1494,8 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
     const mine = s.id === state.myId;
     const player = s.meta.k === 'p';
     // Spillere er store med mørk kant; marinen og handelsskipene er små.
-    const size = (mine ? 5 : player ? 4.2 : s.meta.k === 'g' ? 4.6 : 2.6) * m;
+    const boss = s.id === mission?.ship;
+    const size = (mine ? 5 : player || boss ? 4.2 : s.meta.k === 'g' ? 4.6 : 2.6) * m;
     map.save();
     map.translate(p(s.x), p(s.z));
     if (s === target) {
@@ -1388,7 +1516,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
     map.strokeStyle = '#1a1423';
     map.lineWidth = (player || s.meta.k === 'g' ? 1.8 : 1) * m;
     map.stroke();
-    map.fillStyle = mine ? '#ffffff' : player ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#2f5fa8' : s.meta.k === 'g' ? '#ffd34f' : '#cf7d3c';
+    map.fillStyle = mine ? '#ffffff' : player ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#2f5fa8' : s.meta.k === 'b' ? '#c23a3a' : s.meta.k === 'g' ? '#ffd34f' : '#cf7d3c';
     map.fill();
     map.restore();
     if (player && (!mine || names === bigMap?.names)) {
@@ -1440,12 +1568,7 @@ renderer.setAnimationLoop(() => {
     const rt = t + state.timeOffset - INTERP;
 
     // Hendelser spilles av når visningstiden når dem, så røyk og treff stemmer med skipene.
-    let n = 0;
-    while (n < state.pending.length && state.pending[n][0] <= rt) {
-      const [time, e] = state.pending[n++];
-      handleEvent(e, time, rt - time < 1);
-    }
-    if (n) state.pending.splice(0, n);
+    playEvents(rt);
 
     state.wind = lerpAngle(state.wind, state.windTarget, 1 - Math.exp(-dt * 2));
     for (const s of state.ships.values()) updateShip(s, rt, t, dt);
@@ -1513,6 +1636,7 @@ renderer.setAnimationLoop(() => {
     updateHud(nowMs);
     updateFlying(dt);
     updateMission(me, t);
+    updateTalk(dt);
     if (boardDirty) updateBoard();
     if ((mapTimer += dt) > 0.15) {
       mapTimer = 0;

@@ -26,18 +26,21 @@ import {
   coast,
   shoreDist,
 } from '../shared.js';
+import { STORY } from '../story.js';
 
-const COIN_TARGET = 90;
-const BARREL_TARGET = 40;
+const COIN_TARGET = 180;
+const BARREL_TARGET = 80;
 const RESPAWN_TIME = 5;
 const NPC_RESPAWN_TIME = 20;
 const WANTED_SCORE = 150;
 const NPC_TYPES = {
-  m: { name: 'Handelsskip', lv: [2, 0, 0, 0, 0, 0], reward: 120, count: 6 },
+  m: { name: 'Handelsskip', lv: [2, 0, 0, 0, 0, 0], reward: 120, count: 11 },
   // En korvett til å begynne med. Den ruster opp og bytter til større skute i takt med piratene.
-  n: { name: 'Marinen', lv: [3, 2, 0, 3, 1, 2], reward: 300, count: 3 },
+  n: { name: 'Marinen', lv: [3, 2, 0, 3, 1, 2], reward: 300, count: 5 },
   // Gulltransporten: én om gangen, tungt bevæpnet, og bare farlig for den som angriper den.
   g: { name: 'Gulltransport', lv: [4, 0, 3, 3, 2, 3, 0, 0, 0, 2], reward: 1500, count: 0, respawn: 240 },
+  // Navngitte fiender i historien. De venter på én bestemt spiller og bryr seg ikke om andre som er i fred.
+  b: { name: '', lv: [], reward: 100, count: 0 },
 };
 // Marinen følger utviklingen til den sterkeste ettersøkte piraten med tre firedeler av styrken hens.
 // Hvert marineskip rustes opp ett nivå om gangen, så den aldri er helt i mål.
@@ -50,6 +53,7 @@ const COMBAT = 6; // de seks første oppgraderingene (skrog … krutt) er dem ma
 const GOLD_FIRST = 75; // sekunder før den første gulltransporten legger ut
 const GOLD_CHESTS = 30; // kister som flyter opp når den synker
 const MISSION_PAUSE = 5; // sekunder mellom to oppdrag
+const STORY_PAUSE = 2.5; // kortere pause mellom stegene i historien
 const MISSION_SKIP = 15; // sekunder mellom hver gang man kan bytte oppdrag
 const MINE_ARM = 1.5; // sekunder før en krutttønne er skarp
 const MINE_LIFE = 90;
@@ -206,6 +210,9 @@ export class Game {
       mission: null,
       missionAt: this.time + MISSION_PAUSE, // da kommer neste oppdrag
       skipAt: 0,
+      story: { i: 0, have: 0 }, // hvor langt spilleren er kommet i historien
+      side: false, // tar et annet oppdrag mens historien venter
+      boss: 0, // fienden i historien som venter på spilleren
       latchL: false,
       latchR: false,
       latchF: false,
@@ -231,18 +238,23 @@ export class Game {
     return s;
   }
 
-  // Nivåene marinen sikter mot akkurat nå.
-  navyLevels() {
-    const base = NPC_TYPES.n.lv;
-    const lv = UPGRADES.map((_, i) => base[i] || 0);
+  // Den sterkeste ettersøkte piraten på havet, som hele marinen ruster seg opp mot.
+  strongestPirate() {
     let top = null;
     let best = -1;
     for (const o of this.ships.values()) {
-      if (o.kind !== 'p' || o.score < WANTED_SCORE) continue;
+      if (o.kind !== 'p') continue;
       const power = o.lv.slice(0, COMBAT).reduce((a, b) => a + b, 0) + COMBAT * CLASS_START[o.st.cls];
-      if (power > best) [best, top] = [power, o];
+      if (o.score >= WANTED_SCORE && power > best) [best, top] = [power, o];
     }
-    if (top) {
+    return top;
+  }
+
+  // Nivåene et marineskip skal ha for å være en passe motstander for `top`.
+  navyLevels(top = this.strongestPirate()) {
+    const base = NPC_TYPES.n.lv;
+    const lv = UPGRADES.map((_, i) => base[i] || 0);
+    if (top && top.score >= WANTED_SCORE) {
       // Styrken regnes medregnet det skuta er verdt i seg selv. Marinen tar den største skuta som ikke
       // alene gjør den sterkere enn den skal være, og kjøper resten som vanlige oppgraderinger.
       const want = lv.map((v, i) => Math.max(v, Math.floor((top.lv[i] + CLASS_START[top.st.cls]) * NAVY_FOLLOW)));
@@ -276,8 +288,27 @@ export class Game {
     }
   }
 
-  // Skuddpremien vokser med hvor godt rustet skipet er.
-  bounty(s) {
+  // Skipene er rustet for den sterkeste piraten, men slåss med hver spiller som om de var rustet for hen.
+  // Ellers ville én godt oppgradert spiller gjort havet umulig for de nye.
+  fitFor(pirate) {
+    const key = pirate.lv.join() + (pirate.score >= WANTED_SCORE);
+    if (pirate.fit?.key !== key) pirate.fit = { key, st: shipStats(this.navyLevels(pirate)) };
+    return pirate.fit.st;
+  }
+
+  // Skaden når marinen og en spiller slåss, tilpasset spilleren. Mellom andre skip er den som den er.
+  fitDamage(s, dmg, attackerId) {
+    const from = this.ships.get(attackerId);
+    if (from?.kind === 'n' && s.kind === 'p') {
+      const punch = (st) => (st.cannons * st.damage) / st.reload;
+      return dmg * Math.min(1, punch(this.fitFor(s)) / punch(from.st));
+    }
+    if (from?.kind === 'p' && s.kind === 'n') return dmg * Math.max(1, s.st.maxHp / this.fitFor(from).maxHp);
+    return dmg;
+  }
+
+  // Skuddpremien vokser med hvor godt rustet skipet er, målt mot den som senket det.
+  bounty(s, killer) {
     const base = NPC_TYPES[s.kind];
     const strength = (lv) => {
       const st = shipStats(lv);
@@ -285,11 +316,13 @@ export class Game {
       for (let i = 0; i < COMBAT; i++) if (i !== 2) sum += (lv[i] || 0) + CLASS_START[st.cls];
       return sum;
     };
-    return base.reward + 15 * Math.max(0, strength(s.lv) - strength(base.lv));
+    const worth = killer && s.kind === 'n' ? Math.min(strength(s.lv), strength(this.navyLevels(killer))) : strength(s.lv);
+    return base.reward + 15 * Math.max(0, worth - strength(base.lv));
   }
 
   newWaypoint(s) {
-    const p = this.freeSpot(40);
+    const home = s.ai.home; // fiendene i historien patruljerer der de skal vente
+    const p = home ? { x: home.x + rand(-70, 70), z: home.z + rand(-70, 70) } : this.freeSpot(40);
     s.ai.wx = p.x;
     s.ai.wz = p.z;
     s.ai.until = this.time + 90;
@@ -312,10 +345,13 @@ export class Game {
     const s = this.makeShip('p', name, lv, color, this.safeSpot());
     s.gold = whole(saved?.gold);
     s.score = Math.max(s.gold, whole(saved?.score));
+    s.story = { i: Math.min(STORY.length, whole(saved?.story?.i)), have: whole(saved?.story?.have) };
     return s;
   }
 
   removePlayer(id) {
+    const s = this.ships.get(id);
+    if (s) this.dropBoss(s);
     if (this.ships.delete(id)) this.events.push(['g', id]);
   }
 
@@ -364,6 +400,51 @@ export class Game {
 
   // ---------- oppdrag ----------
 
+  // Et sted på sjøen like ved en øy.
+  spotNear(name) {
+    const isl = this.islands.find((o) => o.name === name);
+    if (!isl) return this.freeSpot(30);
+    for (let i = 0; i < 100; i++) {
+      const a = rand(0, Math.PI * 2);
+      const d = islandBlockRadius(isl) + rand(35, 80);
+      const p = { x: isl.x + Math.cos(a) * d, z: isl.z + Math.sin(a) * d };
+      if (Math.max(Math.abs(p.x), Math.abs(p.z)) > WORLD - 30) continue;
+      if (this.islands.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > islandBlockRadius(o) + 25)) return p;
+    }
+    return this.freeSpot(30);
+  }
+
+  dropBoss(s) {
+    if (this.ships.delete(s.boss)) this.events.push(['g', s.boss]);
+    s.boss = 0;
+  }
+
+  // Historien går foran til den er ferdig, men spilleren kan ta en pause fra den med et annet oppdrag.
+  nextMission(s) {
+    this.dropBoss(s);
+    if (s.side || s.story.i >= STORY.length) this.newMission(s);
+    else this.storyMission(s);
+  }
+
+  storyMission(s) {
+    const step = STORY[s.story.i];
+    const m = { k: step.k, n: step.n || 1, have: s.story.have, pay: step.pay, st: s.story.i };
+    if (step.k === 'go') {
+      const o = this.islands.find((isl) => isl.name === step.to);
+      Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26 });
+    } else if (step.k === 'treasure') {
+      const p = this.spotNear(step.at);
+      Object.assign(m, { x: r1(p.x), z: r1(p.z), r: 14 });
+    } else if (step.k === 'hunt') {
+      const p = this.spotNear(step.at);
+      const boss = this.makeShip('b', step.ship.name, step.ship.lv, 0, p);
+      boss.ai = { wx: p.x, wz: p.z, until: 0, aggro: 0, aggroUntil: 0, back: 0, escort: 0, flee: false, home: p, prey: s.id };
+      s.boss = m.ship = boss.id;
+    }
+    s.mission = m;
+    this.events.push(['q', s.id, { ...m }]);
+  }
+
   newMission(s) {
     const last = s.mission?.k;
     const far = this.islands.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
@@ -388,13 +469,17 @@ export class Game {
   progress(s, k) {
     const m = s.mission;
     if (!m || m.done || m.k !== k) return;
+    const story = m.st !== undefined;
     if (++m.have < m.n) {
+      if (story) s.story.have = m.have;
       this.events.push(['q', s.id, { ...m }]);
       return;
     }
     this.events.push(['q', s.id, { ...m }, 1]);
-    s.missionAt = this.time + MISSION_PAUSE;
+    s.missionAt = this.time + (story ? STORY_PAUSE : MISSION_PAUSE);
     m.done = true;
+    if (story) s.story = { i: m.st + 1, have: 0 };
+    else s.side = false; // tilbake til historien
     this.addGold(s, m.pay);
   }
 
@@ -403,17 +488,18 @@ export class Game {
       if (s.kind !== 'p' || s.dead) continue;
       const m = s.mission;
       if (!m || m.done) {
-        if (this.time >= s.missionAt) this.newMission(s);
+        if (this.time >= s.missionAt) this.nextMission(s);
       } else if (m.r && Math.hypot(m.x - s.x, m.z - s.z) < m.r) this.progress(s, m.k);
     }
   }
 
-  // Liker man ikke oppdraget, kan man be om et annet.
+  // Liker man ikke oppdraget, kan man be om et annet. Midt i historien veksler man mellom den og andre oppdrag.
   skipMission(id) {
     const s = this.ships.get(id);
     if (!s || s.dead || !s.mission || s.mission.done || this.time < s.skipAt) return;
     s.skipAt = this.time + MISSION_SKIP;
-    this.newMission(s);
+    s.side = !s.side && s.story.i < STORY.length;
+    this.nextMission(s);
   }
 
   meta(s) {
@@ -471,7 +557,7 @@ export class Game {
       if (this.time < s.oilUntil) this.pourOil(s);
       s.latchL = s.latchR = s.latchF = s.latchB = s.latchM = s.latchO = false;
       if (this.time < s.burnUntil) {
-        this.damage(s, OIL_DPS * dt, s.burnBy);
+        this.damage(s, this.fitDamage(s, OIL_DPS * dt, s.burnBy), s.burnBy);
         if (s.dead) continue;
       }
       if (s.hp < s.st.maxHp && this.time - s.lastHit > s.st.regenDelay) {
@@ -615,8 +701,8 @@ export class Game {
         // Rambukk er den som selv kjører baugen inn i den andre, ikke den som blir truffet i baugen.
         const aBow = ka === 1 && va > 2 && fa.x * nx + fa.z * nz > 0.6;
         const bBow = kb === 1 && vb > 2 && fb.x * nx + fb.z * nz < -0.6;
-        const toA = Math.max(1, Math.round(impact * (bBow ? b.st.ram : 0.5) * (aBow ? 0.5 / a.st.ram : 1)));
-        const toB = Math.max(1, Math.round(impact * (aBow ? a.st.ram : 0.5) * (bBow ? 0.5 / b.st.ram : 1)));
+        const toA = Math.max(1, Math.round(this.fitDamage(a, impact * (bBow ? b.st.ram : 0.5) * (aBow ? 0.5 / a.st.ram : 1), b.id)));
+        const toB = Math.max(1, Math.round(this.fitDamage(b, impact * (aBow ? a.st.ram : 0.5) * (bBow ? 0.5 / b.st.ram : 1), a.id)));
         const cx = (a.x + fa.x * ka * sa + b.x + fb.x * kb * sb) / 2;
         const cz = (a.z + fa.z * ka * sa + b.z + fb.z * kb * sb) / 2;
         this.events.push(['k', a.id, b.id, r1(cx), r1(cz), toA, toB]);
@@ -716,8 +802,9 @@ export class Game {
     if (!boom) return;
     for (const s of [...this.ships.values()]) {
       if (s.dead || s.id === m.owner || hullDist(s, m.x, m.z) > MINE_BLAST) continue;
-      this.events.push(['h', 0, 1, r1(s.x), 3, r1(s.z), s.id, m.dmg, m.owner]);
-      this.damage(s, m.dmg, m.owner);
+      const dmg = Math.round(this.fitDamage(s, m.dmg, m.owner));
+      this.events.push(['h', 0, 1, r1(s.x), 3, r1(s.z), s.id, dmg, m.owner]);
+      this.damage(s, dmg, m.owner);
     }
   }
 
@@ -768,8 +855,9 @@ export class Game {
         const px = dx - fx * along;
         const pz = dz - fz * along;
         if (px * px + pz * pz < 3.5 * 3.5 * size * size) {
-          this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z), s.id, b.dmg]);
-          this.damage(s, b.dmg, b.owner);
+          const dmg = Math.max(1, Math.round(this.fitDamage(s, b.dmg, b.owner)));
+          this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z), s.id, dmg]);
+          this.damage(s, dmg, b.owner);
           return true;
         }
       }
@@ -815,7 +903,7 @@ export class Game {
       s.ai.aggroUntil = this.time + NAVY_GRUDGE;
       // Et handelsskip under angrep slår alarm: marineskip i nærheten kommer til unnsetning.
       const attacker = this.ships.get(attackerId);
-      if (s.kind !== 'n' && attacker && attacker.kind === 'p') {
+      if (s.kind !== 'n' && s.kind !== 'b' && attacker && attacker.kind === 'p') {
         for (const o of this.ships.values()) {
           if (o.kind !== 'n' || o.dead || Math.hypot(o.x - s.x, o.z - s.z) > NAVY_ALARM) continue;
           o.ai.aggro = attackerId;
@@ -848,7 +936,11 @@ export class Game {
       this.ships.delete(s.id);
       s.dead = true;
       this.events.push(['g', s.id]);
-      this.npcRespawns.push({ at: this.time + (NPC_TYPES[s.kind].respawn ?? NPC_RESPAWN_TIME), kind: s.kind });
+      if (s.kind === 'b') {
+        // Uansett hvem som senker fienden, er steget i historien gjort.
+        const prey = this.ships.get(s.ai.prey);
+        if (prey) this.progress(prey, 'hunt');
+      } else this.npcRespawns.push({ at: this.time + (NPC_TYPES[s.kind].respawn ?? NPC_RESPAWN_TIME), kind: s.kind });
       if (s.kind === 'g') {
         // Lasten flyter opp i en ring rundt vraket, fritt fram for alle.
         for (let i = 0; i < GOLD_CHESTS; i++) {
@@ -858,7 +950,7 @@ export class Game {
         }
       }
       if (killer && killer.kind === 'p') {
-        this.addGold(killer, this.bounty(s));
+        this.addGold(killer, this.bounty(s, killer));
         this.progress(killer, s.kind === 'm' ? 'merchant' : s.kind === 'n' ? 'navy' : '');
       }
     }
@@ -932,14 +1024,14 @@ export class Game {
     const angry = this.time < ai.aggroUntil;
 
     let target = null;
-    if (s.kind === 'n' || s.kind === 'g') {
+    if (s.kind === 'n' || s.kind === 'g' || s.kind === 'b') {
       let best = Infinity;
       for (const o of this.ships.values()) {
         if (o.kind !== 'p' || o.dead) continue;
         // Marinen jakter bare ettersøkte pirater (nok tjent gull) og dem som skyter på den eller på
         // handelsskipene, så nye spillere får seile i fred til de selv yppar til strid.
         const hostile = angry && o.id === ai.aggro;
-        if (!hostile && (s.kind === 'g' || o.score < WANTED_SCORE)) continue;
+        if (!hostile && (s.kind === 'b' ? o.id !== ai.prey : s.kind === 'g' || o.score < WANTED_SCORE)) continue;
         const d = Math.hypot(o.x - s.x, o.z - s.z);
         if (d > (hostile ? NAVY_ALARM : NAVY_SIGHT)) continue;
         if (d * (hostile ? 0.5 : 1) < best) {
@@ -950,7 +1042,9 @@ export class Game {
     }
 
     if (target) {
-      const range = cannonRange(s.st);
+      // Marinen holder også fart og rekkevidde på nivå med den den slåss mot.
+      const fit = s.kind === 'n' ? this.fitFor(target) : s.st;
+      const range = Math.min(cannonRange(s.st), cannonRange(fit));
       // Sikt der målet er når kulene kommer fram, ikke der det er nå.
       const d0 = Math.hypot(target.x - s.x, target.z - s.z);
       const lead = Math.min(d0, range) / s.st.ballSpeed;
@@ -986,6 +1080,7 @@ export class Game {
         if (Math.abs(rel) < aim) inp.ff = true;
         if (Math.abs(rel) > Math.PI - aim) inp.fb = true;
       }
+      th *= Math.min(1, fit.maxSpeed / s.st.maxSpeed);
     } else if (s.kind === 'n') {
       ai.flee = false;
       // Uten noen å jakte på eskorterer marinen et handelsskip som ingen andre passer på.

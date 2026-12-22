@@ -1,6 +1,6 @@
 // Delt mellom server (Durable Object) og klient: konstanter, oppgraderinger og verdensgenerering.
 
-export const WORLD = 600; // halv bredde på kartet
+export const WORLD = 900; // halv bredde på kartet
 export const GRAVITY = 30;
 export const BALL_VY = 10; // startfart oppover for kanonkuler
 export const CANNON_Y = 2.3; // høyde kanonene skyter fra
@@ -25,6 +25,11 @@ export const UPGRADES = [
 export const UPGRADE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B'];
 export const KEGS = UPGRADES.findIndex((up) => up.key === 'kegs');
 export const OIL = UPGRADES.findIndex((up) => up.key === 'oil');
+
+// Det som huskes om et skip mellom øktene. Nivåene lagres med nøkkelen til hver oppgradering, så lista kan
+// endres uten at lagrede skip får nivåene sine på feil plass. Oppgraderinger som ikke finnes lenger, faller bort.
+export const saveOf = (ship) => ({ keys: UPGRADES.map((up) => up.key), lv: ship.lv, gold: ship.gold, score: ship.score, story: ship.story });
+export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up.key)] || 0);
 
 // Skipsklassen er den siste «oppgraderingen». En ny skute begynner med alle oppgraderinger på null, men
 // er fra første stund litt bedre enn den forrige var fullt oppgradert, og kan oppgraderes ett nivå høyere.
@@ -132,6 +137,15 @@ const ISLANDS = [
   ['Svartstabben', 28, 'round', 'mesa'],
   ['Krabbøya', 32, 'star', 'sand'],
   ['Måkeskjær', 26, 'long', 'sand'],
+  ['Hvalbeinøya', 60, 'claw', 'autumn'],
+  ['Perlevika', 54, 'bay', 'palm'],
+  ['Gravholmen', 48, 'twin', 'mesa'],
+  ['Sukkertoppen', 46, 'round', 'volcano'],
+  ['Kobberneset', 44, 'long', 'spruce'],
+  ['Lanternøya', 40, 'star', 'palm'],
+  ['Ulveskjær', 34, 'claw', 'spruce'],
+  ['Solvika', 32, 'bay', 'sand'],
+  ['Smuglerhullet', 28, 'claw', 'mesa'],
 ];
 
 // Øyene er deterministiske, så server og klient er alltid enige uten å sende dem over nettet.

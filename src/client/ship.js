@@ -278,6 +278,7 @@ const STYLE = {
   m: { hull: 0x7d5236, upper: 0xa8743f, bottom: 0x4a2c2a, rail: 0xeba352, sail: 0xf9e6a8, wall: 0xb8804c, trim: 0x2f7c80 },
   n: { hull: 0x14203f, upper: 0x1c3560, bottom: 0x3a1f26, rail: 0xd9a03a, sail: 0xfdf4d3, wall: 0x2a4570, trim: 0xe0a92e },
   g: { hull: 0x8c2636, upper: 0xe0a92e, bottom: 0x3a1f26, rail: 0xffd34f, sail: 0xffd75e, wall: 0xa8323a, trim: 0xffe27a },
+  b: { hull: 0x1f1a26, upper: 0x3a2b3a, bottom: 0x3a1f26, rail: 0x8c2636, sail: 0x3a3346, wall: 0x2b2130, trim: 0xc23a3a }, // von Ståls menn
 };
 
 // `cannons` er portene i det fargede beltet, `lower` portene på dekket under (bare de største skipene).

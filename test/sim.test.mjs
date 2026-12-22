@@ -1,7 +1,8 @@
 // Røyktest av simuleringen: kjøres med `npm test`.
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
-import { cannonRange, shipStats, levelCap, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
+import { STORY, CAST } from '../src/story.js';
+import { saveOf, savedLevels, cannonRange, shipStats, levelCap, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -17,9 +18,9 @@ const run = (g, secs) => {
 {
   const g = new Game();
   const init = g.initMessage(0);
-  assert.equal(init.coins.length, 90);
-  assert.equal(init.barrels.length, 40);
-  assert.equal(init.ships.length, 9);
+  assert.equal(init.coins.length, 180);
+  assert.equal(init.barrels.length, 80);
+  assert.equal(init.ships.length, 16);
 }
 
 // En bredside på kloss hold treffer og senker til slutt motstanderen.
@@ -505,11 +506,11 @@ console.log('ok');
   run(g, 60);
   const navy = [...g.ships.values()].filter((s) => s.kind === 'n');
   const wards = navy.map((n) => n.ai.escort);
-  assert.equal(new Set(wards).size, 3, 'tre marineskip passer på tre forskjellige handelsskip');
+  assert.equal(new Set(wards).size, 5, 'fem marineskip passer på fem forskjellige handelsskip');
   for (const n of navy) assert.equal(g.ships.get(n.ai.escort).kind, 'm');
   run(g, 120);
   const close = navy.filter((n) => Math.hypot(n.x - g.ships.get(n.ai.escort).x, n.z - g.ships.get(n.ai.escort).z) < 120).length;
-  assert.ok(close >= 2, `bare ${close} av 3 marineskip ligger ved handelsskipet sitt`);
+  assert.ok(close >= 3, `bare ${close} av 5 marineskip ligger ved handelsskipet sitt`);
 }
 
 // Oppdrag: spilleren får ett om gangen, det telles opp, betaler ut én gang og følges av et nytt.
@@ -617,7 +618,7 @@ console.log('ok');
 // Øyene har ulik form, og skipene stopper ved den kystlinjen som tegnes: uansett retning, også i buktene.
 {
   const islands = makeIslands();
-  assert.equal(islands.length, 13);
+  assert.equal(islands.length, 22);
   assert.ok(new Set(islands.map((o) => o.shape)).size >= 5 && new Set(islands.map((o) => o.land)).size >= 5);
   let bays = 0;
   for (const isl of islands) {
@@ -666,4 +667,97 @@ console.log('ok');
   g.setInput(a.id, 0, 0, false, false);
   run(g, 3);
   assert.ok(a.speed > 5, 'skipet siger videre uten seil');
+}
+
+// Marinen ruster opp mot den sterkeste piraten, men slåss med en ny spiller som om den var rustet for hen.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  const strong = g.addPlayer('Sterk', { lv: [5, 5, 4, 5, 5, 5, 0, 0, 0, 2], gold: 0, score: 9000 });
+  const fresh = g.addPlayer('Ny', { lv: [], gold: 0, score: 200 });
+  for (let i = 0; i < 60; i++) g.refitNavy();
+  const navy = [...g.ships.values()].find((s) => s.kind === 'n');
+  assert.ok(navy.st.cannons >= 8 && navy.st.maxHp > 300, 'marinen er rustet for den sterke');
+  const base = shipStats([3, 2, 0, 3, 1, 2]);
+  const volley = (to) => (navy.st.cannons * g.fitDamage(to, navy.st.damage, navy.id)) / navy.st.reload;
+  assert.ok(volley(fresh) < 1.35 * ((base.cannons * base.damage) / base.reload), 'den nye møter en passe bredside');
+  assert.ok(volley(strong) > 4 * volley(fresh), 'den sterke får full bredside');
+  const hits = (by, st) => navy.st.maxHp / g.fitDamage(navy, st.damage, by.id);
+  assert.ok(Math.abs(hits(fresh, fresh.st) - g.fitFor(fresh).maxHp / fresh.st.damage) < 0.01, 'og trenger ikke flere treff enn før');
+  assert.ok(g.bounty(navy, fresh) < g.bounty(navy, strong));
+  const merchant = [...g.ships.values()].find((s) => s.kind === 'm');
+  assert.equal(g.fitDamage(merchant, 10, fresh.id), 10);
+}
+
+// Historien: hvert steg kan gjøres, fører til det neste, og huskes når man kommer tilbake.
+{
+  let g = new Game();
+  let a = g.addPlayer('A');
+  const quiet = () => {
+    for (const s of [...g.ships.values()]) if (s.kind !== 'p' && s.kind !== 'b' && s.kind !== 'm') g.ships.delete(s.id);
+    g.npcRespawns.length = 0;
+  };
+  for (let i = 0; i < STORY.length; i++) {
+    const step = STORY[i];
+    assert.ok(CAST[step.who] && step.text && step.say, `steg ${i} mangler tekst`);
+    if (step.to || step.at) assert.ok(g.islands.some((o) => o.name === (step.to || step.at)), `ukjent øy i steg ${i}`);
+    quiet();
+    a.missionAt = 0;
+    a.x = a.z = 895; // langt fra alt
+    g.updateMissions();
+    assert.equal(a.mission.st, i);
+    if (i % 4 === 2) {
+      // Koble fra og til: samme steg, og fienden dobles ikke.
+      const save = JSON.parse(JSON.stringify(saveOf(a)));
+      g.removePlayer(a.id);
+      assert.ok(![...g.ships.values()].some((s) => s.kind === 'b'), 'fienden går når spilleren går');
+      g = new Game();
+      a = g.addPlayer('A', { ...save, lv: savedLevels(save.keys, save.lv) });
+      quiet();
+      a.missionAt = 0;
+      g.updateMissions();
+      assert.equal(a.mission.st, i);
+    }
+    const gold = a.gold;
+    const m = a.mission;
+    if (m.r) {
+      const isl = g.islands.find((o) => o.name === step.to);
+      Object.assign(a, isl ? { x: isl.x + isl.r + 10, z: isl.z } : { x: m.x, z: m.z });
+      g.updateMissions();
+    } else if (step.k === 'hunt') {
+      const boss = g.ships.get(m.ship);
+      assert.equal(boss.name, step.ship.name);
+      // Den går løs på spilleren den venter på, men lar andre være i fred.
+      const other = g.addPlayer('B', { lv: [], gold: 0, score: 5000 });
+      Object.assign(other, { x: boss.x + 40, z: boss.z });
+      boss.rot = 0;
+      g.think(boss);
+      const calm = boss.input.th;
+      Object.assign(a, { x: boss.x - 40, z: boss.z });
+      g.think(boss);
+      assert.ok(calm < 0.6 && boss.input.th > 0.6, `${boss.name} jakter på feil skip`);
+      g.damage(boss, 1e6, i % 2 ? a.id : other.id);
+      g.removePlayer(other.id);
+      assert.equal(g.npcRespawns.length, 0, 'fienden kommer ikke tilbake');
+    } else {
+      const have = Math.min(1, m.n - 1);
+      if (have) {
+        g.progress(a, step.k);
+        // Et annet oppdrag på si, og så tilbake til samme sted i historien.
+        g.skipMission(a.id);
+        assert.equal(a.mission.st, undefined);
+        a.skipAt = 0;
+        g.skipMission(a.id);
+        assert.deepEqual([a.mission.st, a.mission.have], [i, 1]);
+        a.skipAt = 0;
+      }
+      for (let k = have; k < m.n; k++) g.progress(a, step.k);
+    }
+    assert.ok(a.gold >= gold + step.pay && a.story.i === i + 1, `steg ${i} (${step.k}) ble ikke fullført`);
+  }
+  a.missionAt = 0;
+  g.updateMissions();
+  assert.equal(a.mission.st, undefined, 'etter historien kommer vanlige oppdrag');
+  // Lagringer fra før historien begynner på begynnelsen.
+  assert.deepEqual(g.addPlayer('C', { lv: [1], gold: 5, score: 5 }).story, { i: 0, have: 0 });
 }
