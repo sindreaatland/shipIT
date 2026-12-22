@@ -70,7 +70,7 @@ export class GameRoom extends DurableObject {
       // Samme spiller en gang til, gjerne etter et brudd serveren ikke har merket: den nye overtar skipet.
       for (const o of this.clients) if (key && o.key === key) this.drop(o, TAKEN);
       if (!this.game) this.game = new Game();
-      const ship = this.game.addPlayer(name, key && this.load(key));
+      const ship = this.game.addPlayer(name, key && this.load(key), key);
       c.id = ship.id;
       c.key = key;
       c.saved = JSON.stringify(saveOf(ship)); // et helt nytt skip lagres først når det har noe å huske
@@ -86,6 +86,13 @@ export class GameRoom extends DurableObject {
       this.save(c);
     } else if (c.id && m.t === 'skip') {
       this.game.skipMission(c.id);
+    } else if (c.id && (m.t === 'ally' || m.t === 'give')) {
+      if (m.t === 'ally') this.game.setAlly(c.id, m.o, !!m.on);
+      else this.game.giveGold(c.id, m.o, m.g);
+      for (const o of this.clients) this.save(o); // gjelder to spillere, og begge skal huske det
+    } else if (c.id && m.t === 'pick') {
+      this.game.choose(c.id, m.o | 0);
+      this.save(c);
     }
   }
 

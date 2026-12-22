@@ -8,6 +8,7 @@ spillere, og bruk gullet på å oppgradere skuta.
 - **Flerspiller:** alle i samme rom seiler på samme hav. Serveren husker
   skuta, gullet og historien din i hvert rom (SQLite i Durable Object-en) under en hemmelig nøkkel som ligger
   i nettleseren. Mister du kontakten, kobler spillet seg til igjen av seg selv.
+  To spillere kan inngå allianse (**P**): da kan de ikke skade hverandre, og de kan sende gull til hverandre.
 
 - **Klient:** Three.js (`src/client`), bygges med esbuild til `public/game.js`.
 - **Server:** Cloudflare Worker + Durable Object (`src/server`). Hvert rom er én Durable Object som
@@ -44,8 +45,10 @@ npm run deploy
 | B | Kjøp større skute |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
+| P | Allianser i flerspiller |
 | N | Bytt mellom historien og andre oppdrag (eller trykk på oppdraget) |
 | J | Les siste beskjed i historien om igjen |
+| K / L | Svar når historien gir deg et valg |
 | M | Lyd av og på |
 | Mus | Dra for å se rundt, rull for å zoome |
 
@@ -63,7 +66,10 @@ samme kystlinje, så det går an å seile inn i buktene.
 
 Historien går gjennom fem kapitler og 18 steg, med navngitte karakterer som sender deg videre til hverandre:
 gjelda til Solveig Dram fører til et brev fra en druknet mann, et skattekart i tre biter og kommandør von Stål.
-Den ligger i `src/story.js` og er lett å bygge videre på. **N** veksler mellom historien og andre oppdrag, og
+På seilturene kan det dukke opp forfølgere, tåke, en tidsfrist eller hele marinen. Blir du senket med noe viktig
+om bord, må du hente det der skipet gikk ned. Tre steder tar du et valg (**K** og **L**) som endrer det som kommer
+etterpå, og hvert kapittel gir skuta ny pynt som alle kan se.
+Alt ligger i `src/story.js` og er lett å bygge videre på. **N** veksler mellom historien og andre oppdrag, og
 **J** viser siste beskjed om igjen.
 
 Utenom historien får du ett oppdrag om gangen: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en

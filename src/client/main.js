@@ -10,7 +10,7 @@ import { drawChart } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
-import { STORY, CAST, EPILOGUE } from '../story.js';
+import { STORY, CAST, EPILOGUES, TROPHIES, storyStep } from '../story.js';
 import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
@@ -195,11 +195,12 @@ function makeLabel() {
 
 function drawLabel(s) {
   const frac = clamp(s.hp / s.stats.maxHp, 0, 1);
-  const key = s.meta.n + s.meta.k + Math.round(frac * 40);
+  const ally = bonds.get(s.id) === 'ally';
+  const key = s.meta.n + s.meta.k + Math.round(frac * 40) + ally;
   if (key === s.label.key) return;
   s.label.key = key;
   s.label.name.textContent = s.meta.n;
-  s.label.el.dataset.kind = s.meta.k;
+  s.label.el.dataset.kind = ally ? 'ally' : s.meta.k;
   s.label.el.classList.toggle('own', s.id === state.myId); // eget skip: bare livsstolpen, uten navn
   s.label.bar.style.width = `${frac * 100}%`;
   s.label.bar.className = frac > 0.35 ? '' : 'low';
@@ -263,11 +264,11 @@ function setMeta(m) {
     sfx.bell();
   }
   // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
-  const key = m.k + m.c + m.l.filter((_, i) => !UPGRADES[i].stock).join();
+  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}`;
   if (key !== s.viewKey) {
     // Nye oppgraderinger synes på skipet, så modellen bygges på nytt.
     const old = s.view;
-    s.view = buildShip(m.k, m.c, m.l);
+    s.view = buildShip(m.k, m.c, m.l, m.t);
     s.viewKey = key;
     s.view.root.visible = false;
     scene.add(s.view.root);
@@ -617,19 +618,45 @@ const beacon = new THREE.Group();
   scene.add(beacon);
 }
 
+// Tåka i historien: flere halvgjennomsiktige skall rundt skipet, så alt blekner jo lenger unna det er.
+const mist = new THREE.Group();
+const mistMat = new THREE.MeshBasicMaterial({ color: sceneColor('#b9d3c6'), transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, fog: false });
+for (let i = 0; i < 9; i++) {
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(75 + i * 17, 32, 16), mistMat);
+  shell.renderOrder = 20 - i; // det ytterste tegnes først
+  mist.add(shell);
+}
+scene.add(mist);
+
 let mission = null;
+const heard = new Set(); // stegene karakterene alt har fortalt om
 function setMission(m, done, fresh) {
   const isNew = !mission || mission.k !== m.k || mission.pay !== m.pay || mission.st !== m.st;
-  const step = STORY[m.st]; // finnes bare når oppdraget hører til historien
+  const step = m.st === undefined ? null : storyStep(m); // finnes bare når oppdraget hører til historien
   mission = done ? null : m;
   const el = $('mission');
   el.hidden = false;
   el.classList.toggle('done', done);
   $('missiontitle').textContent = step ? `Kapittel ${step.chapter}` : 'Oppdrag';
   $('missiontext').textContent = step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
-  if (step && isNew && !done) talk(step, `Kapittel ${step.chapter}: ${step.title}`);
-  if (done && m.st === STORY.length - 1) talk(EPILOGUE, 'Slutten på historien');
-  $('missionpay').textContent = done ? `Utført! +${m.pay}` : `${m.pay} gull`;
+  if (step && isNew && !done) {
+    // Går man fram og tilbake mellom historien og andre oppdrag, holder det å høre beskjeden én gang.
+    const id = `${m.st}${m.via}${m.pk}`;
+    talk(step, `Kapittel ${step.chapter}: ${step.title}`, step.options || m.lost || !heard.has(id));
+    if (!step.options && !m.lost) heard.add(id);
+  }
+  // Et valg blir borte sammen med oppdraget det hører til.
+  if (!step?.options && spoken?.options) {
+    spoken = null;
+    $('talk').hidden = true;
+  }
+  if (done && step && !m.via && !m.lost && STORY[m.st + 1]?.chapter !== step.chapter) {
+    const prize = TROPHIES[step.chapter - 1];
+    $('missiontext').textContent = `${prize}!`;
+    feed('Ny pynt på skuta: ', Object.assign(document.createElement('b'), { textContent: prize }));
+  }
+  if (done && m.st === STORY.length - 1 && !m.lost) talk(EPILOGUES[m.pk.includes('behold') ? 'behold' : 'del'], 'Slutten på historien', true);
+  $('missionpay').textContent = done ? (m.pay ? `Utført! +${m.pay}` : 'Utført!') : m.pay ? `${m.pay} gull` : m.k === 'choice' ? 'Ta et valg' : '';
   $('missionbar').hidden = m.n === 1;
   $('missionbar').firstElementChild.style.width = `${(m.have / m.n) * 100}%`;
   $('missionhave').textContent = m.n > 1 ? `${m.have} / ${m.n}` : '';
@@ -640,26 +667,47 @@ function setMission(m, done, fresh) {
   if (!done || !fresh) return;
   sfx.quest();
   const me = myShip();
-  if (me) flyCoins(m.k === 'treasure' ? m.x : me.x, m.k === 'treasure' ? 1 : 12, m.k === 'treasure' ? m.z : me.z, 14, state.myId);
+  if (me && m.pay) flyCoins(m.k === 'treasure' ? m.x : me.x, m.k === 'treasure' ? 1 : 12, m.k === 'treasure' ? m.z : me.z, 14, state.myId);
 }
 
 // Karakterene i historien snakker i et panel med portrett. Teksten skrives ut bokstav for bokstav, og panelet
 // lukker seg selv når den er lest. J viser siste beskjed igjen.
-let spoken = null; // { text, shown, left }
-function talk(line, heading) {
+let spoken = null; // { text, shown, left, options }
+function talk(line, heading, open) {
   const who = CAST[line.who];
   drawPortrait($('talkface'), who.look);
   $('talkchapter').textContent = heading;
   $('talkname').textContent = who.name;
   $('talkrole').textContent = who.role;
-  spoken = { text: line.say.replaceAll('{navn}', myShip()?.meta.n || 'pirat'), shown: 0, left: 0 };
-  openTalk();
+  spoken = { text: line.say.replaceAll('{navn}', myShip()?.meta.n || 'pirat'), shown: 0, left: 0, options: line.options };
+  $('talkpick').replaceChildren(...(line.options || []).map(pickButton));
+  if (open) openTalk();
+  else $('talk').hidden = true;
 }
 function openTalk() {
   if (!spoken) return;
   spoken.shown = 0;
   spoken.left = 5 + spoken.text.length * 0.045;
   $('talk').hidden = false;
+}
+// Et valg i historien: en knapp for hvert svar, som også kan velges med K og L.
+const PICK_KEYS = ['KeyK', 'KeyL'];
+function pickButton(o, i) {
+  const el = Object.assign(document.createElement('button'), { type: 'button' });
+  const price = o.gold ? `${o.gold > 0 ? '+' : '−'}${Math.abs(o.gold)} gull` : '';
+  el.append(Object.assign(document.createElement('kbd'), { textContent: PICK_KEYS[i].slice(3) }), o.label, Object.assign(document.createElement('small'), { textContent: price }));
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    el.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
+    pick(i);
+  });
+  return el;
+}
+const canPick = (o) => (myShip()?.meta.g || 0) + (o.gold || 0) >= 0;
+function pick(i) {
+  const o = spoken?.options?.[i];
+  if (!o || !canPick(o) || $('talk').hidden || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ t: 'pick', o: i }));
 }
 // Første trykk skriver ut resten av teksten, neste lukker panelet.
 function skipTalk() {
@@ -668,8 +716,9 @@ function skipTalk() {
 }
 function updateTalk(dt) {
   if (!spoken || $('talk').hidden) return;
+  spoken.options?.forEach((o, i) => ($('talkpick').children[i].disabled = !canPick(o)));
   if (spoken.shown < spoken.text.length) spoken.shown += dt * 55;
-  else if ((spoken.left -= dt) < 0) $('talk').hidden = true;
+  else if (!spoken.options && (spoken.left -= dt) < 0) $('talk').hidden = true;
   const n = Math.min(spoken.text.length, Math.floor(spoken.shown));
   if (n === spoken.drawn) return;
   spoken.drawn = n;
@@ -680,7 +729,7 @@ $('talk').addEventListener('click', skipTalk);
 
 // Der oppdragspila skal peke: målet på kartet, eller nærmeste skip av den typen som skal senkes.
 function missionTarget(me) {
-  if (!mission) return null;
+  if (!mission || mission.k === 'choice') return null;
   if (mission.r) return mission;
   if (mission.k === 'hunt') return state.ships.get(mission.ship);
   const kind = { merchant: 'm', navy: 'n' }[mission.k];
@@ -694,9 +743,19 @@ function missionTarget(me) {
   return best;
 }
 
-function updateMission(me, t) {
+function updateMission(me, t, dt) {
   if (beacon.visible) beacon.position.set(mission.x, mission.k === 'treasure' ? waveHeight(mission.x, mission.z, t) : 0, mission.z);
   beacon.rotation.y = t * 0.5;
+  // Tåka siger inn og letter igjen, tettest ytterst.
+  const thick = mission?.st !== undefined && storyStep(mission).fog ? 0.3 : 0;
+  mistMat.opacity += clamp(thick - mistMat.opacity, -dt * 0.08, dt * 0.08);
+  mist.visible = mistMat.opacity > 0.002;
+  mist.position.set(focus.x, 0, focus.z);
+  if (mission?.until) {
+    const left = Math.ceil(mission.until - (performance.now() / 1000 + state.timeOffset));
+    $('missionhave').textContent = left > 0 ? `${left} s` : '';
+    $('missionpay').textContent = `${mission.pay}${left > 0 ? ` + ${mission.bonus}` : ''} gull`;
+  }
   const target = me && me.alive ? missionTarget(me) : null;
   $('missionarrow').style.visibility = target ? 'visible' : 'hidden';
   if (!target) {
@@ -879,6 +938,25 @@ function handleEvent(e, time, fresh) {
     case 'q':
       if (e[1] === state.myId) setMission(e[2], !!e[3], fresh);
       break;
+    case 'gv': {
+      const [from, to] = [state.ships.get(e[1]), state.ships.get(e[2])];
+      if (!from || !to || (e[1] !== state.myId && e[2] !== state.myId)) break;
+      if (e[1] === state.myId) feed(`Du sendte ${e[3]} gull til `, other(to));
+      else {
+        feed(other(from), ` sendte deg ${e[3]} gull`);
+        if (fresh) flyCoins(to.x, 12, to.z, 14, state.myId);
+      }
+      if (fresh) sfx.buy();
+      break;
+    }
+    case 't': {
+      // Forfølgerne i historien dukker opp.
+      const step = storyStep(e[2]);
+      if (e[1] !== state.myId || !step.chase) break;
+      talk(step.chase, 'Skip i sikte!', true);
+      if (fresh) sfx.bell();
+      break;
+    }
     case '$':
       if (e[1] === state.myId && fresh) {
         const el = document.createElement('div');
@@ -1099,8 +1177,13 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyM') toggleSound();
   else if (e.code === 'KeyT') cycleFollow();
   else if (e.code === 'KeyN') skipMission();
+  else if (e.code === 'KeyP') openCrew();
   else if (e.code === 'KeyJ') $('talk').hidden ? openTalk() : skipTalk();
-  else if (e.code === 'Escape') openShop(false);
+  else if (PICK_KEYS.includes(e.code)) pick(PICK_KEYS.indexOf(e.code));
+  else if (e.code === 'Escape') {
+    openShop(false);
+    openCrew(false);
+  }
   else if (UPGRADE_CODES.includes(e.code)) buy(UPGRADE_CODES.indexOf(e.code));
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   pressKey(e.code);
@@ -1311,14 +1394,85 @@ function openShop(open = !document.body.classList.contains('shop')) {
 $('shopbtn').addEventListener('click', () => openShop());
 $('shopclose').addEventListener('click', () => openShop(false));
 
+// ---------- allianser ----------
+
+// Forholdet til de andre spillerne: 'ally', 'asks' (de har spurt), 'asked' (vi har spurt) eller ''.
+const bonds = new Map();
+const other = (s) => Object.assign(document.createElement('b'), { textContent: s.meta.n });
+function updateBonds() {
+  const me = myShip();
+  for (const id of bonds.keys()) if (!state.ships.has(id)) bonds.delete(id);
+  for (const s of state.ships.values()) {
+    if (!me || s === me || s.meta.k !== 'p') continue;
+    const [ours, theirs] = [me.meta.a.includes(s.id), s.meta.a.includes(me.id)];
+    const now = ours && theirs ? 'ally' : theirs ? 'asks' : ours ? 'asked' : '';
+    const was = bonds.get(s.id) || '';
+    if (now === was) continue;
+    bonds.set(s.id, now);
+    if (now === 'ally') feed('Du er alliert med ', other(s));
+    else if (now === 'asks') feed(other(s), ' vil inngå allianse');
+    else if (was === 'ally') feed('Alliansen med ', other(s), ' er brutt');
+    else if (was === 'asked') feed(other(s), ' sa nei til allianse');
+    if (now === 'ally' || now === 'asks') sfx.bell();
+  }
+}
+
+const GIFTS = [50, 250, 1000];
+let crewKey = '';
+function updateCrew() {
+  if ($('crew').hidden) return;
+  const gold = myShip()?.meta.g || 0;
+  const list = [...state.ships.values()].filter((s) => s.meta.k === 'p' && s.id !== state.myId).sort((a, b) => a.id - b.id);
+  // Lista bygges bare når noe i den er endret, så en knapp ikke byttes ut midt i et trykk.
+  const key = list.map((s) => [s.id, s.meta.n, bonds.get(s.id)]).join('|') + GIFTS.map((g) => gold >= g);
+  if (key === crewKey) return;
+  crewKey = key;
+  const button = (text, msg, off) => {
+    const el = Object.assign(document.createElement('button'), { type: 'button', textContent: text, disabled: !!off });
+    el.addEventListener('click', () => {
+      el.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
+      if (bonds.get(msg.o) === 'asked') bonds.set(msg.o, ''); // vi ombestemte oss selv, så det er ikke et nei
+      if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+    });
+    return el;
+  };
+  $('crewhint').textContent = list.length ? 'Allierte kan ikke skade hverandre, og kan sende gull til hverandre.' : 'Du er alene på havet akkurat nå.';
+  $('crewlist').replaceChildren(
+    ...list.map((s) => {
+      const bond = bonds.get(s.id);
+      const row = document.createElement('div');
+      row.className = bond || '';
+      const ally = (text, on) => button(text, { t: 'ally', o: s.id, on });
+      const buttons = {
+        ally: () => [...GIFTS.map((g) => button(`Gi ${g}`, { t: 'give', o: s.id, g }, gold < g)), ally('Bryt', 0)],
+        asks: () => [ally('Godta', 1), ally('Avslå', 0)],
+        asked: () => ['Venter på svar', ally('Angre', 0)],
+      }[bond] || (() => [ally('Spør om allianse', 1)]);
+      row.append(other(s), ...buttons());
+      return row;
+    }),
+  );
+}
+function openCrew(open = $('crew').hidden) {
+  if (solo) return;
+  $('crew').hidden = !open;
+  crewKey = '';
+  updateCrew();
+}
+$('boardhead').addEventListener('click', () => openCrew());
+$('crewclose').addEventListener('click', () => openCrew(false));
+
 function updateBoard() {
   boardDirty = false;
+  updateBonds();
+  updateCrew();
   const list = [...state.ships.values()].filter((s) => s.meta.k === 'p').sort((a, b) => b.meta.s - a.meta.s).slice(0, 8);
   $('boardlist').replaceChildren(
     ...list.map((s) => {
       const li = document.createElement('li');
-      li.className = s.id === state.myId ? 'me' : s.id === follow ? 'follow' : '';
-      if (s.id !== state.myId) li.addEventListener('click', () => setFollow(s.id));
+      const bond = bonds.get(s.id) || '';
+      li.className = s.id === state.myId ? 'me' : `${s.id === follow ? 'follow' : ''} ${bond}`;
+      if (s.id !== state.myId) li.addEventListener('click', () => (bond === 'asks' ? openCrew(true) : setFollow(s.id)));
       const name = document.createElement('span');
       const dot = document.createElement('i');
       dot.style.background = `#${s.meta.c.toString(16).padStart(6, '0')}`;
@@ -1635,7 +1789,7 @@ renderer.setAnimationLoop(() => {
     ambience(dt, me && me.alive ? clamp(me.speed / me.stats.maxSpeed, 0, 1.25) / 1.25 : 0, me && me.alive ? 0.35 + 0.5 * clamp(me.speed / me.stats.maxSpeed, 0, 1.25) : 0.3, me ? Math.abs(me.steer) : 0);
     updateHud(nowMs);
     updateFlying(dt);
-    updateMission(me, t);
+    updateMission(me, t, dt);
     updateTalk(dt);
     if (boardDirty) updateBoard();
     if ((mapTimer += dt) > 0.15) {

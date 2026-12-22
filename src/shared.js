@@ -28,7 +28,11 @@ export const OIL = UPGRADES.findIndex((up) => up.key === 'oil');
 
 // Det som huskes om et skip mellom øktene. Nivåene lagres med nøkkelen til hver oppgradering, så lista kan
 // endres uten at lagrede skip får nivåene sine på feil plass. Oppgraderinger som ikke finnes lenger, faller bort.
-export const saveOf = (ship) => ({ keys: UPGRADES.map((up) => up.key), lv: ship.lv, gold: ship.gold, score: ship.score, story: ship.story });
+// `pals` er de hemmelige nøklene til spillerne skipet vil være alliert med, og skal aldri sendes til klienten.
+export const saveOf = (ship) => ({
+  keys: UPGRADES.map((up) => up.key), lv: ship.lv, gold: ship.gold, score: ship.score, story: ship.story,
+  pals: [...ship.pals].filter((uid) => uid[0] !== '#'),
+});
 export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up.key)] || 0);
 
 // Skipsklassen er den siste «oppgraderingen». En ny skute begynner med alle oppgraderinger på null, men

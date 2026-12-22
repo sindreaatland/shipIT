@@ -1,7 +1,7 @@
 // Røyktest av simuleringen: kjøres med `npm test`.
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
-import { STORY, CAST } from '../src/story.js';
+import { STORY, CAST, DETOURS, savedStory, storyStep, trophies } from '../src/story.js';
 import { saveOf, savedLevels, cannonRange, shipStats, levelCap, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
@@ -689,42 +689,104 @@ console.log('ok');
   assert.equal(g.fitDamage(merchant, 10, fresh.id), 10);
 }
 
-// Historien: hvert steg kan gjøres, fører til det neste, og huskes når man kommer tilbake.
-{
+// Historien: hvert steg kan gjøres, fører til det neste, og huskes når man kommer tilbake. Spilles én gang for
+// hvert sett med valg.
+const quiet = (g) => {
+  for (const s of [...g.ships.values()]) if (s.kind !== 'p' && s.kind !== 'b') g.ships.delete(s.id);
+  g.npcRespawns.length = 0;
+};
+const next = (g, a) => {
+  a.missionAt = 0;
+  g.updateMissions();
+  return a.mission;
+};
+const foes = (g) => [...g.ships.values()].filter((s) => s.kind === 'b' && s.ai.prey);
+for (const answer of [0, 1]) {
   let g = new Game();
   let a = g.addPlayer('A');
-  const quiet = () => {
-    for (const s of [...g.ships.values()]) if (s.kind !== 'p' && s.kind !== 'b' && s.kind !== 'm') g.ships.delete(s.id);
-    g.npcRespawns.length = 0;
-  };
-  for (let i = 0; i < STORY.length; i++) {
-    const step = STORY[i];
-    assert.ok(CAST[step.who] && step.text && step.say, `steg ${i} mangler tekst`);
-    if (step.to || step.at) assert.ok(g.islands.some((o) => o.name === (step.to || step.at)), `ukjent øy i steg ${i}`);
-    quiet();
-    a.missionAt = 0;
+  const seen = { choices: 0, chases: 0, detours: 0 };
+  a.gold = a.score = 1000;
+  for (let turn = 0; a.story.i < STORY.length; turn++) {
+    assert.ok(turn < 60, 'historien går i ring');
+    quiet(g);
     a.x = a.z = 895; // langt fra alt
-    g.updateMissions();
-    assert.equal(a.mission.st, i);
-    if (i % 4 === 2) {
-      // Koble fra og til: samme steg, og fienden dobles ikke.
+    let m = next(g, a);
+    const { i, via } = a.story;
+    const step = storyStep(m);
+    const where = `steg ${i}${via} (${m.k})`;
+    assert.ok(CAST[step.who] && step.text && step.say, `${where} mangler tekst`);
+    if (step.to || step.at) assert.ok(g.islands.some((o) => o.name === (step.to || step.at)), `ukjent øy i ${where}`);
+    if (turn % 3 === 2) {
+      // Koble fra og til: samme steg og samme valg, og fienden dobles ikke.
       const save = JSON.parse(JSON.stringify(saveOf(a)));
       g.removePlayer(a.id);
-      assert.ok(![...g.ships.values()].some((s) => s.kind === 'b'), 'fienden går når spilleren går');
+      assert.equal(foes(g).length, 0, 'fienden går når spilleren går');
       g = new Game();
       a = g.addPlayer('A', { ...save, lv: savedLevels(save.keys, save.lv) });
-      quiet();
-      a.missionAt = 0;
-      g.updateMissions();
-      assert.equal(a.mission.st, i);
+      quiet(g);
+      a.x = a.z = 895;
+      m = next(g, a);
+      assert.deepEqual([m.st, m.via, m.k], [i, via || undefined, step.k]);
+      assert.deepEqual(saveOf(a), save);
     }
     const gold = a.gold;
-    const m = a.mission;
-    if (m.r) {
+    if (m.k === 'choice') {
+      const o = step.options[answer];
+      g.choose(a.id, 7); // finnes ikke
+      g.choose(a.id, answer);
+      assert.equal(a.gold, gold + (o.gold || 0));
+      assert.ok(a.story.picks.includes(o.flag) && a.mission.k !== 'choice' && a.story.i === i);
+      g.choose(a.id, 1 - answer);
+      assert.ok(!a.story.picks.includes(step.options[1 - answer].flag), 'valget kan ikke gjøres om');
+      seen.choices++;
+      continue;
+    }
+    if (via) seen.detours++;
+    if (m.k === 'go') {
       const isl = g.islands.find((o) => o.name === step.to);
-      Object.assign(a, isl ? { x: isl.x + isl.r + 10, z: isl.z } : { x: m.x, z: m.z });
+      assert.equal(a.hunted, step.hunted || 0);
+      if (step.chase) {
+        // Forfølgerne dukker opp et stykke ut i turen, og bare én gang.
+        const far = Math.hypot(m.x - a.x, m.z - a.z);
+        const at = (k) => Object.assign(a, { x: m.x + ((895 - m.x) * k), z: m.z + ((895 - m.z) * k) });
+        g.updateMissions();
+        assert.equal(foes(g).length, 0);
+        at(1 - 130 / far);
+        g.updateMissions();
+        assert.deepEqual(foes(g).map((s) => s.name), step.chase.ships);
+        assert.ok(foes(g).every((s) => Math.hypot(s.x - a.x, s.z - a.z) > 140), 'de kommer ikke rett i fanget');
+        g.updateMissions();
+        assert.equal(foes(g).length, step.chase.ships.length);
+        seen.chases++;
+      }
+      if (step.cargo) {
+        // Senket med last: den ligger igjen der, også etter en frakobling, og så går turen videre.
+        const at = [a.x, a.z];
+        a.hp = 1;
+        g.damage(a, 5, 0);
+        assert.equal(foes(g).length, 0, 'forfølgerne gir seg');
+        a.respawnAt = 0;
+        g.respawn(a);
+        a.x = a.z = -895;
+        m = next(g, a);
+        assert.ok(m.lost && m.k === 'treasure' && Math.hypot(m.x - at[0], m.z - at[1]) < 1 && CAST[storyStep(m).who], where);
+        assert.deepEqual(savedStory(JSON.parse(JSON.stringify(a.story))), a.story);
+        Object.assign(a, { x: m.x, z: m.z });
+        g.updateMissions();
+        assert.equal(a.story.lost, null);
+        assert.equal(a.story.i, i, 'steget er ikke gjort ennå');
+        m = next(g, a);
+        assert.deepEqual([m.k, m.st, m.lost], ['go', i, undefined]);
+      }
+      const before = a.gold;
+      if (step.haste && answer) g.time = m.until + 1;
+      Object.assign(a, { x: isl.x + isl.r + 10, z: isl.z });
       g.updateMissions();
-    } else if (step.k === 'hunt') {
+      assert.equal(a.gold - before, step.pay + (step.haste && !answer ? step.haste : 0), `${where}: feil betaling`);
+    } else if (m.r) {
+      Object.assign(a, { x: m.x, z: m.z });
+      g.updateMissions();
+    } else if (m.k === 'hunt') {
       const boss = g.ships.get(m.ship);
       assert.equal(boss.name, step.ship.name);
       // Den går løs på spilleren den venter på, men lar andre være i fred.
@@ -740,24 +802,129 @@ console.log('ok');
       g.removePlayer(other.id);
       assert.equal(g.npcRespawns.length, 0, 'fienden kommer ikke tilbake');
     } else {
-      const have = Math.min(1, m.n - 1);
-      if (have) {
-        g.progress(a, step.k);
-        // Et annet oppdrag på si, og så tilbake til samme sted i historien.
-        g.skipMission(a.id);
-        assert.equal(a.mission.st, undefined);
-        a.skipAt = 0;
-        g.skipMission(a.id);
-        assert.deepEqual([a.mission.st, a.mission.have], [i, 1]);
-        a.skipAt = 0;
-      }
-      for (let k = have; k < m.n; k++) g.progress(a, step.k);
+      g.progress(a, m.k);
+      // Et annet oppdrag på si, og så tilbake til samme sted i historien.
+      g.skipMission(a.id);
+      assert.equal(a.mission.st, undefined);
+      a.skipAt = 0;
+      g.skipMission(a.id);
+      a.skipAt = 0;
+      assert.deepEqual([a.mission.st, a.mission.have], [i, 1]);
+      for (let k = 1; k < m.n; k++) g.progress(a, m.k);
     }
-    assert.ok(a.gold >= gold + step.pay && a.story.i === i + 1, `steg ${i} (${step.k}) ble ikke fullført`);
+    // Betalingen for seilturene er sjekket over: der har skipet vært senket og mistet halve gullet.
+    assert.ok((m.k === 'go' || a.gold >= gold + step.pay) && a.story.i === (via ? i : i + 1) && !a.story.via, `${where} ble ikke fullført`);
   }
-  a.missionAt = 0;
-  g.updateMissions();
-  assert.equal(a.mission.st, undefined, 'etter historien kommer vanlige oppdrag');
-  // Lagringer fra før historien begynner på begynnelsen.
-  assert.deepEqual(g.addPlayer('C', { lv: [1], gold: 5, score: 5 }).story, { i: 0, have: 0 });
+  assert.deepEqual(seen, { choices: 3, chases: 3, detours: answer });
+  assert.equal(next(g, a).st, undefined, 'etter historien kommer vanlige oppdrag');
+  // Den som beholdt skatten, synes på lang avstand. Den som ga den bort, får flaggspill.
+  assert.equal(a.hunted, answer ? 330 : 0);
+  assert.equal(g.meta(a).t, 0b11111 | (answer ? 64 : 32));
+}
+
+// Uten råd til å bestikke vakta må man velge noe annet.
+{
+  const g = new Game();
+  const a = g.addPlayer('A', { lv: [], gold: 399, score: 399, story: { i: STORY.findIndex((s) => s.choice?.options.some((o) => o.gold < 0)) } });
+  next(g, a);
+  g.choose(a.id, 1);
+  assert.deepEqual([a.mission.k, a.gold, a.story.picks], ['choice', 399, []]);
+}
+
+// Lagringer fra før valgene fantes fortsetter der de var, og rusk i lagringen vaskes bort.
+{
+  const g = new Game();
+  assert.deepEqual(g.addPlayer('C', { lv: [1], gold: 5, score: 5 }).story, { i: 0, have: 0, picks: [], via: '', lost: null });
+  const old = g.addPlayer('D', { lv: [1], gold: 5, score: 5, story: { i: 3, have: 7 } });
+  assert.deepEqual([next(g, old).k, old.mission.have], ['coins', 7]);
+  assert.equal(trophies(old.story), 1);
+  assert.equal(trophies(savedStory({ i: 18, have: 0 })), 0b111111);
+  assert.deepEqual(savedStory({ i: 'x', have: -2, picks: ['selg', 'tull', 3], via: 'constructor', lost: { x: 'a', z: 1 } }), { i: 0, have: 0, picks: ['selg'], via: '', lost: null });
+  assert.ok(DETOURS.kurer);
+}
+
+// Marinen lar en fredelig spiller være, men ikke den som har skatten om bord.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  const a = g.addPlayer('A');
+  const n = [...g.ships.values()].find((s) => s.kind === 'n');
+  for (const s of [...g.ships.values()]) if (s !== a && s !== n) g.ships.delete(s.id);
+  Object.assign(n, { x: 0, z: 0, rot: 0 });
+  Object.assign(a, { x: 0, z: 400 });
+  g.think(n);
+  assert.ok(n.input.th < 1);
+  a.hunted = 550;
+  g.think(n);
+  assert.ok(n.input.th > 0.9 || g.fitFor(a).maxSpeed / n.st.maxSpeed === n.input.th, 'jakten er i gang');
+}
+
+// Allianse: begge må ville. Da biter verken kuler, ramming, tønner eller olje, og man kan sende gull.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  g.ships.clear();
+  g.barrels.clear();
+  g.npcRespawns.length = 0;
+  g.coins.clear();
+  g.spawnTimer = -1e9;
+  const [ka, kb] = ['a'.repeat(32), 'b'.repeat(32)];
+  const a = g.addPlayer('A', { lv: [], gold: 300, score: 300 }, ka);
+  let b = g.addPlayer('B', { lv: [], gold: 0, score: 0 }, kb);
+  a.missionAt = b.missionAt = 1e9;
+  const broadside = () => {
+    Object.assign(a, { x: 0, z: 0, rot: 0, speed: 0, reloadL: 0, hp: 100 });
+    Object.assign(b, { x: 25, z: 0, rot: 0, speed: 0, hp: 100 });
+    g.setInput(a.id, 0, 0, true, false);
+    g.tick(0.05);
+    g.setInput(a.id, 0, 0, false, false);
+    run(g, 2);
+    return 100 - b.hp;
+  };
+  assert.ok(broadside() > 0);
+  g.setAlly(a.id, b.id, true);
+  assert.deepEqual([g.meta(a).a, g.meta(b).a], [[b.id], []]);
+  assert.ok(!g.allied(a.id, b.id) && broadside() > 0, 'et spørsmål er ikke nok');
+  g.giveGold(a.id, b.id, 50);
+  assert.equal(b.gold, 0);
+  g.setAlly(b.id, a.id, true);
+  assert.ok(g.allied(a.id, b.id) && g.allied(b.id, a.id));
+  assert.equal(broadside(), 0);
+  // Ramming
+  Object.assign(a, { x: 0, z: -20, rot: 0, speed: 16 });
+  Object.assign(b, { x: 0, z: 0, rot: Math.PI / 2, speed: 0 });
+  run(g, 2);
+  assert.deepEqual([a.hp, b.hp], [100, 100]);
+  // Krutttønne og brennende olje
+  Object.assign(a, { x: 300, z: 0 });
+  const mine = { id: g.nextId++, x: b.x, z: b.z, owner: a.id, armAt: 0, until: 1e9, dmg: 60 };
+  g.mines.set(mine.id, mine);
+  g.oil.push({ x: b.x, z: b.z, r: 6, until: g.time + 3, owner: a.id });
+  run(g, 1);
+  assert.ok(b.hp === 100 && g.mines.size === 1);
+  // Gull: bare det man har, og det teller ikke som plyndret
+  for (const bad of [-5, 0, 0.5, NaN, '1e9', 301]) g.giveGold(a.id, b.id, bad);
+  assert.equal(b.gold, 0);
+  g.giveGold(a.id, b.id, 250);
+  assert.deepEqual([a.gold, b.gold, a.score, b.score], [50, 250, 300, 0]);
+  // Alliansen og gullet holder når den ene kobler fra og til, og nøklene lekker aldri.
+  const save = JSON.parse(JSON.stringify(saveOf(b)));
+  g.removePlayer(b.id);
+  assert.deepEqual(g.meta(a).a, []);
+  b = g.addPlayer('B', save, kb);
+  assert.ok(g.allied(a.id, b.id));
+  assert.deepEqual([b.gold, b.score], [250, 0]);
+  a.dirty = true;
+  g.tick(0.05);
+  assert.ok(!/a{32}|b{32}/.test(JSON.stringify([g.snapshot(), g.initMessage(a.id)])));
+  // Et brudd gjelder begge veier, og da er tønna farlig igjen.
+  g.mines.clear();
+  g.oil.length = 0;
+  g.setAlly(b.id, a.id, false);
+  assert.ok(!a.pals.size && !b.pals.size);
+  b.missionAt = 1e9;
+  assert.ok(broadside() > 0);
+  g.setAlly(a.id, a.id, true);
+  g.setAlly(a.id, 99999, true);
+  assert.equal(a.pals.size, 0);
 }
