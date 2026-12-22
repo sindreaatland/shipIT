@@ -55,6 +55,8 @@ export class GameRoom extends DurableObject {
       this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo);
     } else if (c.id && m.t === 'buy') {
       this.game.buy(c.id, m.k | 0);
+    } else if (c.id && m.t === 'skip') {
+      this.game.skipMission(c.id);
     }
   }
 

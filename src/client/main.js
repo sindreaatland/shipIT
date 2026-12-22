@@ -1,10 +1,12 @@
 // Klienten: tegner verdenen, sender styring til serveren og interpolerer øyeblikksbildene den får tilbake.
 import * as THREE from 'three';
+import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, UPGRADES, UPGRADE_KEYS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, shipStats, levelCap, cannonRange, windFactor, makeIslands } from '../shared.js';
+import { WORLD, UPGRADES, UPGRADE_KEYS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, levelCap, cannonRange, windFactor, makeIslands } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
-import { createSky, createIslands, createLife } from './world.js';
+import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
+import { drawChart } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
@@ -24,21 +26,22 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
 const pixels = createPixelView(renderer);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.LinearToneMapping;
 renderer.toneMappingExposure = EXPOSURE;
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0, 0.00045);
-scene.fog.color.copy(sceneColor('#b4d0e8'));
+scene.fog.color.copy(sceneColor('#74c0a8'));
 const camera = new THREE.PerspectiveCamera(60, 1, 1, 8000);
 
 const islands = makeIslands();
-const sky = createSky(renderer, scene);
-scene.add(createIslands(islands));
+const sky = createSky(scene);
+const { group: land, chimneys, craters } = createIslands(islands);
+scene.add(land);
 const life = createLife(islands);
 scene.add(life.group);
-const ocean = createOcean({ envMap: sky.envCube, sunDir: sky.sunDir, islands });
+const ocean = createOcean({ far: FAR_SEA, sunDir: sky.sunDir, islands });
 scene.add(ocean.mesh);
 const fx = new Particles(renderer);
 const debris = new Debris();
@@ -61,8 +64,8 @@ resize();
 
 // ---------- delte modeller ----------
 
-const goldMat = new THREE.MeshStandardMaterial({ color: 0xffc533, metalness: 1, roughness: 0.3, emissive: 0x7a4a00 });
-const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4526, roughness: 0.85 });
+const goldMat = toon({ color: 0xffd34f, emissive: 0xc98a10 });
+const woodMat = toon({ color: 0x6b4526 });
 const coinGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.28, 20).rotateX(Math.PI / 2);
 const chestGeo = mergeGeometries([
   new THREE.BoxGeometry(2.8, 1.5, 1.9).translate(0, 0.75, 0),
@@ -72,21 +75,34 @@ const chestTrimGeo = mergeGeometries(
   [-1, 0, 1].map((i) => new THREE.BoxGeometry(0.28, 2.55, 2.0).translate(i * 1.1, 1.25, 0)),
 );
 const ballGeo = new THREE.SphereGeometry(0.42, 10, 8);
-const ballMat = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.5, metalness: 0.6 });
+const ballMat = toon({ color: 0x15151a });
 
-const glowTex = (() => {
+const canvasTex = (paint) => {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
-  const ctx = cv.getContext('2d');
+  paint(cv.getContext('2d'));
+  return new THREE.CanvasTexture(cv);
+};
+const glowTex = canvasTex((ctx) => {
   const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
   g.addColorStop(0, 'rgba(255,220,120,0.9)');
   g.addColorStop(0.4, 'rgba(255,190,60,0.25)');
   g.addColorStop(1, 'rgba(255,170,40,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(cv);
-})();
-const glowMat = new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+});
+// Glimt i gull: en stjerne med fire stråler
+const glintTex = canvasTex((ctx) => {
+  ctx.fillStyle = '#fdf4d3';
+  for (const [x, y] of [[32, 2], [62, 32], [32, 62], [2, 32]]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(32 + (y - 32) * 0.14, 32 + (x - 32) * 0.14);
+    ctx.lineTo(32 - (y - 32) * 0.14, 32 - (x - 32) * 0.14);
+    ctx.fill();
+  }
+});
+const glintMat = new THREE.SpriteMaterial({ map: glintTex, color: new THREE.Color().setScalar(1 / EXPOSURE), alphaTest: 0.5, depthWrite: false, fog: false });
 
 const barrelGeo = (() => {
   const g = new THREE.CylinderGeometry(1.05, 1.05, 2.4, 12, 6);
@@ -105,9 +121,9 @@ const barrelGeo = (() => {
   g.computeVertexNormals();
   return g.rotateZ(Math.PI / 2);
 })();
-const barrelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+const barrelMat = toon({ vertexColors: true });
 // Krutttønner er mørke med en rød glød, så de kan skilles fra vanlige tønner.
-const mineMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x6a5a5a, roughness: 0.7, emissive: 0x5a0a00 });
+const mineMat = toon({ vertexColors: true, color: 0x6a5a5a, emissive: 0x5a0a00 });
 const mineGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff3b1f, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 // Brennende olje: en mørk flekk på vannet med flammer over.
 const oilGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
@@ -234,8 +250,13 @@ function setMeta(m) {
     state.ships.set(m.i, s);
   }
   const bought = s.meta && m.l.some((v, i) => v > s.meta.l[i]);
+  const isNew = !s.meta;
   s.meta = m;
-  s.stats = shipStats(m.l);
+  s.stats = shipStats(m.l, m.k);
+  if (isNew && m.k === 'g' && state.joined) {
+    feed('Gulltransporten er sett til havs!');
+    sfx.bell();
+  }
   // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
   const key = m.k + m.c + m.l.filter((_, i) => !UPGRADES[i].stock).join();
   if (key !== s.viewKey) {
@@ -433,13 +454,14 @@ function addCoin(id, x, z, v) {
     coin.castShadow = true;
     group.add(coin);
   }
-  const glow = new THREE.Sprite(glowMat);
-  glow.scale.setScalar(v >= 40 ? 11 : v >= 15 ? 8 : 6);
-  glow.position.y = 1.5;
+  const glow = new THREE.Sprite(glintMat);
+  // Glimtet blinker over mynten, i utakt med de andre (se hovedløkka).
+  glow.scale.setScalar(v >= 40 ? 7 : v >= 15 ? 5.5 : 4.5);
+  glow.position.y = v >= 40 ? 2.8 : 2.1;
   group.add(glow);
   group.position.set(x, 0, z);
   scene.add(group);
-  state.coins.set(id, { x, z, v, group, phase: (id * 1.7) % 6.28 });
+  state.coins.set(id, { x, z, v, group, glow, size: glow.scale.x, phase: (id * 1.7) % 6.28 });
 }
 
 function addBarrel(id, x, z) {
@@ -487,6 +509,137 @@ function removeBall(id) {
   state.balls.delete(id);
 }
 
+// ---------- gull som fyker om bord ----------
+
+const flying = [];
+// `n` mynter hopper opp fra vannet og fyker i bue om bord i skipet. Er det ditt eget, spretter de videre
+// til gullbeholdningen øverst i hjørnet.
+function flyCoins(x, y, z, n, shipId) {
+  for (let i = 0; i < n && flying.length < 60; i++) {
+    const mesh = new THREE.Mesh(coinGeo, goldMat);
+    mesh.scale.setScalar(0.9);
+    mesh.visible = false;
+    scene.add(mesh);
+    flying.push({ mesh, x: x + (i ? rand(-1.6, 1.6) : 0), y, z: z + (i ? rand(-1.6, 1.6) : 0), age: -i * 0.07, dur: rand(0.55, 0.7), top: rand(6, 9), shipId });
+  }
+}
+
+function updateFlying(dt) {
+  for (let i = flying.length - 1; i >= 0; i--) {
+    const c = flying[i];
+    const s = state.ships.get(c.shipId);
+    c.age += dt;
+    if (c.age < 0) continue;
+    const k = Math.min(1, c.age / c.dur);
+    if (k >= 1 || !s) {
+      scene.remove(c.mesh);
+      flying.splice(i, 1);
+      if (!s) continue;
+      fx.sparkle(s.x, 5, s.z);
+      if (c.shipId === state.myId) coinToPurse(s);
+      continue;
+    }
+    // Farten øker mot slutten, som om skipet suger mynten til seg.
+    const e = k * k;
+    c.mesh.visible = true;
+    c.mesh.position.set(lerp(c.x, s.x, e), lerp(c.y, 5, e) + Math.sin(Math.PI * k) * c.top, lerp(c.z, s.z, e));
+    c.mesh.rotation.y = c.age * 22;
+    c.mesh.scale.setScalar(0.9 * (1 + 0.5 * Math.sin(Math.PI * k)) * (1 - 0.35 * e));
+  }
+}
+
+function coinToPurse(s) {
+  const at = toScreen(s.x, 6, s.z);
+  const purse = $('gold').firstElementChild;
+  const to = purse.getBoundingClientRect();
+  if (!at) return;
+  const el = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'flycoin' }));
+  const mid = [lerp(at[0], to.left, 0.45) + rand(-60, 60), Math.min(at[1], to.top + 160) - rand(10, 70)];
+  const step = (x, y, scale) => ({ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${scale})` });
+  el.animate([step(at[0], at[1], 0.6), step(mid[0], mid[1], 1.5), step(to.left, to.top, 1)], { duration: 520, easing: 'ease-in' }).onfinish = () => {
+    el.remove();
+    purse.parentElement.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 180 });
+  };
+}
+
+function feed(...parts) {
+  const row = document.createElement('div');
+  row.append(...parts);
+  $('feed').prepend(row);
+  setTimeout(() => row.remove(), 6000);
+}
+
+// ---------- oppdrag ----------
+
+// Merket ved målet: en lysende bøye med en søyle av lys som synes på lang avstand.
+const beacon = new THREE.Group();
+{
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.6, 2.6, 70, 10, 1, true).translate(0, 35, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffd34f, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+  );
+  const cross = [-1, 1].map((d) => new THREE.BoxGeometry(9, 0.5, 1.6).rotateY((d * Math.PI) / 4));
+  beacon.add(pillar, new THREE.Mesh(mergeGeometries(cross).translate(0, 0.4, 0), toon({ color: 0xe8402a, emissive: 0x5a0a00 })));
+  beacon.visible = false;
+  beacon.renderOrder = 3;
+  scene.add(beacon);
+}
+
+let mission = null;
+function setMission(m, done, fresh) {
+  const isNew = !mission || mission.k !== m.k || mission.pay !== m.pay;
+  mission = done ? null : m;
+  const el = $('mission');
+  el.hidden = false;
+  el.classList.toggle('done', done);
+  $('missiontext').textContent = MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
+  $('missionpay').textContent = done ? `Utført! +${m.pay}` : `${m.pay} gull`;
+  $('missionbar').hidden = m.n === 1;
+  $('missionbar').firstElementChild.style.width = `${(m.have / m.n) * 100}%`;
+  $('missionhave').textContent = m.n > 1 ? `${m.have} / ${m.n}` : '';
+  beacon.visible = !done && !!m.r;
+  // Øyas midte ligger på land, så lyset står der oppe og korset bare ute på havet.
+  beacon.children[1].visible = m.k === 'treasure';
+  if (isNew) el.animate([{ transform: 'translateX(-110%)' }, { transform: 'none' }], { duration: 260, easing: 'steps(6)' });
+  if (!done || !fresh) return;
+  sfx.quest();
+  const me = myShip();
+  if (me) flyCoins(m.k === 'treasure' ? m.x : me.x, m.k === 'treasure' ? 1 : 12, m.k === 'treasure' ? m.z : me.z, 14, state.myId);
+}
+
+// Der oppdragspila skal peke: målet på kartet, eller nærmeste skip av den typen som skal senkes.
+function missionTarget(me) {
+  if (!mission) return null;
+  if (mission.r) return mission;
+  const kind = { merchant: 'm', navy: 'n' }[mission.k];
+  const list = kind ? [...state.ships.values()].filter((s) => s.meta.k === kind && s.alive && s.sinking < 0) : mission.k === 'barrels' ? [...state.barrels.values()] : [...state.coins.values()];
+  let best = null;
+  let bestD = Infinity;
+  for (const o of list) {
+    const d = Math.hypot(o.x - me.x, o.z - me.z);
+    if (d < bestD) [best, bestD] = [o, d];
+  }
+  return best;
+}
+
+function updateMission(me, t) {
+  if (beacon.visible) beacon.position.set(mission.x, mission.k === 'treasure' ? waveHeight(mission.x, mission.z, t) : 0, mission.z);
+  beacon.rotation.y = t * 0.5;
+  const target = me && me.alive ? missionTarget(me) : null;
+  $('missionarrow').style.visibility = target ? 'visible' : 'hidden';
+  if (!target) {
+    $('missiondist').textContent = '';
+    return;
+  }
+  $('missionarrow').style.transform = `rotate(${bearing(target.x - me.x, target.z - me.z).toFixed(2)}rad)`;
+  $('missiondist').textContent = `${Math.round(Math.hypot(target.x - me.x, target.z - me.z))} m`;
+}
+
+function skipMission() {
+  if (state.joined && mission && ws.readyState === 1) ws.send(JSON.stringify({ t: 'skip' }));
+}
+$('mission').addEventListener('click', skipMission);
+
 const myShip = () => state.ships.get(state.myId);
 // ---------- hendelser fra serveren ----------
 
@@ -500,6 +653,7 @@ function handleEvent(e, time, fresh) {
       if (!c) break;
       if (fresh) {
         fx.sparkle(c.x, 2, c.z);
+        flyCoins(c.x, 1.5, c.z, c.v >= 40 ? 7 : c.v >= 15 ? 3 : 1, e[2]);
         if (e[2] === state.myId) {
           const now = performance.now();
           state.streak = now - state.streakAt < 2500 ? state.streak + 1 : 0;
@@ -629,10 +783,8 @@ function handleEvent(e, time, fresh) {
         sfx.sink(victim.x, victim.z);
         if (camera.position.distanceTo(victim.view.root.position) < 160) cam.shake = Math.max(cam.shake, 0.9);
       }
-      const row = document.createElement('div');
-      row.append(Object.assign(document.createElement('b'), { textContent: killer ? killer.meta.n : 'Havet' }), ' senket ', Object.assign(document.createElement('b'), { textContent: victim.meta.n }));
-      $('feed').prepend(row);
-      setTimeout(() => row.remove(), 6000);
+      const name = (s) => Object.assign(document.createElement('b'), { textContent: s });
+      feed(name(killer ? killer.meta.n : 'Havet'), ' senket ', name(victim.meta.n));
       if (e[1] === state.myId) {
         state.deadUntil = performance.now() + 5000;
         state.killedBy = killer ? killer.meta.n : 'havet';
@@ -650,6 +802,9 @@ function handleEvent(e, time, fresh) {
       if (s) s.gone = true;
       break;
     }
+    case 'q':
+      if (e[1] === state.myId) setMission(e[2], !!e[3], fresh);
+      break;
     case '$':
       if (e[1] === state.myId && fresh) {
         const el = document.createElement('div');
@@ -770,6 +925,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyS' || e.code === 'ArrowDown') changeSail(-1);
   else if (e.code === 'KeyM') toggleSound();
   else if (e.code === 'KeyT') cycleFollow();
+  else if (e.code === 'KeyN') skipMission();
   else if (e.code === 'Escape') openShop(false);
   else if (UPGRADE_CODES.includes(e.code)) buy(UPGRADE_CODES.indexOf(e.code));
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -1052,6 +1208,13 @@ function cycleFollow() {
   boardDirty = true;
 }
 
+// Retningen regnes i kartplanet sett fra kameraet: rett fram er opp på skjermen.
+function bearing(dx, dz) {
+  const fx = focus.x - camera.position.x;
+  const fz = focus.z - camera.position.z;
+  return Math.atan2(dz * fx - dx * fz, dx * fx + dz * fz);
+}
+
 const guide = { el: $('guide'), arrow: $('guide').firstElementChild, name: $('guide').lastElementChild, key: '' };
 function placeGuide() {
   const me = myShip();
@@ -1071,12 +1234,7 @@ function placeGuide() {
     guide.el.style.setProperty('--c', `#${t.meta.c.toString(16).padStart(6, '0')}`);
     guide.el.classList.toggle('pinned', t.id === follow);
   }
-  // Retningen regnes i kartplanet sett fra kameraet: rett fram er opp på skjermen.
-  const fx = focus.x - camera.position.x;
-  const fz = focus.z - camera.position.z;
-  const dx = t.x - me.x;
-  const dz = t.z - me.z;
-  const a = Math.atan2(dz * fx - dx * fz, dx * fx + dz * fz);
+  const a = bearing(t.x - me.x, t.z - me.z);
   const x = view.clientWidth * (0.5 + Math.sin(a) * 0.21);
   const y = view.clientHeight * (0.5 - Math.cos(a) * 0.31);
   guide.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -1086,41 +1244,52 @@ function placeGuide() {
 // ---------- Kart ----------
 
 // Minikartet og det store kartet (åpent så lenge Tab holdes) tegnes av samme funksjon i hver sin størrelse.
-function makeMap(canvasId, namesId) {
+// `m` er størrelsen på merkene i kartpiksler.
+function makeMap(canvasId, namesId, m) {
   const cv = $(canvasId);
-  return { ctx: cv.getContext('2d'), S: cv.width, names: $(namesId), tags: [] };
+  return { ctx: cv.getContext('2d'), S: cv.width, m, names: $(namesId), tags: [], chart: drawChart(islands, cv.width, m) };
 }
-const miniMap = makeMap('map', 'mapnames');
-const bigMap = makeMap('bigmapcv', 'bigmapnames');
+const miniMap = makeMap('map', 'mapnames', 2.7);
+let bigMap = null; // tegnes først når startskjermen er oppe, se under
+setTimeout(() => {
+  bigMap = makeMap('bigmapcv', 'bigmapnames', 4.4);
+  for (const o of islands) {
+    const el = bigMap.names.appendChild(Object.assign(document.createElement('em'), { textContent: o.name }));
+    el.style.left = `${(o.x / WORLD / 2 + 0.5) * 100}%`;
+    el.style.top = `${((o.z + o.r) / WORLD / 2 + 0.5) * 100}%`;
+  }
+}, 600);
 
-function drawMap({ ctx: map, S, names, tags }) {
-  const m = Math.sqrt(S / 128); // merkene vokser saktere enn kartet, så det store kartet blir ryddig
+function drawMap({ ctx: map, S, m, names, tags, chart }) {
   const p = (v) => (v / WORLD / 2 + 0.5) * S;
   const me = myShip();
   const target = me && me.alive ? guideTarget(me) : null;
-  map.fillStyle = '#143f63';
-  map.fillRect(0, 0, S, S);
-  for (const o of islands) {
-    map.fillStyle = '#e2d39c';
-    map.beginPath();
-    map.arc(p(o.x), p(o.z), (o.r * 0.9 * S) / WORLD / 2, 0, 6.3);
-    map.fill();
-    map.fillStyle = '#5c9a45';
-    map.beginPath();
-    map.arc(p(o.x), p(o.z), (o.r * 0.6 * S) / WORLD / 2, 0, 6.3);
-    map.fill();
-  }
-  const dot = Math.round(m);
-  map.fillStyle = '#9a6a3c';
+  map.drawImage(chart, 0, 0);
+  const dot = Math.max(1, Math.round(m * 0.8));
+  map.fillStyle = '#8a5a3c';
   for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot, dot);
-  map.fillStyle = '#ff4a2a';
+  map.fillStyle = '#c23a3a';
   for (const b of state.mines.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot * 2, dot * 2);
-  map.fillStyle = '#ff9a2a';
+  map.fillStyle = '#e8604a';
   for (const o of state.oil) map.fillRect(Math.round(p(o.x)), Math.round(p(o.z)), dot, dot);
-  map.fillStyle = '#ffd24a';
+  map.fillStyle = '#b8761a';
   for (const c of state.coins.values()) {
     const r = (c.v >= 40 ? 2 : 1) * dot;
     map.fillRect(Math.round(p(c.x)), Math.round(p(c.z)), r, r);
+  }
+  if (mission?.r) {
+    // Kryss der oppdraget skal utføres
+    const [x, y, r] = [p(mission.x), p(mission.z), 4 * m];
+    for (const [c, w] of [['#05101c', 4 * m], ['#ff5a3c', 2 * m]]) {
+      map.strokeStyle = c;
+      map.lineWidth = w;
+      map.beginPath();
+      map.moveTo(x - r, y - r);
+      map.lineTo(x + r, y + r);
+      map.moveTo(x + r, y - r);
+      map.lineTo(x - r, y + r);
+      map.stroke();
+    }
   }
   let used = 0;
   for (const s of state.ships.values()) {
@@ -1128,11 +1297,11 @@ function drawMap({ ctx: map, S, names, tags }) {
     const mine = s.id === state.myId;
     const player = s.meta.k === 'p';
     // Spillere er store med mørk kant; marinen og handelsskipene er små.
-    const size = (mine ? 5 : player ? 4.2 : 2.6) * m;
+    const size = (mine ? 5 : player ? 4.2 : s.meta.k === 'g' ? 4.6 : 2.6) * m;
     map.save();
     map.translate(p(s.x), p(s.z));
     if (s === target) {
-      map.strokeStyle = '#ffd24a';
+      map.strokeStyle = '#c23a3a';
       map.lineWidth = m;
       map.beginPath();
       map.arc(0, 0, size + 3 * m, 0, 6.3);
@@ -1140,19 +1309,19 @@ function drawMap({ ctx: map, S, names, tags }) {
     }
     map.rotate(-s.rot);
     map.beginPath();
-    map.moveTo(0, size);
-    map.lineTo(size * 0.65, -size * 0.7);
-    map.lineTo(-size * 0.65, -size * 0.7);
+    // Et lite skrog sett ovenfra, med spiss baug og rett hekk
+    map.moveTo(0, size * 1.25);
+    map.quadraticCurveTo(size * 0.75, size * 0.2, size * 0.45, -size * 0.9);
+    map.lineTo(-size * 0.45, -size * 0.9);
+    map.quadraticCurveTo(-size * 0.75, size * 0.2, 0, size * 1.25);
     map.closePath();
-    if (player) {
-      map.strokeStyle = '#05101c';
-      map.lineWidth = 2 * m;
-      map.stroke();
-    }
-    map.fillStyle = mine ? '#ffffff' : player ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#0d1830' : '#f1e3b5';
+    map.strokeStyle = '#1a1423';
+    map.lineWidth = (player || s.meta.k === 'g' ? 1.8 : 1) * m;
+    map.stroke();
+    map.fillStyle = mine ? '#ffffff' : player ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#2f5fa8' : s.meta.k === 'g' ? '#ffd34f' : '#cf7d3c';
     map.fill();
     map.restore();
-    if (player && (!mine || S > 128)) {
+    if (player && (!mine || names === bigMap?.names)) {
       // Navnet er HTML over kartet, så det er skarpt og lesbart. På det store kartet står «Du» ved ditt eget skip.
       const el = tags[used] || (tags[used] = names.appendChild(document.createElement('span')));
       used++;
@@ -1170,10 +1339,10 @@ function drawMap({ ctx: map, S, names, tags }) {
   for (; used < tags.length; used++) tags[used].hidden = true;
   // Vindpil oppe i hjørnet
   map.save();
-  map.translate(S - 12 * m, 12 * m);
+  map.translate(S - 13 * m, 13 * m);
   map.scale(m, m);
   map.rotate(-state.wind);
-  map.fillStyle = '#eaf6ff';
+  map.fillStyle = '#8c2636';
   map.fillRect(-1, -6, 2, 9);
   map.beginPath();
   map.moveTo(0, 8);
@@ -1272,6 +1441,8 @@ renderer.setAnimationLoop(() => {
     }
     ambience(dt, me && me.alive ? clamp(me.speed / me.stats.maxSpeed, 0, 1.25) / 1.25 : 0, me && me.alive ? 0.35 + 0.5 * clamp(me.speed / me.stats.maxSpeed, 0, 1.25) : 0.3, me ? Math.abs(me.lean) * 5 : 0);
     updateHud(nowMs);
+    updateFlying(dt);
+    updateMission(me, t);
     if (boardDirty) updateBoard();
     if ((mapTimer += dt) > 0.15) {
       mapTimer = 0;
@@ -1279,7 +1450,7 @@ renderer.setAnimationLoop(() => {
     }
     const big = keys.has('Tab') || mapPinned;
     $('bigmap').hidden = !big;
-    if (big) drawMap(bigMap);
+    if (big && bigMap) drawMap(bigMap);
   } else {
     // Startskjerm: kameraet sirkler rolig rundt den største øya.
     focus.set(titleIsland.x, 6, titleIsland.z);
@@ -1291,6 +1462,7 @@ renderer.setAnimationLoop(() => {
   for (const c of state.coins.values()) {
     c.group.position.y = waveHeight(c.x, c.z, t) + 0.2 + Math.sin(t * 2 + c.phase) * 0.25;
     c.group.rotation.y = t * 1.8 + c.phase;
+    c.glow.scale.setScalar(c.size * Math.max(0.01, Math.sin(t * 2.2 + c.phase * 3)));
   }
   for (const b of state.barrels.values()) {
     b.mesh.position.y = waveHeight(b.x, b.z, t) + 0.15;
@@ -1319,6 +1491,21 @@ renderer.setAnimationLoop(() => {
   const ahead = cam.heading + cam.yaw;
   setListener(camera.position.x, camera.position.z, -Math.cos(ahead), Math.sin(ahead));
   placeOverlays(dt);
+
+  // Røyk fra pipene i landsbyene i nærheten.
+  if (Math.random() < dt * 14) {
+    const [x, y, z] = chimneys[Math.floor(Math.random() * chimneys.length)] || [Infinity, 0, 0];
+    if (Math.hypot(x - focus.x, z - focus.z) < 320) fx.smoke(x, y, z, false, Math.sin(state.wind) * 3, Math.cos(state.wind) * 3);
+  }
+
+  // Vulkanen ryker tykt og mørkt og synes langt av gårde.
+  if (Math.random() < dt * 9) {
+    const [x, y, z] = craters[Math.floor(Math.random() * craters.length)] || [Infinity, 0, 0];
+    if (Math.hypot(x - focus.x, z - focus.z) < 600) {
+      fx.smoke(x + rand(-3, 3), y, z + rand(-3, 3), true, Math.sin(state.wind) * 3, Math.cos(state.wind) * 3);
+      if (Math.random() < 0.4) fx.flame(x + rand(-3, 3), y - 1, z + rand(-3, 3), 0, 0, 1.6);
+    }
+  }
 
   debris.update(dt, t);
   life.update(t, focus, (x, z) => {

@@ -1,5 +1,6 @@
 // Partikler (røyk, ild, sprut, skum) i ett enkelt draw call, og vrakrester som flyter på vannet.
 import * as THREE from 'three';
+import { toon } from './toon.js';
 import { waveHeight } from './ocean.js';
 
 const MAX = 9000;
@@ -252,7 +253,7 @@ export class Debris {
   constructor(max = 80) {
     this.mesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1.7, 0.2, 0.45),
-      new THREE.MeshStandardMaterial({ color: 0x7c5632, roughness: 0.9 }),
+      toon({ color: 0x7c5632 }),
       max,
     );
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

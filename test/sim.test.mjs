@@ -1,7 +1,7 @@
 // Røyktest av simuleringen: kjøres med `npm test`.
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
-import { cannonRange, shipStats, levelCap, UPGRADES, SHIP, KEGS, OIL } from '../src/shared.js';
+import { cannonRange, shipStats, levelCap, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -255,9 +255,9 @@ const run = (g, secs) => {
 // NPC-er seiler rundt i lang tid uten å sette seg fast eller forlate kartet.
 {
   const g = new Game();
-  const start = [...g.ships.values()].map((s) => [s.x, s.z]);
-  run(g, 120);
   const ships = [...g.ships.values()];
+  const start = ships.map((s) => [s.x, s.z]);
+  run(g, 120);
   const moved = ships.filter((s, i) => Math.hypot(s.x - start[i][0], s.z - start[i][1]) > 30).length;
   assert.ok(moved >= 7, `bare ${moved} av 9 NPC-er flyttet seg`);
   for (const s of ships) assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.rot));
@@ -507,4 +507,136 @@ console.log('ok');
   run(g, 120);
   const close = navy.filter((n) => Math.hypot(n.x - g.ships.get(n.ai.escort).x, n.z - g.ships.get(n.ai.escort).z) < 120).length;
   assert.ok(close >= 2, `bare ${close} av 3 marineskip ligger ved handelsskipet sitt`);
+}
+
+// Oppdrag: spilleren får ett om gangen, det telles opp, betaler ut én gang og følges av et nytt.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  g.ships.clear();
+  g.coins.clear();
+  g.barrels.clear();
+  g.spawnTimer = -1e9; // ingen nye mynter eller tønner
+  g.npcRespawns.length = 0;
+  const a = g.addPlayer('A');
+  Object.assign(a, { x: 0, z: 0, rot: 0 });
+  assert.equal(a.mission, null);
+  a.missionAt = 1e9;
+  a.mission = { k: 'coins', n: 2, have: 0, pay: 80 };
+  g.spawnCoin(2, 0, 5);
+  let ev = run(g, 0.1);
+  assert.deepEqual([a.mission.have, a.gold], [1, 5]);
+  g.spawnCoin(2, 0, 5);
+  g.spawnCoin(3, 0, 5);
+  ev = run(g, 0.1);
+  assert.equal(ev.filter((e) => e[0] === 'q' && e[3]).length, 1, 'oppdraget fullføres én gang');
+  assert.equal(a.gold, 15 + 80);
+  a.missionAt = 0;
+  ev = run(g, 0.1);
+  const next = ev.find((e) => e[0] === 'q');
+  assert.ok(next && !next[3] && a.mission.k !== 'coins' && a.mission.k !== 'navy', 'så kommer et nytt av en annen type');
+  // Mål på kartet: betales når skipet er framme.
+  a.mission = { k: 'treasure', n: 1, have: 0, pay: 150, x: 300, z: 0, r: 14 };
+  run(g, 0.2);
+  assert.equal(a.gold, 95);
+  a.missionAt = 1e9;
+  Object.assign(a, { x: 295, z: 0 });
+  run(g, 0.2);
+  assert.equal(a.gold, 95 + 150);
+  // Å bytte gir et nytt oppdrag, men ikke igjen med én gang.
+  a.mission = { k: 'barrels', n: 5, have: 0, pay: 100 };
+  g.skipMission(a.id);
+  assert.notEqual(a.mission.k, 'barrels');
+  const kept = a.mission;
+  g.skipMission(a.id);
+  assert.equal(a.mission, kept);
+}
+
+// Alle oppdragstyper kan deles ut, brev går til en øy et stykke unna, og større skuter får bedre betalt.
+{
+  const g = new Game();
+  const a = g.addPlayer('A');
+  a.score = 1e4;
+  const seen = {};
+  for (let i = 0; i < 300; i++) {
+    g.newMission(a);
+    const m = a.mission;
+    seen[m.k] = m;
+    if (m.k === 'post') assert.ok(m.name && Math.hypot(m.x - a.x, m.z - a.z) > 200);
+    assert.ok(m.pay >= 80 && Number.isFinite(m.pay));
+  }
+  assert.equal(Object.keys(seen).length, 6);
+  const pay = seen.merchant.pay;
+  a.st = shipStats([0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+  a.mission = null;
+  while (a.mission?.k !== 'merchant') g.newMission(a);
+  assert.ok(a.mission.pay > pay * 2);
+}
+
+// Gulltransporten kommer etter en stund, er mye sterkere enn en galeon, angriper bare den som skyter på
+// den, og slipper en formue når den synker.
+{
+  const g = new Game();
+  const isGold = (s) => s.kind === 'g';
+  assert.ok(![...g.ships.values()].some(isGold));
+  run(g, 80);
+  const gold = [...g.ships.values()].find(isGold);
+  assert.ok(gold, 'den legger ut etter litt over et minutt');
+  assert.ok([...g.ships.values()].some((s) => s.kind === 'n' && s.ai.escort === gold.id), 'marinen følger den');
+  assert.ok(gold.st.maxHp > 4 * shipStats([5, 0, 0, 0, 0, 0, 0, 0, 0, 2]).maxHp);
+  g.islands.length = 0;
+  for (const s of [...g.ships.values()]) if (s !== gold) g.ships.delete(s.id);
+  g.coins.clear();
+  g.spawnTimer = -1e9;
+  const a = g.addPlayer('A');
+  a.score = 5000;
+  a.missionAt = 1e9;
+  Object.assign(gold, { x: 0, z: 0, rot: 0 });
+  Object.assign(a, { x: 60, z: 0 });
+  const shots = (ev) => ev.filter((e) => e[0] === 'b' && e[1] === gold.id).length;
+  assert.equal(shots(run(g, 8)), 0, 'den lar fredelige skip være');
+  g.damage(gold, 10, a.id);
+  Object.assign(a, { x: gold.x + 45, z: gold.z, hp: 1e6 });
+  assert.ok(shots(run(g, 15)) > 0, 'men svarer på angrep');
+  Object.assign(a, { x: gold.x + 400, z: gold.z });
+  const before = a.gold;
+  g.damage(gold, 1e6, a.id);
+  assert.equal(a.gold - before, 1500);
+  const chests = [...g.coins.values()];
+  assert.equal(chests.length, 30);
+  assert.equal(chests.reduce((sum, c) => sum + c.v, 0), 1500);
+  run(g, 230);
+  assert.ok(![...g.ships.values()].some(isGold), 'det går lenge før neste');
+  run(g, 15);
+  assert.ok([...g.ships.values()].some(isGold));
+}
+
+// Øyene har ulik form, og skipene stopper ved den kystlinjen som tegnes: uansett retning, også i buktene.
+{
+  const islands = makeIslands();
+  assert.equal(islands.length, 13);
+  assert.ok(new Set(islands.map((o) => o.shape)).size >= 5 && new Set(islands.map((o) => o.land)).size >= 5);
+  let bays = 0;
+  for (const isl of islands) {
+    for (let i = 0; i < 12; i++) {
+      const g = new Game();
+      g.ships.clear();
+      g.barrels.clear();
+      g.npcRespawns.length = 0;
+      const a = g.addPlayer('A');
+      const ang = (i / 12) * Math.PI * 2;
+      const from = isl.r + 25;
+      Object.assign(a, { x: isl.x + Math.cos(ang) * from, z: isl.z + Math.sin(ang) * from, rot: Math.atan2(-Math.cos(ang), -Math.sin(ang)), speed: 0, missionAt: 1e9 });
+      g.setInput(a.id, 1, 0, false, false);
+      run(g, 14);
+      const bow = [a.x + Math.sin(a.rot) * 6.5, a.z + Math.cos(a.rot) * 6.5];
+      const { d } = shoreDist(isl, ...bow);
+      assert.ok(d > 1 && d < 4, `${isl.name}: baugen står ${d.toFixed(1)} m fra stranda`);
+      if (Math.hypot(bow[0] - isl.x, bow[1] - isl.z) < isl.r * 0.65) bays++;
+      g.setInput(a.id, -1, 0, false, false);
+      run(g, 4);
+      assert.equal(a.aground, 0, `${isl.name}: skipet kommer løs igjen`);
+    }
+  }
+  assert.ok(bays > 15, 'man kan seile inn i buktene');
 }

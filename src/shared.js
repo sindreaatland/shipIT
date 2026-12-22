@@ -47,7 +47,9 @@ export function nextShip(lv) {
   return UPGRADES.map((up, i) => (i === SHIP ? (lv[i] || 0) + 1 : up.stock ? lv[i] || 0 : 0));
 }
 
-export function shipStats(levels) {
+// Gulltransporten («g») er en egen, enorm skute: treg, men med fem ganger så sterkt skrog som en galeon.
+export function shipStats(levels, kind = 'p') {
+  const heavy = kind === 'g';
   const lv = UPGRADES.map((_, i) => levels[i] || 0);
   const cls = Math.min(lv[SHIP], SHIP_CLASSES.length - 1);
   const e = (i) => lv[i] + CLASS_START[cls]; // nivået medregnet det skuta er verdt i seg selv
@@ -56,10 +58,10 @@ export function shipStats(levels) {
   const gilded = lv[0] >= UPGRADES[0].costs.length;
   return {
     cls,
-    size: 1 + 0.15 * cls, // modellen og skroget i kollisjoner skaleres med klassen
-    maxHp: 100 + 25 * e(0),
-    maxSpeed: 16 + 0.9 * e(1),
-    turn: (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls),
+    size: heavy ? 1.6 : 1 + 0.15 * cls, // modellen og skroget i kollisjoner skaleres med klassen
+    maxHp: (100 + 25 * e(0)) * (heavy ? 5 : 1),
+    maxSpeed: heavy ? 11 : 16 + 0.9 * e(1),
+    turn: heavy ? 0.45 : (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls),
     cannons,
     bow: cannons >= 7 ? 2 : cannons >= 4 ? 1 : 0, // jaktkanoner forover
     stern: cannons >= 7 ? 1 : 0, // og akterut
@@ -108,24 +110,105 @@ export function mulberry32(seed) {
   };
 }
 
+// Øyene: navn, største radius, form og landskap. Den største står først og har landsbyen på startskjermen.
+const ISLANDS = [
+  ['Søylevågen', 74, 'bay', 'spruce'],
+  ['Skjelettøya', 66, 'claw', 'volcano'],
+  ['Fyrøya', 64, 'long', 'autumn'],
+  ['Papegøyholmen', 56, 'bay', 'palm'],
+  ['Granholmen', 56, 'twin', 'spruce'],
+  ['Stormhella', 50, 'claw', 'mesa'],
+  ['Kanelholmen', 48, 'star', 'autumn'],
+  ['Romvika', 44, 'star', 'palm'],
+  ['Tåkeneset', 44, 'long', 'mesa'],
+  ['Ankerøya', 38, 'twin', 'spruce'],
+  ['Svartstabben', 28, 'round', 'mesa'],
+  ['Krabbøya', 32, 'star', 'sand'],
+  ['Måkeskjær', 26, 'long', 'sand'],
+];
+
 // Øyene er deterministiske, så server og klient er alltid enige uten å sende dem over nettet.
 export function makeIslands() {
   const rnd = mulberry32(1337);
   const islands = [];
-  let guard = 0;
-  while (islands.length < 13 && guard++ < 2000) {
-    const r = 26 + rnd() * 40;
-    const x = (rnd() * 2 - 1) * (WORLD - 110);
-    const z = (rnd() * 2 - 1) * (WORLD - 110);
-    if (islands.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + r + 90)) {
-      islands.push({ x, z, r, seed: Math.floor(rnd() * 1e9) });
+  for (const [name, r, shape, land] of ISLANDS) {
+    for (let guard = 0; guard < 2000; guard++) {
+      const x = (rnd() * 2 - 1) * (WORLD - 110);
+      const z = (rnd() * 2 - 1) * (WORLD - 110);
+      if (islands.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 90)) continue;
+      islands.push({ x, z, r, seed: Math.floor(rnd() * 1e9), name, shape, land });
+      break;
     }
   }
   return islands;
 }
 
-// Radius der skip stopper mot en øy (strandlinjen ligger litt innenfor r).
-export const islandBlockRadius = (isl) => isl.r * 0.9;
+// Omrisset som andel av r i retning u: bukter der man kan seile inn, lange nes, odder og avrundede holmer.
+const notch = (u, at, width) => Math.exp(-((Math.atan2(Math.sin(u - at), Math.cos(u - at)) / width) ** 2));
+const SHAPES = {
+  round: () => 1,
+  long: (u) => 0.42 / Math.hypot(0.42 * Math.cos(u), Math.sin(u)),
+  bay: (u) => (1 - 0.56 * notch(u, 0, 0.44)) * (0.92 - 0.08 * Math.cos(2 * u)),
+  twin: (u) => 0.74 + 0.26 * Math.cos(2 * u),
+  star: (u) => 0.76 + 0.24 * Math.cos(3 * u),
+  claw: (u) => 1 - 0.5 * notch(u, 0, 0.36) - 0.42 * notch(u, 2.3, 0.4) - 0.2 * notch(u, 4.2, 0.5),
+};
+
+const COAST_N = 256;
+const coasts = new WeakMap();
+// Kystlinjen som tabell, i andel av r, for jevnt fordelte vinkler atan2(z, x).
+export function coastTable(isl) {
+  let table = coasts.get(isl);
+  if (!table) {
+    const rnd = mulberry32(isl.seed + 3);
+    const [turn, p1, p2, p3] = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
+    const outline = SHAPES[isl.shape] || SHAPES.round;
+    table = new Float32Array(COAST_N);
+    for (let i = 0; i < COAST_N; i++) {
+      const a = (i / COAST_N) * Math.PI * 2;
+      table[i] = outline(a - turn) * (1 + 0.05 * Math.sin(a * 5 + p1) + 0.035 * Math.sin(a * 9 + p2) + 0.018 * Math.sin(a * 15 + p3));
+    }
+    const top = Math.max(...table);
+    for (let i = 0; i < COAST_N; i++) table[i] /= top;
+    coasts.set(isl, table);
+  }
+  return table;
+}
+
+// Avstanden fra øyas midte til vannkanten i retning a.
+export function coast(isl, a) {
+  const table = coastTable(isl);
+  const f = (a / (Math.PI * 2)) * COAST_N;
+  const i = Math.floor(f);
+  const p = table[((i % COAST_N) + COAST_N) % COAST_N];
+  const q = table[(((i + 1) % COAST_N) + COAST_N) % COAST_N];
+  return isl.r * (p + (q - p) * (f - i));
+}
+
+// Omtrentlig avstand til vannkanten (negativ på land) og retningen rett ut fra den.
+export function shoreDist(isl, x, z) {
+  const dx = x - isl.x;
+  const dz = z - isl.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const a = Math.atan2(dz, dx);
+  const slope = (coast(isl, a + 0.03) - coast(isl, a - 0.03)) / 0.06 / d;
+  const inv = 1 / Math.hypot(1, slope);
+  return { d: (d - coast(isl, a)) * inv, nx: ((dx + slope * dz) / d) * inv, nz: ((dz - slope * dx) / d) * inv };
+}
+
+// Radien rundt hele øya: utenfor den er det alltid åpent hav.
+export const islandBlockRadius = (isl) => isl.r;
+
+// Oppdrag: ett om gangen per spiller. `n` er antallet som skal til, `pay` lønnen med en korvett. {n} er
+// antallet og {name} øya i teksten.
+export const MISSIONS = {
+  coins: { text: 'Fisk opp {n} gullmynter', n: 12, pay: 80 },
+  barrels: { text: 'Skyt {n} flytende tønner', n: 5, pay: 100 },
+  merchant: { text: 'Senk {n} handelsskip', n: 2, pay: 200 },
+  navy: { text: 'Senk et marineskip', n: 1, pay: 300 },
+  post: { text: 'Lever brevet på {name}', n: 1, pay: 130 },
+  treasure: { text: 'Finn skatten ved krysset', n: 1, pay: 150 },
+};
 
 export const PLAYER_COLORS = [
   0xd8362f, 0x2f7fd8, 0xe8a81c, 0x35a85a, 0x9b4fd6, 0xe8672a, 0x24b5b5, 0xd64f9b,

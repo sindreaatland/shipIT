@@ -87,6 +87,21 @@
   #wind[data-w="good"] #windname, #wind[data-w="good"] #windpct { color: var(--good); }
   #wind[data-w="bad"] #windname, #wind[data-w="bad"] #windpct { color: var(--bad); }
 
+  /* Oppdraget står under vinden, med pil og avstand til målet */
+  #mission { position: absolute; left: 14px; top: 198px; width: 220px; padding: 7px 12px 8px; pointer-events: auto; cursor: pointer; }
+  #mission[hidden], #missionbar[hidden] { display: none; }
+  #mission h3 { display: flex; justify-content: space-between; margin: 0; }
+  #missiontext { font-size: 20px; line-height: 1.05; }
+  #mission .row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 16px; color: var(--muted); }
+  #missionpay { flex: 1; color: var(--gold); }
+  #missionarrow { width: 16px; height: 16px; }
+  #missionarrow svg { display: block; width: 100%; height: 100%; }
+  #missionbar > div { background: var(--gold); }
+  #mission.done { border-color: var(--gold); background: #3d3a1f; }
+  #mission.done #missionpay { font-size: 20px; }
+  .flycoin { position: fixed; left: 0; top: 0; width: 16px; height: 16px; background: var(--gold); border: 3px solid #fff0b0;
+    border-right-color: #a8742a; border-bottom-color: #a8742a; pointer-events: none; z-index: 4; }
+
   #board { position: absolute; right: 14px; top: 14px; width: 210px; padding: 8px 12px; }
   h3 { margin: 0 0 4px; font-size: 15px; font-weight: 400; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold-dim); }
   #board ol { margin: 0; padding: 0; list-style: none; }
@@ -129,7 +144,7 @@
   .up.max { opacity: 0.85; }
 
   #minimap { position: absolute; left: 14px; bottom: 14px; padding: 4px; line-height: 0; pointer-events: auto; cursor: pointer; }
-  #minimap canvas { width: 192px; height: 192px; image-rendering: crisp-edges; image-rendering: pixelated; }
+  #minimap canvas { width: 192px; height: 192px; }
   #minimap kbd { position: absolute; left: 7px; top: 7px; font-size: 12px; line-height: 1.2; opacity: 0.85; }
   /* Spillernavn over kartene */
   .mapnames { position: absolute; inset: 4px; overflow: hidden; font-size: 13px; line-height: 1; --gap: 6px; }
@@ -142,9 +157,11 @@
   #bigmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px; line-height: 0;
     pointer-events: auto; z-index: 2; }
   #bigmap[hidden] { display: none; }
-  #bigmap canvas { width: min(74vh, 88vw, 640px); height: min(74vh, 88vw, 640px); image-rendering: crisp-edges; image-rendering: pixelated; }
+  #bigmap canvas { width: min(74vh, 88vw, 640px); height: min(74vh, 88vw, 640px); }
   #bigmap .mapnames { inset: 6px; font-size: 19px; --gap: 10px; }
   #bigmap .mapnames span { max-width: 9em; }
+  #bigmap .mapnames em { position: absolute; transform: translate(-50%, 2px); font-size: 15px; font-style: normal; white-space: nowrap;
+    color: #3d2c4d; text-shadow: 1px 0 0 #f7e3b4, -1px 0 0 #f7e3b4, 0 1px 0 #f7e3b4, 0 -1px 0 #f7e3b4; }
   /* Pil mot nærmeste eller valgt spiller */
   #guide { position: fixed; left: 0; top: 0; will-change: transform; }
   #guide[hidden] { display: none; }
@@ -199,6 +216,7 @@
     text-shadow: 2px 2px 0 #05101c, -1px -1px 0 #05101c, 1px -1px 0 #05101c, -1px 1px 0 #05101c; }
   .nametag[data-kind="n"] span { color: #ffb4a8; }
   .nametag[data-kind="m"] span { color: #f3e6b8; }
+  .nametag[data-kind="g"] span { color: #ffd34f; font-size: 22px; }
   .nametag i { display: block; width: 54px; height: 8px; margin: 2px 0 0 -27px; background: #05101c; border: 2px solid #05101c; }
   .nametag b { display: block; height: 100%; background: var(--good); }
   .nametag b.low { background: var(--bad); }
@@ -230,6 +248,10 @@
     #windarrow { width: 26px; height: 26px; }
     #windname { font-size: 17px; }
     #windpct { font-size: 14px; }
+    #mission { left: 8px; top: 138px; width: 150px; padding: 4px 9px 5px; }
+    #mission h3 { display: none; }
+    #missiontext { font-size: 16px; }
+    #mission .row { gap: 5px; font-size: 14px; }
 
     #board { right: 8px; top: 8px; width: 150px; padding: 5px 9px; font-size: 16px; }
     #board h3 { margin-bottom: 2px; font-size: 13px; }
@@ -249,7 +271,7 @@
   }
   @media (max-width: 720px) {
     #minimap { bottom: 76px; }
-    #feed { top: 136px; width: max-content; max-width: calc(100vw - 16px); }
+    #feed { top: 222px; width: max-content; max-width: calc(100vw - 16px); }
     #toggles { right: 8px; top: 96px; }
     body.solo #toggles { top: 8px; }
     .side { width: 86px; }
@@ -312,6 +334,7 @@
       / 76px 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px 76px; }
     body.touch #shopbtn { left: 50%; right: auto; bottom: 76px; transform: translateX(-50%); width: auto; padding: 6px 22px; }
     body.touch #wind { left: 166px; top: 8px; }
+    body.touch #mission { left: 166px; top: 58px; }
     body.touch #minimap { top: 96px; bottom: auto; }
     body.touch #minimap canvas { width: 96px; height: 96px; }
     body.touch #feed { top: 8px; }
@@ -343,6 +366,14 @@
     <div><h3>Vind</h3><div id="windname"></div><div id="windpct"></div></div>
   </div>
 
+  <div id="mission" class="panel" title="Bytt oppdrag (N)" hidden>
+    <h3><span>Oppdrag</span><kbd>N</kbd></h3>
+    <div id="missiontext"></div>
+    <div id="missionbar" class="bar"><div></div></div>
+    <div class="row"><span id="missionpay"></span><span id="missionhave"></span><span id="missiondist"></span>
+      <div id="missionarrow"><svg viewBox="0 0 17 17" shape-rendering="crispEdges"><polygon fill="#ffd34f" points="8.5,0 15,8 11,8 11,17 6,17 6,8 2,8"/></svg></div></div>
+  </div>
+
   <div id="board" class="panel"><h3>Rikeste pirater</h3><ol id="boardlist"></ol></div>
   <div id="toggles">
     <button id="music" type="button" title="Musikk av og på">Musikk</button>
@@ -358,8 +389,8 @@
     <div id="uplist"></div>
   </div>
 
-  <div id="minimap" class="panel"><canvas id="map" width="128" height="128"></canvas><div id="mapnames" class="mapnames"></div><kbd>Tab</kbd></div>
-  <div id="bigmap" class="panel" hidden><canvas id="bigmapcv" width="512" height="512"></canvas><div id="bigmapnames" class="mapnames"></div></div>
+  <div id="minimap" class="panel"><canvas id="map" width="384" height="384"></canvas><div id="mapnames" class="mapnames"></div><kbd>Tab</kbd></div>
+  <div id="bigmap" class="panel" hidden><canvas id="bigmapcv" width="1280" height="1280"></canvas><div id="bigmapnames" class="mapnames"></div></div>
   <div id="guide" hidden><i></i><span></span></div>
 
   <div id="helm" class="panel">
@@ -410,6 +441,7 @@
       <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>B</kbd></span><span>Kjøp oppgraderinger og større skute for gullet</span>
       <span><kbd>Tab</kbd></span><span>Hold inne for stort kart</span>
       <span><kbd>T</kbd></span><span>Velg hvilken spiller pila peker mot</span>
+      <span><kbd>N</kbd></span><span>Bytt oppdrag</span>
       <span><kbd>M</kbd></span><span>Lyd av og på</span>
       <span>Mus</span><span>Dra for å se rundt, rull for å zoome</span>
     </div>

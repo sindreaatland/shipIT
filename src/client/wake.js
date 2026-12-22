@@ -67,7 +67,7 @@ export class Wakes {
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
-      uniforms: { uFoam: { value: sceneColor('#eaf6ff') }, uCrest: { value: sceneColor('#8fcdf0') }, uTime: { value: 0 } },
+      uniforms: { uFoam: { value: sceneColor('#fdf4d3') }, uCrest: { value: sceneColor('#a6dbb8') }, uTime: { value: 0 } },
       side: THREE.DoubleSide,
       // Tegnes rett etter havet og uten dybdetest, ellers skjærer bølgene båndet i biter.
       depthTest: false,

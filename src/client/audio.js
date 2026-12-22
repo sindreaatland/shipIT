@@ -231,6 +231,15 @@ export const sfx = {
     hiss({ dur: 0.05, vol: 0.08, type: 'highpass', f0: 6000 });
     if (value >= 40) [1, 1.25, 1.5, 2, 2.5, 3].forEach((k, i) => tone({ at: 0.16 + i * 0.06, dur: 0.5, vol: 0.09, type: 'triangle', f0: base * k, wet: 0.4 }));
   },
+  // Oppdrag utført: en kort, glad trompetstrofe over et dryss av mynter.
+  quest() {
+    if (!ready()) return;
+    [[392, 0], [523, 0.12], [659, 0.24], [784, 0.36], [659, 0.52], [1047, 0.64]].forEach(([f, at], i) => {
+      tone({ at, dur: i === 5 ? 0.9 : 0.18, vol: 0.12, type: 'sawtooth', f0: f, wet: 0.35 });
+      tone({ at, dur: i === 5 ? 0.9 : 0.18, vol: 0.1, type: 'square', f0: f / 2, wet: 0.3 });
+    });
+    for (let i = 0; i < 9; i++) tone({ at: 0.7 + i * 0.06, dur: 0.3, vol: 0.05, type: 'triangle', f0: rand(1800, 3400), wet: 0.4 });
+  },
   // Oppgradering: to hammerslag fra verftet og en liten fanfare.
   buy() {
     if (!ready()) return;

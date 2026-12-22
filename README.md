@@ -43,12 +43,26 @@ npm run deploy
 | B | Kjøp større skute |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
+| N | Bytt oppdrag (eller trykk på oppdraget) |
 | M | Lyd av og på |
 | Mus | Dra for å se rundt, rull for å zoome |
 
 Vinden dreier sakte: medvind gir 125 % fart, motvind 55 %. Skip som støter sammen tar skade, og den
 som renner baugen inn i den andre gir mest og tar minst. Skrogoppgraderinger gjør rambukken sterkere.
 Renner du inn i en øy, står skipet på grunn til du rygger løs.
+
+De tretten øyene har hver sin form og sitt landskap: granskog, høstskog, palmebukter, platåer, sandrev og
+en vulkan. De står i lista `ISLANDS` i `src/shared.js`. Serveren, 3D-øyene, brenningen og sjøkartet leser
+samme kystlinje, så det går an å seile inn i buktene.
+
+## Oppdrag og gulltransport
+
+Du har alltid ett oppdrag: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en
+skatt. Pila i oppdragspanelet viser veien, og kartet får et kryss. Lønnen øker med skuteklassen.
+
+Gulltransporten legger ut etter litt over ett minutt og kommer tilbake fire minutter etter at den er
+senket. Den er treg, men har enormt skrog, full bredside og følge av marinen. Den angriper bare den som
+skyter på den. Senkes den, flyter 30 kister opp rundt vraket, og de er fritt fram for alle.
 
 ## Verftet
 

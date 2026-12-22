@@ -14,6 +14,7 @@ import {
   OIL,
   OIL_TIME,
   PLAYER_COLORS,
+  MISSIONS,
   levelCap,
   nextShip,
   gunOffset,
@@ -22,6 +23,8 @@ import {
   cannonRange,
   makeIslands,
   islandBlockRadius,
+  coast,
+  shoreDist,
 } from '../shared.js';
 
 const COIN_TARGET = 90;
@@ -33,6 +36,8 @@ const NPC_TYPES = {
   m: { name: 'Handelsskip', lv: [2, 0, 0, 0, 0, 0], reward: 120, count: 6 },
   // En korvett til å begynne med. Den ruster opp og bytter til større skute i takt med piratene.
   n: { name: 'Marinen', lv: [3, 2, 0, 3, 1, 2], reward: 300, count: 3 },
+  // Gulltransporten: én om gangen, tungt bevæpnet, og bare farlig for den som angriper den.
+  g: { name: 'Gulltransport', lv: [4, 0, 3, 3, 2, 3, 0, 0, 0, 2], reward: 1500, count: 0, respawn: 240 },
 };
 // Marinen følger utviklingen til den sterkeste ettersøkte piraten med tre firedeler av styrken hens.
 // Hvert marineskip rustes opp ett nivå om gangen, så den aldri er helt i mål.
@@ -42,6 +47,10 @@ const NAVY_SIGHT = 220; // så langt unna oppdager marinen en ettersøkt pirat
 const NAVY_ALARM = 450; // så langt unna hører den et handelsskip i nød, og så langt forfølger den
 const NAVY_GRUDGE = 60; // sekunder den husker hvem som angrep
 const COMBAT = 6; // de seks første oppgraderingene (skrog … krutt) er dem marinen ruster opp
+const GOLD_FIRST = 75; // sekunder før den første gulltransporten legger ut
+const GOLD_CHESTS = 30; // kister som flyter opp når den synker
+const MISSION_PAUSE = 5; // sekunder mellom to oppdrag
+const MISSION_SKIP = 15; // sekunder mellom hver gang man kan bytte oppdrag
 const MINE_ARM = 1.5; // sekunder før en krutttønne er skarp
 const MINE_LIFE = 90;
 const MINE_BLAST = 9;
@@ -100,6 +109,7 @@ export class Game {
     for (const kind of Object.keys(NPC_TYPES)) {
       for (let i = 0; i < NPC_TYPES[kind].count; i++) this.spawnNpc(kind);
     }
+    this.npcRespawns.push({ at: GOLD_FIRST, kind: 'g' });
     this.events.length = 0; // startstatus sendes i init-meldingen
   }
 
@@ -158,7 +168,7 @@ export class Game {
 
   makeShip(kind, name, levels, color, pos) {
     const lv = UPGRADES.map((_, i) => levels[i] || 0);
-    const st = shipStats(lv);
+    const st = shipStats(lv, kind);
     const s = {
       id: this.nextId++,
       kind,
@@ -191,6 +201,9 @@ export class Game {
       dead: false,
       respawnAt: 0,
       ai: null,
+      mission: null,
+      missionAt: this.time + MISSION_PAUSE, // da kommer neste oppdrag
+      skipAt: 0,
       latchL: false,
       latchR: false,
       latchF: false,
@@ -207,6 +220,12 @@ export class Game {
     const s = this.makeShip(kind, def.name, kind === 'n' ? this.navyLevels() : def.lv, 0, this.freeSpot(30));
     s.ai = { wx: 0, wz: 0, until: 0, aggro: 0, aggroUntil: 0, back: 0, escort: 0, flee: false };
     this.newWaypoint(s);
+    // Gulltransporten får følge av det nærmeste marineskipet.
+    if (kind === 'g') {
+      const navy = [...this.ships.values()].filter((o) => o.kind === 'n' && !o.dead);
+      navy.sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z));
+      if (navy[0]) navy[0].ai.escort = s.id;
+    }
     return s;
   }
 
@@ -341,6 +360,60 @@ export class Game {
     this.events.push(['$', s.id, amount]);
   }
 
+  // ---------- oppdrag ----------
+
+  newMission(s) {
+    const last = s.mission?.k;
+    const far = this.islands.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
+    const kinds = Object.keys(MISSIONS).filter((k) => k !== last && (k !== 'navy' || s.score >= 4 * WANTED_SCORE) && (k !== 'post' || far.length));
+    const k = kinds[Math.floor(Math.random() * kinds.length)];
+    const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay };
+    if (k === 'post') {
+      const o = far[Math.floor(Math.random() * far.length)];
+      Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26, name: o.name });
+    } else if (k === 'treasure') {
+      let p = this.freeSpot(30);
+      for (let i = 0; i < 20 && Math.hypot(p.x - s.x, p.z - s.z) < 250; i++) p = this.freeSpot(30);
+      Object.assign(m, { x: r1(p.x), z: r1(p.z), r: 14 });
+    }
+    // Lange turer betaler bedre, og større skuter får større oppdrag.
+    if (m.r) m.pay += Math.hypot(m.x - s.x, m.z - s.z) * 0.12;
+    m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls)) / 10) * 10;
+    s.mission = m;
+    this.events.push(['q', s.id, { ...m }]);
+  }
+
+  progress(s, k) {
+    const m = s.mission;
+    if (!m || m.done || m.k !== k) return;
+    if (++m.have < m.n) {
+      this.events.push(['q', s.id, { ...m }]);
+      return;
+    }
+    this.events.push(['q', s.id, { ...m }, 1]);
+    s.missionAt = this.time + MISSION_PAUSE;
+    m.done = true;
+    this.addGold(s, m.pay);
+  }
+
+  updateMissions() {
+    for (const s of this.ships.values()) {
+      if (s.kind !== 'p' || s.dead) continue;
+      const m = s.mission;
+      if (!m || m.done) {
+        if (this.time >= s.missionAt) this.newMission(s);
+      } else if (m.r && Math.hypot(m.x - s.x, m.z - s.z) < m.r) this.progress(s, m.k);
+    }
+  }
+
+  // Liker man ikke oppdraget, kan man be om et annet.
+  skipMission(id) {
+    const s = this.ships.get(id);
+    if (!s || s.dead || !s.mission || s.mission.done || this.time < s.skipAt) return;
+    s.skipAt = this.time + MISSION_SKIP;
+    this.newMission(s);
+  }
+
   meta(s) {
     return { i: s.id, k: s.kind, n: s.name, c: s.color, l: s.lv, g: s.gold, s: s.score };
   }
@@ -408,6 +481,7 @@ export class Game {
     this.updateMines();
     this.updateOil();
     this.collectCoins();
+    this.updateMissions();
     this.replenish(dt);
     for (const s of this.ships.values()) {
       if (s.dirty) {
@@ -448,20 +522,17 @@ export class Game {
     let hit = false;
     let near = false;
     for (const o of this.islands) {
-      const block = islandBlockRadius(o) + 2;
-      if (Math.abs(o.x - s.x) > block + 10 || Math.abs(o.z - s.z) > block + 10) continue;
+      const reach = islandBlockRadius(o) + 15;
+      if (Math.abs(o.x - s.x) > reach || Math.abs(o.z - s.z) > reach) continue;
       for (let k = -1; k <= 1; k++) {
-        const px = s.x + fx * k * SHIP_HALF_LEN * st.size;
-        const pz = s.z + fz * k * SHIP_HALF_LEN * st.size;
-        const dx = px - o.x;
-        const dz = pz - o.z;
-        const d = Math.hypot(dx, dz) || 1;
-        if (d < block) {
-          s.x += (dx / d) * (block - d);
-          s.z += (dz / d) * (block - d);
+        const { d, nx, nz } = shoreDist(o, s.x + fx * k * SHIP_HALF_LEN * st.size, s.z + fz * k * SHIP_HALF_LEN * st.size);
+        // Skroget stopper to meter fra vannkanten og skyves rett ut fra den.
+        if (d < 1.99) {
+          s.x += nx * (2 - d);
+          s.z += nz * (2 - d);
           hit = true;
         }
-        if (d < block + 1.5) near = true;
+        if (d < 3.5) near = true;
       }
     }
     if (hit) {
@@ -702,14 +773,18 @@ export class Game {
         if (Math.abs(r.x - b.x) < 2.8 && Math.abs(r.z - b.z) < 2.8) {
           this.barrels.delete(r.id);
           this.events.push(['h', b.id, 3, r.x, 0.8, r.z], ['r-', r.id]);
-          if (owner && owner.kind === 'p') this.addGold(owner, 20 + Math.floor(Math.random() * 16));
+          if (owner && owner.kind === 'p') {
+            this.addGold(owner, 20 + Math.floor(Math.random() * 16));
+            this.progress(owner, 'barrels');
+          }
           return true;
         }
       }
     }
     for (const o of this.islands) {
       const d = Math.hypot(o.x - b.x, o.z - b.z);
-      const edge = islandBlockRadius(o);
+      if (d > o.r) continue;
+      const edge = coast(o, Math.atan2(b.z - o.z, b.x - o.x));
       // Grov høydeprofil: strand ytterst, ås mot midten.
       if (d < edge && b.y < 1 + (1 - d / edge) * o.r * 0.4) {
         this.events.push(['h', b.id, 2, r1(b.x), r1(b.y), r1(b.z)]);
@@ -727,7 +802,7 @@ export class Game {
       s.ai.aggroUntil = this.time + NAVY_GRUDGE;
       // Et handelsskip under angrep slår alarm: marineskip i nærheten kommer til unnsetning.
       const attacker = this.ships.get(attackerId);
-      if (s.kind === 'm' && attacker && attacker.kind === 'p') {
+      if (s.kind !== 'n' && attacker && attacker.kind === 'p') {
         for (const o of this.ships.values()) {
           if (o.kind !== 'n' || o.dead || Math.hypot(o.x - s.x, o.z - s.z) > NAVY_ALARM) continue;
           o.ai.aggro = attackerId;
@@ -760,8 +835,19 @@ export class Game {
       this.ships.delete(s.id);
       s.dead = true;
       this.events.push(['g', s.id]);
-      this.npcRespawns.push({ at: this.time + NPC_RESPAWN_TIME, kind: s.kind });
-      if (killer && killer.kind === 'p') this.addGold(killer, this.bounty(s));
+      this.npcRespawns.push({ at: this.time + (NPC_TYPES[s.kind].respawn ?? NPC_RESPAWN_TIME), kind: s.kind });
+      if (s.kind === 'g') {
+        // Lasten flyter opp i en ring rundt vraket, fritt fram for alle.
+        for (let i = 0; i < GOLD_CHESTS; i++) {
+          const a = i * 2.4;
+          const d = 9 + 4.2 * Math.sqrt(i);
+          this.spawnCoin(s.x + Math.sin(a) * d, s.z + Math.cos(a) * d, 50);
+        }
+      }
+      if (killer && killer.kind === 'p') {
+        this.addGold(killer, this.bounty(s));
+        this.progress(killer, s.kind === 'm' ? 'merchant' : s.kind === 'n' ? 'navy' : '');
+      }
     }
   }
 
@@ -790,6 +876,7 @@ export class Game {
           this.coins.delete(c.id);
           this.events.push(['c-', c.id, s.id]);
           this.addGold(s, c.v);
+          this.progress(s, 'coins');
         }
       }
     }
@@ -832,14 +919,14 @@ export class Game {
     const angry = this.time < ai.aggroUntil;
 
     let target = null;
-    if (s.kind === 'n') {
+    if (s.kind === 'n' || s.kind === 'g') {
       let best = Infinity;
       for (const o of this.ships.values()) {
         if (o.kind !== 'p' || o.dead) continue;
         // Marinen jakter bare ettersøkte pirater (nok tjent gull) og dem som skyter på den eller på
         // handelsskipene, så nye spillere får seile i fred til de selv yppar til strid.
         const hostile = angry && o.id === ai.aggro;
-        if (!hostile && o.score < WANTED_SCORE) continue;
+        if (!hostile && (s.kind === 'g' || o.score < WANTED_SCORE)) continue;
         const d = Math.hypot(o.x - s.x, o.z - s.z);
         if (d > (hostile ? NAVY_ALARM : NAVY_SIGHT)) continue;
         if (d * (hostile ? 0.5 : 1) < best) {
@@ -860,7 +947,8 @@ export class Game {
       const bearing = Math.atan2(dx, dz);
       const rel = wrap(bearing - s.rot); // positiv = målet ligger til babord
       // Hardt skadd trekker skipet seg ut av kampen for å reparere, og kommer tilbake etterpå.
-      if (s.hp < s.st.maxHp * 0.3) ai.flee = true;
+      // Gulltransporten er for treg til å rømme og slåss til den synker.
+      if (s.kind === 'n' && s.hp < s.st.maxHp * 0.3) ai.flee = true;
       else if (s.hp > s.st.maxHp * 0.65) ai.flee = false;
       th = 1;
       if (ai.flee) {
@@ -872,7 +960,9 @@ export class Game {
         // liggende utenfor piratens rekkevidde. Ellers går den tett innpå, der den treffer best.
         const reach = cannonRange(target.st);
         const keep = range > reach + 12 ? (reach + range) / 2 : range * 0.55;
-        const out = clamp((keep - d) / keep, -0.5, 0.7) * 1.2; // positiv = for nær, sving unna
+        // Positiv = for nær, sving unna. Gulltransporten er for treg til slikt: den legger siden rett til
+        // og svinger akkurat så mye at målet blir liggende midt i bredsiden.
+        const out = s.kind === 'g' ? -s.speed / d / s.st.turn / 2.5 : clamp((keep - d) / keep, -0.5, 0.7) * 1.2;
         desired = bearing - (rel >= 0 ? 1 : -1) * (Math.PI / 2 + out);
         th = 0.7;
       }

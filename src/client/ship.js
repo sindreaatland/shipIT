@@ -1,6 +1,7 @@
 // Prosedyrisk skipsmodell. Lokalt aksesystem: +Z er baugen, +X er babord, Y er opp, vannlinjen ligger på y = 0.
 // Skroget er et lukket skall: ytterhud, rekke, innside av skansekledningen, tre dekk, skott og akterspeil.
 import * as THREE from 'three';
+import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cannonOffset, shipStats, mulberry32, MAX_GUNS_PER_DECK } from '../shared.js';
 
@@ -17,6 +18,7 @@ const sstep = (a, b, x) => {
 // t går fra 0 (akter) til 1 (baug); h går fra 0 (kjøl) til 1 (rekke).
 
 const Q_END = 0.3075; // akterdekket slutter her
+const QUARTER_RAIL = 2.5; // så høyt rager akterkastellet over resten av rekka
 const F_START = 0.8075; // bakken (dekket i baugen) starter her
 const zOf = (t) => -LEN / 2 + LEN * t;
 const tOf = (z) => (z + LEN / 2) / LEN;
@@ -25,9 +27,9 @@ const beam = (t) =>
   Math.max(0.04, t < 0.4 ? lerp(2.15, 3.0, sstep(0, 0.4, t)) : 3.0 * Math.pow(1 - Math.pow((t - 0.4) / 0.6, 2.4), 0.85));
 const keelY = (t) => -1.5 + 2.2 * Math.pow(Math.max(0, (t - 0.8) / 0.2), 2) + 0.9 * Math.pow(Math.max(0, (0.12 - t) / 0.12), 2);
 const sheer = (t) => 2.0 + (t > 0.45 ? 0.9 * ((t - 0.45) / 0.55) ** 2 : 0.5 * ((0.45 - t) / 0.45) ** 2);
-const railY = (t) => sheer(t) + 1.35 * (1 - sstep(0.3, 0.315, t)) + 0.75 * sstep(0.8, 0.815, t);
+const railY = (t) => sheer(t) + QUARTER_RAIL * (1 - sstep(0.3, 0.315, t)) + 0.75 * sstep(0.8, 0.815, t);
 const DECK = {
-  quarter: (t) => sheer(t) + 0.65,
+  quarter: (t) => sheer(t) + 1.75,
   waist: (t) => sheer(t) - 0.85,
   fore: (t) => sheer(t) + 0.15,
 };
@@ -43,7 +45,7 @@ const deckAt = (z) => deckY(tOf(z));
 
 // Teksturen på skrogsiden er lagt etter høyde, så border og kanonporter ligger vannrett.
 const TEX_Y0 = -1.6;
-const TEX_Y1 = 4.2;
+const TEX_Y1 = 5.3;
 const vOf = (y) => (0.9 * (y - TEX_Y0)) / (TEX_Y1 - TEX_Y0);
 const V_RAIL = 0.96; // ensfarget felt øverst i teksturen til rekke og innside
 
@@ -118,7 +120,7 @@ function transomGeometry() {
   const pos = [0, railY(0), zOf(0) + rake(0, 1)];
   for (const p of pts) pos.push(...p);
   const uv = [];
-  for (let i = 0; i < pos.length; i += 3) uv.push((pos[i] + 2.4) / 4.8, (pos[i + 1] + 1.6) / 5.8);
+  for (let i = 0; i < pos.length; i += 3) uv.push((pos[i] + 2.4) / 4.8, (pos[i + 1] - TEX_Y0) / (TEX_Y1 - TEX_Y0));
   const idx = [];
   for (let j = 1; j < pts.length; j++) idx.push(0, j + 1, j);
   const g = new THREE.BufferGeometry();
@@ -272,9 +274,10 @@ function canvasTexture(key, w, h, draw) {
 }
 
 const STYLE = {
-  p: { hull: 0x30231a, upper: 0x4a3323, bottom: 0x5e2c22, rail: 0x1e1610, sail: 0xf1e6cc, wall: 0x6a482c },
-  m: { hull: 0x70502f, upper: 0x86623a, bottom: 0x4c3324, rail: 0x3b2817, sail: 0xe9dcc0, wall: 0x8a6a44, trim: 0x2f6a9c },
-  n: { hull: 0x141c2e, upper: 0x1d2a47, bottom: 0x3a2424, rail: 0x0d1220, sail: 0xfaf7ee, wall: 0x2a3a5c, trim: 0xe0bd4f },
+  p: { hull: 0x6a3226, upper: 0x96502e, bottom: 0x3a1f26, rail: 0xcf7d3c, wall: 0xa85a32, belt: 0xb8683a },
+  m: { hull: 0x7d5236, upper: 0xa8743f, bottom: 0x4a2c2a, rail: 0xeba352, sail: 0xf9e6a8, wall: 0xb8804c, trim: 0x2f7c80 },
+  n: { hull: 0x14203f, upper: 0x1c3560, bottom: 0x3a1f26, rail: 0xd9a03a, sail: 0xfdf4d3, wall: 0x2a4570, trim: 0xe0a92e },
+  g: { hull: 0x8c2636, upper: 0xe0a92e, bottom: 0x3a1f26, rail: 0xffd34f, sail: 0xffd75e, wall: 0xa8323a, trim: 0xffe27a },
 };
 
 // `cannons` er portene i det fargede beltet, `lower` portene på dekket under (bare de største skipene).
@@ -292,7 +295,7 @@ function hullTexture(kind, trim, cannons, lower) {
     band(0.14, 0.32, '#e6dfcb');
     band(0.32, 1.06, css(st.hull));
     band(1.06, 1.18, css(st.rail));
-    band(1.18, 2.04, css(trim));
+    band(1.18, 2.04, css(st.belt ?? trim));
     band(2.04, 2.16, css(st.rail));
     band(2.16, TEX_Y1, css(st.upper));
     // Bordganger og skjøter
@@ -326,16 +329,20 @@ function hullTexture(kind, trim, cannons, lower) {
       ctx.fillRect(0, py(2.14), W, 3);
     }
     // Vinduer i akterkastellet
-    for (const t of [0.07, 0.15, 0.23]) {
+    for (const [t, y] of [[0.07, 2.6], [0.15, 2.6], [0.23, 2.6], [0.05, 3.75], [0.12, 3.75], [0.19, 3.75], [0.26, 3.75]]) {
       const x = t * W;
-      ctx.fillStyle = '#d9a72b';
-      ctx.fillRect(x - 9, py(3.42) - 2, 18, py(2.86) - py(3.42) + 4);
+      const h = py(y) - py(y + 0.6);
+      ctx.fillStyle = '#eba352';
+      ctx.fillRect(x - 9, py(y + 0.6) - 2, 18, h + 4);
       ctx.fillStyle = '#ffe9a6';
-      ctx.fillRect(x - 7, py(3.42), 14, py(2.86) - py(3.42));
+      ctx.fillRect(x - 7, py(y + 0.6), 14, h);
       ctx.fillStyle = '#5a3d17';
-      ctx.fillRect(x - 0.5, py(3.42), 1.5, py(2.86) - py(3.42));
-      ctx.fillRect(x - 7, py(3.14), 14, 1.5);
+      ctx.fillRect(x - 0.5, py(y + 0.6), 1.5, h);
+      ctx.fillRect(x - 7, py(y + 0.3), 14, 1.5);
     }
+    // List mellom etasjene i akterkastellet
+    ctx.fillStyle = css(st.rail);
+    ctx.fillRect(0, py(3.55), W * 0.3, 3);
     // Forgylt list like under rekka, og ensfarget tre over den
     ctx.strokeStyle = '#d9a72b';
     ctx.lineWidth = 2.5;
@@ -356,27 +363,33 @@ function transomTexture(kind, trim, lit) {
   const st = STYLE[kind];
   return canvasTexture(`transom${kind}${trim}${lit}`, 256, 256, (ctx, W, H) => {
     const px = (x) => ((x + 2.4) / 4.8) * W;
-    const py = (y) => H * (1 - (y + 1.6) / 5.8);
+    const py = (y) => H * (1 - (y - TEX_Y0) / (TEX_Y1 - TEX_Y0));
     const rect = (x0, y0, x1, y1, color) => {
       ctx.fillStyle = color;
       ctx.fillRect(px(x0), py(y1), px(x1) - px(x0), py(y0) - py(y1));
     };
-    rect(-2.4, -1.6, 2.4, 4.2, lit ? '#000' : css(st.hull));
+    rect(-2.4, TEX_Y0, 2.4, TEX_Y1, lit ? '#000' : css(st.hull));
     if (!lit) {
       rect(-2.4, -1.6, 2.4, 0.14, css(st.bottom));
       rect(-2.4, 0.14, 2.4, 0.32, '#e6dfcb');
       for (let y = 0.5; y < 1.6; y += 0.2) rect(-2.4, y, 2.4, y + 0.02, 'rgba(0,0,0,0.3)');
-      rect(-2.4, 1.6, 2.4, 4.2, css(trim));
+      rect(-2.4, 1.6, 2.4, TEX_Y1, css(st.belt ?? trim));
+      rect(-2.4, 4.45, 2.4, TEX_Y1, css(trim));
       rect(-2.4, 1.52, 2.4, 1.68, '#d9a72b');
-      rect(-2.4, 3.42, 2.4, 3.54, '#d9a72b');
+      rect(-2.4, 3.2, 2.4, 3.32, '#eba352');
+      rect(-2.4, 4.33, 2.4, 4.47, '#eba352');
+      rect(-1.72, 3.4, 1.72, 4.25, '#3a2712');
       rect(-1.72, 2.02, 1.72, 3.12, '#3a2712');
     }
-    for (let i = 0; i < 5; i++) {
-      const x = -1.6 + i * 0.66;
-      rect(x, 2.1, x + 0.56, 3.04, lit ? '#ffcf70' : '#ffe9a6');
-      if (!lit) {
-        rect(x + 0.26, 2.1, x + 0.3, 3.04, '#5a3d17');
-        rect(x, 2.55, x + 0.56, 2.59, '#5a3d17');
+    for (const [y0, y1] of [[2.1, 3.04], [3.46, 4.18]]) {
+      for (let i = 0; i < 5; i++) {
+        const x = -1.6 + i * 0.66;
+        const ym = (y0 + y1) / 2;
+        rect(x, y0, x + 0.56, y1, lit ? '#ffcf70' : '#ffe9a6');
+        if (!lit) {
+          rect(x + 0.26, y0, x + 0.3, y1, '#5a3d17');
+          rect(x, ym - 0.02, x + 0.56, ym + 0.02, '#5a3d17');
+        }
       }
     }
   });
@@ -409,7 +422,7 @@ function wallTexture(kind, lit) {
 
 function plankTexture() {
   const tex = canvasTexture('planks', 128, 128, (ctx) => {
-    ctx.fillStyle = '#a9855a';
+    ctx.fillStyle = '#cf9358';
     ctx.fillRect(0, 0, 128, 128);
     for (let i = 0; i < 8; i++) {
       ctx.fillStyle = `rgba(${90 + ((i * 37) % 60)},${60 + ((i * 23) % 40)},30,0.22)`;
@@ -423,55 +436,82 @@ function plankTexture() {
   return tex;
 }
 
-// Seilduk med sømmer og revbånd. Med `stripe` får duken brede striper i spillerens farge.
-// `emblem` er merket midt på storseilet: 'p' er hodeskalle med korslagte knokler, 'n' er marinens kors.
-function sailTexture(base, stripe, emblem = null) {
-  return canvasTexture(`sail${base}${stripe}${emblem}`, 128, 128, (ctx) => {
+// Hodeskalle over korslagte knokler, tegnet piksel for piksel.
+const SKULL = `
+........######........
+......##########......
+.....############.....
+....##############....
+....##############....
+....##############....
+....###..####..###....
+....##....##....##....
+....##....##....##....
+....###..####..###....
+.....#####..#####.....
+......####..####......
+.......########.......
+.......#.##.#.#.......
+.......########.......
+......................
+.##................##.
+####..............####
+..####..........####..
+....####......####....
+......####..####......
+........######........
+......####..####......
+....####......####....
+..####..........####..
+####..............####
+.##................##.`.trim().split('\n');
+
+// Seilduk malt i flate toner: lys øverst der duken er stram, mørke folder nedover og en mørk, hakkete kant nederst.
+// `emblem` er merket midt på seilet: 'p' er hodeskalle med korslagte knokler, 'n' er marinens kors og 'g' kongens mynt.
+function sailTexture(base, emblem = null) {
+  return canvasTexture(`sail${base}${emblem}`, 128, 128, (ctx) => {
+    const tone = (hex, k) => css(new THREE.Color(base).lerp(new THREE.Color(hex), k).getHex());
     ctx.fillStyle = css(base);
     ctx.fillRect(0, 0, 128, 128);
-    if (stripe !== null) {
-      ctx.fillStyle = css(stripe);
-      ctx.fillRect(16, 0, 32, 128);
-      ctx.fillRect(80, 0, 32, 128);
+    const rnd = mulberry32(base + 5);
+    ctx.fillStyle = tone(0xfdf4d3, 0.13);
+    for (let x = 0; x < 128; x += 4) ctx.fillRect(x, 6, 4, 10 + Math.floor(rnd() * 14));
+    ctx.fillStyle = tone(0x1a1423, 0.3);
+    for (let x = 0; x < 128; x += 4) {
+      const h = 14 + 16 * Math.abs(Math.sin((x / 128) * Math.PI * 4)) + Math.floor(rnd() * 8);
+      ctx.fillRect(x, 128 - h, 4, h);
     }
+    for (let x = 14; x < 128; x += 25) {
+      const h = 44 + Math.floor(rnd() * 40);
+      for (let y = 0; y < h; y += 4) ctx.fillRect(x + Math.round(Math.sin(y * 0.06) * 2), y, y < h * 0.5 ? 4 : 2, 4);
+    }
+    ctx.fillStyle = tone(0x1a1423, 0.55);
+    for (let x = 0; x < 128; x += 4) ctx.fillRect(x, 121 - Math.floor(rnd() * 5), 4, 12);
+    ctx.fillRect(0, 0, 128, 3);
     if (emblem === 'p') {
-      ctx.strokeStyle = ctx.fillStyle = '#1b1612';
-      ctx.lineWidth = 9;
-      ctx.lineCap = 'round';
-      for (const d of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(64 - 36 * d, 34);
-        ctx.lineTo(64 + 36 * d, 98);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(64, 56, 25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(49, 70, 30, 20);
-      ctx.fillStyle = css(base);
-      ctx.fillRect(49, 48, 11, 12);
-      ctx.fillRect(68, 48, 11, 12);
-      ctx.fillRect(61, 64, 6, 7);
-      for (const x of [55, 63, 71]) ctx.fillRect(x, 80, 2, 10);
+      const [w, h] = [2.7, 3.4];
+      const x0 = 64 - (SKULL[0].length * w) / 2;
+      ctx.fillStyle = '#fdf4d3';
+      SKULL.forEach((row, j) => [...row].forEach((c, i) => c === '#' && ctx.fillRect(x0 + i * w, 16 + j * h, w + 0.4, h + 0.4)));
     } else if (emblem === 'n') {
-      ctx.fillStyle = '#1d2f66';
+      ctx.fillStyle = '#1c3560';
       ctx.fillRect(52, 0, 24, 128);
       ctx.fillRect(0, 46, 128, 24);
-      ctx.fillStyle = '#e0bd4f';
+      ctx.fillStyle = '#e0a92e';
       ctx.fillRect(59, 0, 10, 128);
       ctx.fillRect(0, 53, 128, 10);
+    } else if (emblem === 'g') {
+      for (const [r, c] of [[34, '#8c2636'], [28, '#ffd34f'], [21, '#8c2636']]) {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(64, 60, r, 0, 7);
+        ctx.fill();
+      }
+      // Krone i midten
+      ctx.fillStyle = '#ffd34f';
+      ctx.fillRect(50, 64, 28, 8);
+      for (const x of [50, 61, 72]) ctx.fillRect(x, 50, 6, 16);
     }
-    ctx.fillStyle = 'rgba(90,70,40,0.2)';
-    for (let x = 0; x < 128; x += 16) ctx.fillRect(x, 0, 1, 128);
-    ctx.fillStyle = 'rgba(90,70,40,0.16)';
-    ctx.fillRect(0, 40, 128, 1.5);
-    ctx.fillRect(0, 72, 128, 1.5);
-    const shade = ctx.createLinearGradient(0, 0, 0, 128);
-    shade.addColorStop(0, 'rgba(60,40,20,0.14)');
-    shade.addColorStop(0.25, 'rgba(60,40,20,0)');
-    shade.addColorStop(1, 'rgba(60,40,20,0.1)');
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, 0, 128, 128);
   });
 }
 
@@ -547,12 +587,13 @@ function flagTexture(kind) {
 // ---------- delte materialer ----------
 
 const MAT = {
-  spar: new THREE.MeshStandardMaterial({ color: 0x5a3f28, roughness: 0.8 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x2c1f15, roughness: 0.85 }),
-  crate: new THREE.MeshStandardMaterial({ color: 0x9a7448, roughness: 0.9 }),
-  iron: new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.45, metalness: 0.7 }),
-  gold: new THREE.MeshStandardMaterial({ color: 0xdcaa2e, roughness: 0.35, metalness: 0.85 }),
-  rope: new THREE.LineBasicMaterial({ color: 0x1c140d, transparent: true, opacity: 0.8 }),
+  spar: toon({ color: 0x8a4a2c }),
+  dark: toon({ color: 0x6a3428 }),
+  crate: toon({ color: 0xc87a3e }),
+  iron: toon({ color: 0x33293f }),
+  gold: toon({ color: 0xffc23a, emissive: 0x3a1c00 }),
+  nest: toon({ color: 0xc87a3e, side: THREE.DoubleSide }),
+  rope: new THREE.LineBasicMaterial({ color: 0x2b1f38 }),
   glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc860).multiplyScalar(2.4) }),
 };
 
@@ -566,7 +607,7 @@ const MASTS = [
 export function buildShip(kind, color, lv) {
   const style = STYLE[kind] || STYLE.p;
   const trim = kind === 'p' ? color : style.trim;
-  const st = shipStats(lv);
+  const st = shipStats(lv, kind);
   const upper = Math.min(st.cannons, MAX_GUNS_PER_DECK);
   const lower = st.cannons - upper;
   // Hvert seilnivå gir høyere master og tydelig bredere rær og seil.
@@ -596,17 +637,16 @@ export function buildShip(kind, color, lv) {
   };
 
   // ----- skrog, akterspeil, dekk og skott -----
-  const hullMat = own(new THREE.MeshStandardMaterial({ map: hullTexture(kind, trim, upper, lower), roughness: 0.78, side: THREE.DoubleSide }));
+  const hullMat = own(toon({ map: hullTexture(kind, trim, upper, lower), side: THREE.DoubleSide }));
   add(hullGeometry(), hullMat);
   add(
     transomGeometry(),
     own(
-      new THREE.MeshStandardMaterial({
+      toon({
         map: transomTexture(kind, trim, false),
         emissiveMap: transomTexture(kind, trim, true),
         emissive: 0xffffff,
         emissiveIntensity: 1.6,
-        roughness: 0.8,
         side: THREE.DoubleSide,
       }),
     ),
@@ -618,7 +658,7 @@ export function buildShip(kind, color, lv) {
       deckGeometry(Q_END + EPS, F_START - EPS, DECK.waist),
       deckGeometry(F_START + EPS, 1, DECK.fore),
     ]),
-    own(new THREE.MeshStandardMaterial({ map: plankTexture(), roughness: 0.9 })),
+    own(toon({ map: plankTexture() })),
     false,
   );
   add(
@@ -627,12 +667,11 @@ export function buildShip(kind, color, lv) {
       bulkheadGeometry(F_START, DECK.waist(F_START) - 0.05, DECK.fore(F_START)),
     ]),
     own(
-      new THREE.MeshStandardMaterial({
+      toon({
         map: wallTexture(kind, false),
         emissiveMap: wallTexture(kind, true),
         emissive: 0xffffff,
         emissiveIntensity: 1.4,
-        roughness: 0.85,
         side: THREE.DoubleSide,
       }),
     ),
@@ -661,12 +700,13 @@ export function buildShip(kind, color, lv) {
     }
   }
   const waist = DECK.waist(Q_END);
+  const climb = DECK.quarter(Q_END) - waist;
   for (const sx of [-1, 1]) {
-    for (let i = 0; i < 5; i++) {
-      dark.push(new THREE.BoxGeometry(0.8, 0.1, 0.3).translate(sx * 1.75, waist + 0.28 * (i + 1), zOf(Q_END) + 1.35 - i * 0.3));
+    for (let i = 0; i < 7; i++) {
+      dark.push(new THREE.BoxGeometry(0.8, 0.1, 0.3).translate(sx * 1.75, waist + (climb / 7) * (i + 0.9), zOf(Q_END) + 1.6 - i * 0.24));
     }
     for (const dx of [-0.42, 0.42]) {
-      dark.push(spar([sx * 1.75 + dx, waist + 0.1, zOf(Q_END) + 1.5], [sx * 1.75 + dx, waist + 1.5, zOf(Q_END) + 0.05], 0.05));
+      dark.push(spar([sx * 1.75 + dx, waist + 0.1, zOf(Q_END) + 1.75], [sx * 1.75 + dx, waist + climb, zOf(Q_END) + 0.05], 0.05));
     }
   }
   const hatchZ = 2.0;
@@ -701,10 +741,12 @@ export function buildShip(kind, color, lv) {
   const ropes = [];
   const rope = (a, b) => ropes.push(...a, ...b);
   const sails = [];
-  const plain = own(sailMaterial(sailTexture(style.sail, null)));
-  const striped = kind === 'p' ? own(sailMaterial(sailTexture(style.sail, trim))) : plain;
-  const marked = kind === 'm' ? plain : own(sailMaterial(sailTexture(style.sail, null, kind)));
+  // Piratenes seil har spillerens farge, mørknet mot lilla.
+  const cloth = style.sail ?? new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38).getHex();
+  const plain = own(sailMaterial(sailTexture(cloth)));
+  const marked = kind === 'm' ? plain : own(sailMaterial(sailTexture(cloth, kind)));
   const heads = []; // mastetopper, til stag og flagg
+  const nests = []; // utkikkstønner
   masts.forEach((m, mi) => {
     const base = deckAt(m.z);
     const top = base + m.h;
@@ -712,12 +754,13 @@ export function buildShip(kind, color, lv) {
     spars.push(spar([0, base - 0.2, m.z], [0, base + m.h * 0.56, m.z], 0.27, 0.2, 10));
     spars.push(spar([0, base + m.h * 0.46, m.z + 0.2], [0, top, m.z + 0.2], 0.17, 0.07, 8));
     spars.push(new THREE.CylinderGeometry(0.78, 0.62, 0.14, 12).translate(0, fighting, m.z + 0.1)); // mers
-    spars.push(new THREE.TorusGeometry(0.78, 0.05, 5, 14).rotateX(Math.PI / 2).translate(0, fighting + 0.42, m.z + 0.1));
+    nests.push(new THREE.CylinderGeometry(1.08, 0.74, 0.85, 9, 1, true).translate(0, fighting + 0.42, m.z + 0.1));
+    nests.push(new THREE.TorusGeometry(1.08, 0.09, 4, 9).rotateX(Math.PI / 2).translate(0, fighting + 0.86, m.z + 0.1));
     heads.push([0, top, m.z + 0.2]);
     m.sails.forEach(([y0, y1, wTop, wBot], i) => {
       const zs = m.z + 0.42;
       spars.push(spar([-wTop / 2 - 0.45, base + y1, zs - 0.08], [wTop / 2 + 0.45, base + y1, zs - 0.08], 0.085, 0.085, 6));
-      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), mi === 1 && i === 0 ? marked : i === 1 ? striped : plain);
+      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), (mi === 1 && i < 2) || mi === 2 ? marked : plain);
       mesh.position.set(0, base + (y0 + y1) / 2 - 0.08, zs);
       sails.push(mesh);
       // Braser fra rånokkene ned mot rekka
@@ -747,12 +790,13 @@ export function buildShip(kind, color, lv) {
 
   // Baugspryd med klyverbom
   const sprit0 = [0, DECK.fore(0.9) + 0.25, zOf(0.9)];
-  const sprit1 = [0, 4.75, 13.6];
+  const sprit1 = [0, 6.4, 13.2];
+  const onSprit = (z) => lerp(sprit0[1], sprit1[1], (z - sprit0[2]) / (sprit1[2] - sprit0[2]));
   spars.push(spar(sprit0, sprit1, 0.2, 0.08, 8));
   const [foreHead, mainHead, mizzenHead] = heads;
   const foreTopY = deckAt(masts[0].z) + masts[0].h * 0.5;
   rope(foreHead, sprit1);
-  rope([0, foreTopY, 4.5], [0, 4.2, 10.8]);
+  rope([0, foreTopY, 4.5], [0, onSprit(10.8), 10.8]);
   rope(mainHead, [0, foreTopY, 4.5]);
   rope(mizzenHead, [0, deckAt(masts[1].z) + masts[1].h * 0.5, -0.2]);
   rope(sprit1, [0, 0.9, zOf(0.97)]); // vaterstag
@@ -770,19 +814,21 @@ export function buildShip(kind, color, lv) {
   // Fregatten og galeonen fører blindseil på en rå under baugsprydet.
   if (st.cls) {
     const w = 4.6 * wide;
-    spars.push(spar([-w / 2 - 0.3, 3.75, 10.2], [w / 2 + 0.3, 3.75, 10.2], 0.08, 0.08, 6));
+    const blindY = onSprit(10.2) - 0.15;
+    spars.push(spar([-w / 2 - 0.3, blindY, 10.2], [w / 2 + 0.3, blindY, 10.2], 0.08, 0.08, 6));
     const blind = add(squareSail(w, w * 0.9, 2.3, 0.9), plain);
-    blind.position.set(0, 2.55, 10.3);
+    blind.position.set(0, blindY - 1.2, 10.3);
     sails.push(blind);
-    for (const sx of [-1, 1]) rope([sx * (w / 2 + 0.3), 3.75, 10.2], [0, DECK.fore(0.9) + 0.6, zOf(0.9)]);
+    for (const sx of [-1, 1]) rope([sx * (w / 2 + 0.3), blindY, 10.2], [0, DECK.fore(0.9) + 0.6, zOf(0.9)]);
   }
   add(mergeGeometries(spars.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.spar);
+  add(mergeGeometries(nests.map((g) => g.toNonIndexed())), MAT.nest);
 
   add(
     mergeGeometries([
       quadSail(boom0, boom1, gaff0, gaff1, 0.5),
-      triSail([0, 4.6, 13.2], [0, foreHead[1] - 1.2, foreHead[2] + 0.15], [0.3, 4.3, 7.4], 0.7),
-      triSail([0, 4.15, 10.6], [0, foreTopY + 0.6, 4.75], [0.3, 4.0, 5.9], 0.6),
+      triSail([0, onSprit(12.9), 12.9], [0, foreHead[1] - 1.2, foreHead[2] + 0.15], [0.3, 4.3, 7.4], 0.7),
+      triSail([0, onSprit(10.6), 10.6], [0, foreTopY + 0.6, 4.75], [0.3, 4.0, 5.9], 0.6),
     ]),
     plain,
   );
@@ -795,11 +841,23 @@ export function buildShip(kind, color, lv) {
   // ----- forgylling og lys: gallionsfigur, akterlanterner -----
   const gold = [new THREE.SphereGeometry(0.2, 8, 6).scale(0.8, 1.5, 1.1).translate(0, railY(1) - 0.75, zOf(1) + rake(1, 0.8) + 0.12)];
   const glow = [];
-  for (const x of [-1.25, 0, 1.25]) {
-    gold.push(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 5).translate(x, sternTop + 0.42, sternZ - 0.1));
-    gold.push(new THREE.ConeGeometry(0.22, 0.2, 6).translate(x, sternTop + 1.06, sternZ - 0.1));
-    glow.push(new THREE.CylinderGeometry(0.16, 0.12, 0.32, 6).translate(x, sternTop + 0.82, sternZ - 0.1));
+  for (const [x, k] of [[-1.35, 1.1], [0, 1.9], [1.35, 1.1]]) {
+    const put = (g, y) => g.scale(k, k, k).translate(x, sternTop + y * k, sternZ - 0.1);
+    gold.push(put(new THREE.CylinderGeometry(0.05, 0.05, 0.6, 5), 0.36));
+    gold.push(put(new THREE.ConeGeometry(0.27, 0.26, 6), 1.13));
+    glow.push(put(new THREE.CylinderGeometry(0.2, 0.15, 0.4, 6), 0.82));
   }
+  // Karnapper med vinduer på hver side av akterkastellet
+  const bays = [];
+  for (const sx of [-1, 1]) {
+    const z = -6.3;
+    const x = sx * (hullX(tOf(z), 3) + 0.12);
+    bays.push(new THREE.BoxGeometry(0.75, 1.1, 1.9).translate(x, 3, z));
+    bays.push(new THREE.CylinderGeometry(0.1, 0.55, 0.6, 4).rotateY(Math.PI / 4).scale(1, 1, 2.1).translate(x, 3.85, z));
+    bays.push(new THREE.CylinderGeometry(0.5, 0.1, 0.6, 4).rotateY(Math.PI / 4).scale(0.9, 1, 2.2).translate(x, 2.15, z));
+    for (const dz of [-0.6, 0, 0.6]) glow.push(new THREE.BoxGeometry(0.06, 0.62, 0.38).translate(x + sx * 0.38, 3.05, z + dz));
+  }
+  add(mergeGeometries(bays.map((g) => g.toNonIndexed())), MAT.crate);
   for (const h of heads) gold.push(new THREE.SphereGeometry(0.17, 8, 6).translate(h[0], h[1] + 0.1, h[2])); // masteknapper
   if (st.cls) {
     // Større skuter har forgylt list rundt hekken og en skikkelig gallionsfigur under baugsprydet.
@@ -814,7 +872,17 @@ export function buildShip(kind, color, lv) {
     }
   }
   add(mergeGeometries(gold.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.gold);
-  add(mergeGeometries(glow), MAT.glow, false);
+  add(mergeGeometries(glow.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.glow, false);
+
+  // Lasten på gulltransporten: hauger av gull midtskips og på akterdekket.
+  if (kind === 'g') {
+    const pile = [];
+    for (const [x, z, r] of [[1.1, 1.2, 1], [-1.2, 2.2, 1.1], [0.9, -1.9, 0.9], [-1, -1.4, 0.8], [1, -6.6, 0.8], [-1, -7, 0.7], [0, 3.1, 0.9]]) {
+      pile.push(new THREE.ConeGeometry(r, r * 1.1, 7).translate(x, deckAt(z) + r * 0.5, z));
+      pile.push(new THREE.IcosahedronGeometry(r * 0.3, 0).translate(x + r * 0.7, deckAt(z) + r * 0.25, z + 0.3));
+    }
+    add(mergeGeometries(pile.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.gold);
+  }
 
   // ----- kanoner: løp ut gjennom portene, lavett på dekk -----
   const guns = [];
@@ -883,17 +951,22 @@ export function buildShip(kind, color, lv) {
   }
 
   // ----- flagg: i stortoppen og på flaggstang akter, vimpel på fortoppen -----
-  const flagMat = own(new THREE.MeshStandardMaterial({ map: flagTexture(kind), roughness: 0.9, side: THREE.DoubleSide }));
+  const flagMat = own(toon({ map: flagTexture(kind), side: THREE.DoubleSide }));
   const flag = add(new THREE.PlaneGeometry(2.8, 1.75, 6, 1).translate(1.4, 0, 0), flagMat, false);
   flag.position.set(0, mainHead[1] - 0.95, mainHead[2]);
   const staffTop = [0, sternTop + 3.6, sternZ - 0.9];
   add(spar([0, sternTop, sternZ - 0.05], staffTop, 0.06, 0.04, 6), MAT.spar);
   const ensign = add(new THREE.PlaneGeometry(2.6, 1.6, 6, 1).translate(1.3, 0, 0), flagMat, false);
   ensign.position.set(0, staffTop[1] - 0.9, staffTop[2] + 0.2);
-  const pennantGeo = new THREE.BufferGeometry();
-  pennantGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.32, 0, 0, -0.32, 0, 3.6, 0, 0], 3));
+  // Lange bånd som bukter seg og smalner av mot spissen.
+  const pennantGeo = new THREE.PlaneGeometry(6.4, 1, 14, 1).translate(3.2, 0, 0);
+  const pp = pennantGeo.attributes.position;
+  for (let i = 0; i < pp.count; i++) {
+    const k = pp.getX(i) / 6.4;
+    pp.setXYZ(i, pp.getX(i), pp.getY(i) * 0.8 * (1 - k * 0.8) - k * k * 1.2 + Math.sin(k * 9) * 0.4 * k, Math.sin(k * 7) * 0.6 * k);
+  }
   pennantGeo.computeVertexNormals();
-  const pennant = add(pennantGeo, own(new THREE.MeshStandardMaterial({ color: trim, roughness: 0.9, side: THREE.DoubleSide })), false);
+  const pennant = add(pennantGeo, own(toon({ color: trim, side: THREE.DoubleSide })), false);
   pennant.position.set(0, foreHead[1] - 0.4, foreHead[2]);
   const pennant2 = add(pennantGeo, pennant.material, false);
   pennant2.position.set(0, mizzenHead[1] - 0.4, mizzenHead[2]);
@@ -908,13 +981,13 @@ export function buildShip(kind, color, lv) {
     // Lyser opp skrog og seil et øyeblikk når skipet blir truffet (k fra 0 til 1).
     flash(k) {
       hullMat.emissive.setRGB(k, k * 0.8, k * 0.65);
-      plain.emissiveIntensity = striped.emissiveIntensity = marked.emissiveIntensity = 0.14 + k * 0.7;
+      plain.emissiveIntensity = marked.emissiveIntensity = SAIL_GLOW + k * 0.7;
     },
     // 0 er helt, 1 har kulehull i seilene, 2 har seilene i filler.
     setDamage(level) {
       if (level === damage) return;
       damage = level;
-      for (const m of new Set([plain, striped, marked])) {
+      for (const m of new Set([plain, marked])) {
         m.alphaMap = level ? tornTexture(level) : null;
         m.alphaTest = level ? 0.5 : 0;
         m.needsUpdate = true;
@@ -927,13 +1000,13 @@ export function buildShip(kind, color, lv) {
 }
 
 // Litt eget lys i duken etterligner sollys som skinner gjennom seilet.
+const SAIL_GLOW = 0.55;
 function sailMaterial(map) {
-  return new THREE.MeshStandardMaterial({
+  return toon({
     map,
     emissiveMap: map,
     emissive: 0xffffff,
-    emissiveIntensity: 0.14,
-    roughness: 1,
+    emissiveIntensity: SAIL_GLOW,
     side: THREE.DoubleSide,
   });
 }
