@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, UPGRADES, UPGRADE_KEYS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, levelCap, cannonRange, windFactor, makeIslands } from '../shared.js';
+import { WORLD, UPGRADES, GUNS, AMMO, MAX_AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, levelCap, cannonRange, windFactor, makeIslands, savedArms, gunOffset } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -10,11 +10,12 @@ import { drawChart, drawRoll } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
-import { STORY, CAST, ENDINGS, LAST_WORDS, SINKING, SINKING_LATE, TROPHIES, hasTrophy, storyStep } from '../story.js';
+import { STORY, CAST, ENDINGS, LAST_WORDS, SINKING, SINKING_LATE, TROPHIES, trophies, hasTrophy, storyStep } from '../story.js';
 import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 import { createSolo, loadSave, clearSave } from './solo.js';
+import { drawLogo } from './logo.js';
 
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
 const $ = (id) => document.getElementById(id);
@@ -78,6 +79,15 @@ const chestTrimGeo = mergeGeometries(
 );
 const ballGeo = new THREE.SphereGeometry(0.42, 10, 8);
 const ballMat = toon({ color: 0x15151a });
+// Hver kuletype ser ut som det den er: to kuler med kjetting, en glo, en sverm med hagl og en granat med lunte.
+const sphere = (r, x = 0, y = 0, z = 0) => new THREE.SphereGeometry(r, 8, 6).translate(x, y, z);
+const BALLS = [
+  [ballGeo, ballMat],
+  [mergeGeometries([sphere(0.42, -1), sphere(0.42, 1), new THREE.BoxGeometry(1.8, 0.16, 0.16).toNonIndexed()].map((g) => (g.index ? g.toNonIndexed() : g))), toon({ color: 0x59616c })],
+  [new THREE.SphereGeometry(0.55, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff8a2a })],
+  [mergeGeometries([[0, 0, 0], [0.6, 0.3, 0], [-0.5, 0.4, 0.3], [0.2, -0.5, -0.4], [-0.3, -0.3, 0.6]].map((o) => sphere(0.22, ...o))), toon({ color: 0x3a3a40 })],
+  [new THREE.SphereGeometry(0.62, 10, 8), toon({ color: 0x3a1512, emissive: 0x4a0a00 })],
+];
 
 const canvasTex = (paint) => {
   const cv = document.createElement('canvas');
@@ -160,6 +170,17 @@ const aim = aimMat.map((m) => {
   return mesh;
 });
 
+// Ringen morterne siktes med, én på hver side.
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd34f, transparent: true, opacity: 0.8, depthTest: false, fog: false });
+const rings = [0, 1].map(() => {
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(LOB_BLAST - 1, LOB_BLAST, 28).rotateX(-Math.PI / 2), ringMat);
+  mesh.add(new THREE.Mesh(new THREE.CircleGeometry(0.9, 8).rotateX(-Math.PI / 2), ringMat));
+  mesh.renderOrder = mesh.children[0].renderOrder = 5;
+  mesh.visible = false;
+  scene.add(mesh);
+  return mesh;
+});
+
 // ---------- tilstand ----------
 
 const state = {
@@ -196,7 +217,12 @@ const offsets = []; // anslag på serverklokka fra de siste pakkene
 let drop = ''; // det som slippes bak skipet akkurat nå: 'keg' eller 'oil'
 let dropTimer = 0;
 const keys = new Set();
-const cam = { heading: 0, yaw: 0, pitch: 0.42, dist: 78, shake: 0 };
+// Tastene som skyter bredsider, og hvilke sider (babord, styrbord) de gjelder.
+const BROADSIDE = { KeyQ: [1, 0], KeyE: [0, 1], Space: [1, 1] };
+let aimStart = 0; // da skyteknappen ble trykket inn for å sikte med morterne
+let watchShot = 0; // siden kameraet følger en mortersalve til: 1 er babord, -1 styrbord
+let watchUntil = 0;
+const cam = { heading: 0, yaw: 0, turn: 0, pitch: 0.42, dist: 78, shake: 0 };
 let muted = false;
 
 // ---------- skip ----------
@@ -264,29 +290,33 @@ function placeOverlays(dt) {
   placeGuide();
 }
 
+// Så langt unna må kameraet stå for at bredsidene skal lande i bildet.
+const viewDist = (s) => Math.min(115, 40 + cannonRange(s.stats) * 0.75);
+
 function setMeta(m) {
   let s = state.ships.get(m.i);
   if (!s) {
     s = {
       id: m.i, buf: [], alive: false, sinking: -1, gone: false, x: 0, z: 0, rot: 0, speed: 0, hp: 1, label: makeLabel(), view: null, viewKey: '',
-      wake: 0, flap: Math.random() * 6, sail: 0, leanV: 0, steer: 0, slip: 0, accel: 0, prevX: 0, prevZ: 0, prevSpeed: 0, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0, burning: 0,
+      wake: 0, flap: Math.random() * 6, sail: 0, leanV: 0, steer: 0, slip: 0, accel: 0, prevX: 0, prevZ: 0, prevSpeed: 0, trail: [], head: null, lean: 0, roll: 0, pitch: 0, jolt: 0, joltV: 0, fill: 0.2, flash: 0, emit: 0, burning: 0, torn: 0, stun: 0,
     };
     state.ships.set(m.i, s);
   }
-  const bought = s.meta && m.l.some((v, i) => v > s.meta.l[i]);
+  const bought = s.meta && (m.l.some((v, i) => v > s.meta.l[i]) || m.u !== s.meta.u || m.am?.some((v, i) => v > s.meta.am[i]));
   const isNew = !s.meta;
   s.meta = m;
-  s.stats = shipStats(m.l, m.k);
+  const reach = s.stats ? cannonRange(s.stats) : 0;
+  s.stats = shipStats(m.l, m.k, m.u);
   if (isNew && m.k === 'g' && state.joined) {
     feed('The gold transport has been sighted!');
     sfx.bell();
   }
   // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
-  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}`;
+  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}`;
   if (key !== s.viewKey) {
     // Nye oppgraderinger synes på skipet, så modellen bygges på nytt.
     const old = s.view;
-    s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t); // «Better Half» ligner spillerens egen
+    s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u); // «Better Half» ligner spillerens egen
     s.viewKey = key;
     s.view.root.visible = false;
     scene.add(s.view.root);
@@ -299,7 +329,7 @@ function setMeta(m) {
   if (m.i === state.myId) {
     if (bought) sfx.buy();
     // Hold nedslagsfeltet for bredsidene innenfor bildet når rekkevidden øker.
-    cam.dist = Math.max(cam.dist, 40 + cannonRange(s.stats) * 0.75);
+    if (cannonRange(s.stats) > reach) cam.dist = Math.max(cam.dist, viewDist(s));
     updateShop();
   }
   boardDirty = true;
@@ -445,7 +475,7 @@ function updateShip(s, rt, t, dt) {
 
   // Skader synes: hull i seilene, røyk fra dekket, og brann når det står om livet.
   const frac = s.hp / s.stats.maxHp;
-  view.setDamage(frac < 0.3 ? 2 : frac < 0.6 ? 1 : 0);
+  view.setDamage(Math.max(frac < 0.3 ? 2 : frac < 0.6 ? 1 : 0, s.torn > 0.4 ? 2 : s.torn > 0.1 ? 1 : 0));
   if (s.flash > 0) view.flash((s.flash = Math.max(0, s.flash - dt * 4)));
   if (frac < 0.6 && (s.emit += dt) > (frac < 0.3 ? 0.07 : 0.17)) {
     s.emit = 0;
@@ -583,6 +613,25 @@ function removeBall(id) {
   if (!b) return;
   scene.remove(b.mesh);
   state.balls.delete(id);
+}
+
+function updateBalls(rt, t) {
+  for (const [id, b] of state.balls) {
+    const tau = rt - b.t0;
+    const x = b.x + b.vx * tau;
+    const y = b.y + b.vy * tau - 0.5 * GRAVITY * tau * tau;
+    const z = b.z + b.vz * tau;
+    if (y < waveHeight(x, z, t) - 0.3 || tau > 6) {
+      fx.splash(x, 0.2, z);
+      sfx.splash(x, z);
+      removeBall(id);
+      continue;
+    }
+    b.mesh.position.set(x, y, z);
+    if (b.kind === 1) b.mesh.rotation.set(tau * 5, tau * 17, 0); // kjettingen spinner
+    if (b.kind === 2) fx.fire(x, y, z);
+    else fx.trail(x, y, z);
+  }
 }
 
 // ---------- gull som fyker om bord ----------
@@ -912,11 +961,13 @@ function handleEvent(e, time, fresh) {
         state.reloadTime[i] = reload * 1000;
       }
       if (!fresh) break;
-      for (const [id, x, y, z, vx, vy, vz] of balls) {
-        const mesh = new THREE.Mesh(ballGeo, ballMat);
+      for (const [id, x, y, z, vx, vy, vz, kind] of balls) {
+        const mesh = new THREE.Mesh(...BALLS[kind]);
         mesh.castShadow = true;
+        const lob = vy > 20;
+        if (lob) mesh.scale.setScalar(1.7);
         scene.add(mesh);
-        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner });
+        state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner, kind, lob });
         const sp = Math.hypot(vx, vz);
         fx.muzzle(x, y - 0.6, z, vx / sp, vz / sp);
       }
@@ -927,11 +978,27 @@ function handleEvent(e, time, fresh) {
       if (owner === state.myId) cam.shake = Math.max(cam.shake, 0.5);
       break;
     }
+    case 'rl':
+      // Nye kanoner i bredsiden må lades.
+      if (e[1] !== state.myId) break;
+      for (const i of [0, 1]) {
+        state.reload[i] = performance.now() + e[2] * 1000;
+        state.reloadTime[i] = e[2] * 1000;
+      }
+      break;
     case 'h': {
-      const [, id, kind, x, y, z, victimId, dmg, by] = e; // `by` er eieren når skaden kom fra en krutttønne
+      const [, id, kind, x, y, z, victimId, dmg, by, ammo] = e; // `by` er den som skjøt eller eier krutttønna
       const ball = state.balls.get(id);
       removeBall(id);
       if (!fresh) break;
+      if (kind === 4) {
+        // En granat går av, i sjøen eller i et skip.
+        fx.explosion(x, y + 1, z);
+        fx.splash(x, 0.2, z);
+        fx.ring(x, z, victimId * 0.6); // her er feltet hvor stort området er
+        sfx.thud(x, z);
+        break;
+      }
       if (kind === 2) {
         fx.dust(x, y, z);
         sfx.thud(x, z);
@@ -947,7 +1014,8 @@ function handleEvent(e, time, fresh) {
       victim.flash = 1;
       const side = (x - victim.x) * Math.cos(victim.rot) - (z - victim.z) * Math.sin(victim.rot) > 0 ? 1 : -1;
       victim.joltV += side * (0.7 + dmg * 0.03);
-      showDamage(x, y, z, dmg, mine ? 'me' : (ball ? ball.owner : by) === state.myId ? 'mine' : '');
+      if (ammo === 2) fx.fire(x, y + 1, z);
+      showDamage(x, y, z, `${dmg}${{ 1: ' sails', 3: ' crew' }[ammo] || ''}`, mine ? 'me' : (ball ? ball.owner : by) === state.myId ? 'mine' : '');
       if (mine) hurtFlash(1.1);
       break;
     }
@@ -1086,6 +1154,7 @@ function playEvents(rt) {
 
 function onMessage(msg) {
   const now = performance.now() / 1000;
+  if (msg.t === 'init') clearTitle();
   if (msg.t === 'full') {
     $('status').textContent = 'The sea is full right now. Try again in a moment.';
   } else if (msg.t === 'init') {
@@ -1101,7 +1170,7 @@ function onMessage(msg) {
     state.joined = true;
     const mine = msg.ships.find((m) => m.i === msg.id);
     if (!solo && (mine.g || mine.l.some((v) => v))) feed('Welcome back! Your ship is just as you left it.');
-    cam.dist = 78;
+    cam.dist = Math.max(78, viewDist(myShip()));
     cam.pitch = 0.42;
     $('start').hidden = true;
     $('hud').hidden = false;
@@ -1115,12 +1184,14 @@ function onMessage(msg) {
     state.timeOffset = state.timeOffset === null || off > state.timeOffset ? off : Math.max(off, state.timeOffset - 0.03);
     state.windTarget = msg.w;
     const seen = new Set();
-    for (const [id, x, z, rot, speed, hp, aground, burning, th] of msg.s) {
+    for (const [id, x, z, rot, speed, hp, aground, burning, th, torn, stun] of msg.s) {
       if (id === state.myId) setAground(aground);
       const s = state.ships.get(id);
       if (!s) continue;
       seen.add(s);
       s.burning = burning;
+      s.torn = torn;
+      s.stun = stun;
       s.sail = th;
       s.buf.push([msg.time, x, z, rot, speed, hp]);
       if (s.buf.length > 60) s.buf.shift();
@@ -1226,11 +1297,25 @@ function hurtFlash(shake) {
   hurt.classList.add('on');
 }
 
-function sendInput() {
+// Morterne siktes ved å holde skyteknappen: ringen glir utover og tilbake igjen, og de skyter når den slippes.
+const AIM_SWEEP = 2.2; // sekunder fra nærmest til lengst unna
+function aimDistance(me) {
+  const far = Math.max(LOB_MIN, cannonRange(me.stats, me.meta.ld));
+  const k = ((performance.now() - aimStart) / 1000 / AIM_SWEEP) % 2;
+  return LOB_MIN + (far - LOB_MIN) * (k > 1 ? 2 - k : k);
+}
+const aimSides = () => {
+  const held = myShip()?.stats.lob && aimStart ? Object.keys(BROADSIDE).filter((c) => keys.has(c)) : [];
+  return [0, 1].map((i) => held.some((c) => BROADSIDE[c][i]));
+};
+
+// `shot` er en ferdig siktet mortersalve: [babord, styrbord, avstand].
+function sendInput(shot) {
   if (!state.joined || ws.readyState !== 1) return;
   const tu = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   const both = keys.has('Space');
-  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl: both || keys.has('KeyQ'), fr: both || keys.has('KeyE'), ff: keys.has('KeyR'), fb: keys.has('KeyF'), fm: drop === 'keg', fo: drop === 'oil' });
+  const [fl, fr, d] = shot || (myShip()?.stats.lob ? [false, false] : [both || keys.has('KeyQ'), both || keys.has('KeyE')]);
+  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl, fr, d, ff: keys.has('KeyR'), fb: keys.has('KeyF'), fm: drop === 'keg', fo: drop === 'oil' });
   if (msg !== lastInput) ws.send((lastInput = msg));
 }
 
@@ -1261,6 +1346,7 @@ function endDrop(tap) {
 }
 
 function pressKey(code) {
+  if (BROADSIDE[code] && !Object.keys(BROADSIDE).some((c) => keys.has(c))) aimStart = performance.now();
   keys.add(code);
   if (code === 'KeyG') startDrop();
   sendInput();
@@ -1268,11 +1354,20 @@ function pressKey(code) {
 function releaseKey(code) {
   if (!keys.delete(code)) return;
   if (code === 'KeyG') endDrop(true);
+  const me = myShip();
+  if (BROADSIDE[code] && me?.stats.lob && aimStart) sendInput([...BROADSIDE[code].map(Boolean), Math.round(aimDistance(me))]);
   sendInput();
 }
 
-function buy(i) {
-  if (state.joined && ws.readyState === 1) ws.send(JSON.stringify({ t: 'buy', k: i }));
+// Kjøp i verftet ('buy', 'gun' og 'pack') og valg av kuler ('load').
+function order(t, k) {
+  if (state.joined && ws.readyState === 1) ws.send(JSON.stringify({ t, k }));
+}
+function loadAmmo(k) {
+  const m = myShip()?.meta;
+  if (!m || k === m.ld) return;
+  if (k && !m.am[k]) feed(`No ${AMMO[k].name.toLowerCase()} on board. Buy it in the shipyard`);
+  else order('load', k);
 }
 
 addEventListener('keydown', (e) => {
@@ -1284,19 +1379,21 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyT') cycleFollow();
   else if (e.code === 'KeyN') dropTask();
   else if (e.code === 'KeyP') openCrew();
+  else if (e.code === 'KeyH') openHelp();
   else if (e.code === 'KeyJ') $('talk').hidden ? openTalk() : skipTalk();
   else if (PICK_KEYS.includes(e.code)) pick(PICK_KEYS.indexOf(e.code));
   else if (e.code === 'Escape') {
     openShop(false);
     openCrew(false);
   }
-  else if (UPGRADE_CODES.includes(e.code)) buy(UPGRADE_CODES.indexOf(e.code));
+  else if (e.code === 'KeyB') openShop();
+  else if (/^Digit[1-5]$/.test(e.code)) loadAmmo(e.code[5] - 1);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   pressKey(e.code);
 });
 addEventListener('keyup', (e) => releaseKey(e.code));
 addEventListener('blur', () => {
-  keys.clear();
+  keys.clear(); // slippes uten å skyte
   endDrop(false);
   sendInput();
 });
@@ -1358,6 +1455,20 @@ function toggleSound() {
 }
 $('sound').addEventListener('click', toggleSound);
 
+// Hjelpen kan leses både på startsiden og midt i spillet.
+function openHelp(open = $('help').hidden) {
+  $('help').hidden = !open;
+}
+for (const id of ['howto', 'helpbtn', 'helpclose']) {
+  $(id).addEventListener('click', () => {
+    $(id).blur();
+    openHelp();
+  });
+}
+addEventListener('keydown', (e) => {
+  if (e.code === 'Escape') openHelp(false);
+});
+
 const showMusic = (on) => $('music').classList.toggle('off', !on);
 $('music').addEventListener('click', () => showMusic(toggleMusic()));
 
@@ -1411,6 +1522,7 @@ $('newship').addEventListener('click', () => {
     return;
   }
   clearSave();
+  clearTitle(); // skuta bak knappene skal også bli ny
   showSave();
 });
 
@@ -1451,15 +1563,79 @@ $('joinform').addEventListener('submit', (e) => {
 // ---------- HUD ----------
 
 let boardDirty = false;
-const UPGRADE_CODES = UPGRADE_KEYS.map((k) => (k >= '0' && k <= '9' ? `Digit${k}` : `Key${k}`));
-const shopRows = UPGRADES.map((up, i) => {
+// Verftet har tre faner: oppgraderinger, kanoner og kuler.
+const shopRow = (page, name, desc, click) => {
   const row = document.createElement('button');
-  row.className = i === SHIP ? 'up ship' : 'up';
-  row.innerHTML = `<kbd>${UPGRADE_KEYS[i]}</kbd><span><span class="name">${up.name}</span><small>${up.desc}</small><span class="pips">${'<i></i>'.repeat(up.costs.length)}</span></span><span class="cost"></span>`;
-  row.addEventListener('click', () => buy(i));
-  $('uplist').append(row);
+  row.type = 'button';
+  row.className = 'up';
+  row.innerHTML = '<span><span class="name"></span><span class="pips"></span><small></small></span><span class="cost"></span>';
+  row.querySelector('.name').textContent = name;
+  row.querySelector('small').textContent = desc;
+  row.addEventListener('click', () => {
+    row.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
+    click();
+  });
+  $(page).append(row);
+  return row;
+};
+const shopRows = UPGRADES.map((up, i) => {
+  const row = shopRow('uplist', up.name, up.desc, () => order('buy', i));
+  row.classList.toggle('ship', i === SHIP);
+  row.querySelector('.pips').innerHTML = '<i></i>'.repeat(up.costs.length);
   return row;
 });
+const gunRows = GUNS.map((g, k) => shopRow('gunlist', g.name, g.desc, () => order('gun', k)));
+const ammoRows = AMMO.map((a, k) => (k ? shopRow('ammolist', a.name, a.desc, () => order('pack', k)) : null));
+function showPage(page) {
+  for (const b of $('shoptabs').children) b.classList.toggle('on', b.dataset.page === page);
+  for (const id of ['uplist', 'gunlist', 'ammolist']) $(id).hidden = id !== page;
+}
+for (const b of $('shoptabs').children) {
+  b.addEventListener('click', () => {
+    b.blur();
+    showPage(b.dataset.page);
+  });
+}
+showPage('uplist');
+
+// Kulene om bord. Raden vises først når skuta har noe annet enn vanlige kuler.
+const ammoSlots = AMMO.map((a, k) => {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.title = `${a.name}: ${a.desc}`;
+  el.innerHTML = `<kbd>${k + 1}</kbd><i class="shot s${k}"></i><span>${a.short}</span><b></b>`;
+  el.addEventListener('click', () => {
+    el.blur();
+    loadAmmo(k);
+  });
+  $('ammo').append(el);
+  return el;
+});
+
+function updateArms(m) {
+  GUNS.forEach((g, k) => {
+    const row = gunRows[k];
+    const [on, owned] = [m.u === k, !!m.us[k]];
+    row.classList.toggle('can', !on && (owned || m.g >= g.cost));
+    row.classList.toggle('max', on || owned);
+    row.classList.toggle('on', on);
+    row.querySelector('.cost').textContent = on ? 'Equipped' : owned ? 'Equip' : g.cost;
+  });
+  AMMO.forEach((a, k) => {
+    ammoSlots[k].hidden = k > 0 && !m.am[k];
+    ammoSlots[k].classList.toggle('on', m.ld === k);
+    ammoSlots[k].querySelector('b').textContent = k ? m.am[k] : '';
+    if (!k) return;
+    const full = m.am[k] + a.pack > MAX_AMMO;
+    ammoRows[k].classList.toggle('can', !full && m.g >= a.cost);
+    ammoRows[k].querySelector('.name').textContent = `${a.name} ×${a.pack}`;
+    ammoRows[k].querySelector('.pips').textContent = m.am[k] ? `${m.am[k]} on board` : '';
+    ammoRows[k].querySelector('.cost').textContent = full ? 'FULL' : a.cost;
+  });
+  const any = m.am.some(Boolean);
+  $('ammo').hidden = !any;
+  document.body.classList.toggle('loads', any);
+}
 
 function updateShop() {
   const me = myShip();
@@ -1487,6 +1663,7 @@ function updateShop() {
     if (i === SHIP) row.querySelector('.name').textContent = cost === undefined ? SHIP_CLASSES[lv] : `Buy ${SHIP_CLASSES[lv + 1].toLowerCase()}`;
   });
   $('shopbtn').classList.toggle('can', any);
+  updateArms(me.meta);
 }
 
 // På små skjermer og berøringsskjermer er verftet et panel som åpnes med en knapp.
@@ -1494,8 +1671,11 @@ const smallScreen = matchMedia('(max-width: 1000px), (max-height: 720px)');
 const setCompact = () => document.body.classList.toggle('compact', touch || smallScreen.matches);
 smallScreen.addEventListener('change', setCompact);
 setCompact();
-function openShop(open = !document.body.classList.contains('shop')) {
-  document.body.classList.toggle('shop', open);
+// I store vinduer er verftet alltid framme, og B legger det vekk.
+function openShop(open) {
+  const b = document.body.classList;
+  if (b.contains('compact')) b.toggle('shop', open);
+  else if (open === undefined) b.toggle('shut');
 }
 $('shopbtn').addEventListener('click', () => openShop());
 $('shopclose').addEventListener('click', () => openShop(false));
@@ -1596,7 +1776,7 @@ function updateHud(now) {
   $('hp').firstElementChild.style.width = `${frac * 100}%`;
   $('hp').classList.toggle('low', frac < 0.35);
   $('hp').classList.toggle('burn', !!me.burning);
-  $('hptext').textContent = `${me.burning ? 'Brann!' : SHIP_CLASSES[me.stats.cls]} ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
+  $('hptext').textContent = `${me.burning ? 'Fire!' : me.torn >= 0.1 ? 'Torn sails' : me.stun >= 0.1 ? 'Crew hurt' : SHIP_CLASSES[me.stats.cls]} ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
   ['left', 'right', 'bow', 'aft', 'mine'].forEach((id, i) => {
     const k = clamp(1 - (state.reload[i] - now) / state.reloadTime[i], 0, 1);
     if (k >= 1 && !$(id).classList.contains('ready') && state.reload[i]) sfx.loaded(i === 0 ? 1 : i === 1 ? -1 : 0);
@@ -1622,8 +1802,8 @@ function updateHud(now) {
   // vinden, grønne er bidevind på hver side. Teksten sier farten og hva vinden gjør med den.
   const along = Math.cos(state.wind - me.rot);
   const factor = windFactor(me.rot, state.wind);
-  $('windarrow').style.transform = `rotate(${(cam.heading + cam.yaw - state.wind).toFixed(2)}rad)`;
-  $('windship').style.transform = `rotate(${(cam.heading + cam.yaw - me.rot).toFixed(2)}rad)`;
+  $('windarrow').style.transform = `rotate(${(cam.heading + cam.yaw + cam.turn - state.wind).toFixed(2)}rad)`;
+  $('windship').style.transform = `rotate(${(cam.heading + cam.yaw + cam.turn - me.rot).toFixed(2)}rad)`;
   $('windname').textContent = along > 0.92 ? 'Running' : along > 0.38 ? 'Broad reach' : along > -0.38 ? 'Beam reach' : along > -0.88 ? 'Close-hauled' : 'In irons';
   $('knots').textContent = `${Math.round(Math.abs(me.speed))} knots`;
   $('windpct').textContent = `${Math.round(factor * 100)}%`;
@@ -1834,7 +2014,95 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
 // ---------- hovedløkke ----------
 
 const focus = new THREE.Vector3();
-const titleIsland = islands.reduce((a, b) => (b.r > a.r ? b : a));
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ---------- startsiden ----------
+
+// Skuta di (eller en rustet galeon, om du ikke har noen) seiler rundt vulkanen på Skeleton Island og skyter seg
+// ut av klørne på marinen. Begge er ekte skip med ekte kuler, men de følger en fast bane.
+const [HERO, NAVY] = [-1, -2];
+const titleIsland = islands.find((o) => o.name === 'Skeleton Island');
+const TITLE_R = 132;
+const TITLE_SPEED = 9;
+let titleShots = []; // kuler som skal treffe: { id, at, target }
+let titleNext = null; // når neste bredside går av
+let titleTurn = HERO;
+let titleBall = -1;
+const paintLogo = { draw: null, at: 0 };
+drawLogo($('logo')).then((draw) => (paintLogo.draw = draw));
+
+function clearTitle() {
+  for (const id of [...state.balls.keys()]) removeBall(id);
+  for (const id of [HERO, NAVY]) if (state.ships.has(id)) removeShip(state.ships.get(id));
+  titleShots = [];
+  titleNext = null;
+}
+
+function titleFire(s, foe, t) {
+  const side = s.id === HERO ? 1 : -1; // marinen ligger på babord side av skuta di
+  const n = Math.min(s.stats.shots, 8);
+  const balls = [];
+  for (let i = 0; i < n; i++) {
+    const lz = gunOffset(i, n) * s.stats.size;
+    const x = s.x + Math.sin(s.rot) * lz + Math.cos(s.rot) * side * 3;
+    const z = s.z + Math.cos(s.rot) * lz - Math.sin(s.rot) * side * 3;
+    // Kula sikter dit fienden er når den kommer fram. Noen bommer: dine går for kort, og marinens går over
+    // skuta og slår ned i sjøen foran kameraet.
+    const hit = Math.random() < 0.6;
+    const over = !hit && side < 0;
+    const fly = over ? 1.4 : 0.75;
+    const reach = hit ? 0.95 : over ? rand(1.4, 1.8) : rand(0.6, 0.8);
+    const vx = ((foe.x + Math.sin(foe.rot) * (foe.speed * fly + lz) - x) * reach) / fly;
+    const vz = ((foe.z + Math.cos(foe.rot) * (foe.speed * fly + lz) - z) * reach) / fly;
+    const id = titleBall--;
+    balls.push([id, x, CANNON_Y, z, vx, (GRAVITY * fly) / 2 + (hit ? 1.5 : -1), vz, 0]);
+    if (hit) titleShots.push({ id, at: t + fly, target: foe.id });
+  }
+  handleEvent(['b', s.id, side, 0, balls], t, !document.hidden);
+}
+
+function updateTitle(t, dt, nowMs) {
+  if (paintLogo.draw && nowMs > paintLogo.at) {
+    paintLogo.at = calm.matches ? Infinity : nowMs + 66;
+    paintLogo.draw(t);
+  }
+  if (!state.ships.has(HERO)) {
+    const save = loadSave();
+    const show = { n: '', g: 0, s: 0 };
+    setMeta({ ...show, i: HERO, k: 'p', c: PLAYER_COLORS[0], l: save ? save.lv : [5, 5, 4, 5, 5, 5, 5, 0, 0, 2], t: save?.story ? trophies(save.story) : 0, u: savedArms(save).gun });
+    setMeta({ ...show, i: NAVY, k: 'n', c: 0, l: [2, 2, 2, 2, 2, 2, 0, 0, 0, 1], t: 0, u: 0 });
+  }
+  const hero = state.ships.get(HERO);
+  const navy = state.ships.get(NAVY);
+  const a = (t * TITLE_SPEED) / TITLE_R;
+  const sail = (s, at, radius, hp) => {
+    s.sail = 1;
+    s.buf = [[t, titleIsland.x + Math.sin(at) * radius, titleIsland.z + Math.cos(at) * radius, at + Math.PI / 2, (TITLE_SPEED * radius) / TITLE_R, hp * s.stats.maxHp]];
+    updateShip(s, t, t, dt);
+  };
+  sail(hero, a, TITLE_R + Math.sin(t * 0.23) * 3, 1);
+  sail(navy, a - 0.13 + Math.sin(t * 0.17) * 0.06, TITLE_R - 38 + Math.sin(t * 0.31) * 3, 0.5);
+  if (titleNext === null) titleNext = t + 1.5;
+  if (t > titleNext) {
+    titleFire(titleTurn === HERO ? hero : navy, titleTurn === HERO ? navy : hero, t);
+    titleTurn = titleTurn === HERO ? NAVY : HERO;
+    titleNext = t + (titleTurn === NAVY ? 2 : 3.2);
+  }
+  titleShots = titleShots.filter((shot) => {
+    if (t < shot.at) return true;
+    const b = state.balls.get(shot.id);
+    if (b) handleEvent(['h', shot.id, 1, b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, shot.target, 8, 0, 0], t, !document.hidden);
+    return false;
+  });
+  updateBalls(t, t);
+
+  // Kameraet ligger lavt på utsiden, skrått foran baugen, og ser inn over skuta mot marinen og vulkanen.
+  focus.set(hero.x, 9, hero.z);
+  cam.yaw = 0;
+  cam.heading = a + 0.62 + Math.sin(t * 0.09) * 0.3 - Math.PI;
+  cam.dist = 50 * (1 + 0.5 * (tall - 1));
+  cam.pitch = 0.17;
+}
 let last = performance.now();
 let mapTimer = 0;
 
@@ -1854,20 +2122,7 @@ renderer.setAnimationLoop(() => {
     state.wind = lerpAngle(state.wind, state.windTarget, 1 - Math.exp(-dt * 2));
     for (const s of state.ships.values()) updateShip(s, rt, t, dt);
 
-    for (const [id, b] of state.balls) {
-      const tau = rt - b.t0;
-      const x = b.x + b.vx * tau;
-      const y = b.y + b.vy * tau - 0.5 * GRAVITY * tau * tau;
-      const z = b.z + b.vz * tau;
-      if (y < waveHeight(x, z, t) - 0.3 || tau > 6) {
-        fx.splash(x, 0.2, z);
-        sfx.splash(x, z);
-        removeBall(id);
-        continue;
-      }
-      b.mesh.position.set(x, y, z);
-      fx.trail(x, y, z);
-    }
+    updateBalls(rt, t);
 
     // Oljeflekkene brenner til tiden er ute, med flammer og svart røyk som driver med vinden.
     for (let i = state.oil.length - 1; i >= 0; i--) {
@@ -1895,7 +2150,17 @@ renderer.setAnimationLoop(() => {
     if (me) {
       focus.set(me.x, 4, me.z);
       cam.heading = lerpAngle(cam.heading, me.rot, 1 - Math.exp(-dt * 2.2));
-      const range = cannonRange(me.stats);
+      const range = cannonRange(me.stats, me.meta.ld);
+      const aiming = aimSides();
+      rings.forEach((mesh, i) => {
+        mesh.visible = me.alive && aiming[i];
+        if (!mesh.visible) return;
+        const d = aimDistance(me) * (i === 0 ? 1 : -1);
+        const x = me.x + Math.cos(me.rot) * d;
+        const z = me.z - Math.sin(me.rot) * d;
+        mesh.position.set(x, waveHeight(x, z, t) + 0.6, z);
+        ringMat.opacity = state.reload[i] > nowMs ? 0.3 : 0.9;
+      });
       aim.forEach((mesh, i) => {
         const side = i === 0 ? 1 : -1;
         const x = me.x + Math.cos(me.rot) * side * range;
@@ -1927,11 +2192,7 @@ renderer.setAnimationLoop(() => {
     showBigMap(big);
     if (big && bigMap) drawMap(bigMap);
   } else {
-    // Startskjerm: kameraet sirkler rolig rundt den største øya.
-    focus.set(titleIsland.x, 6, titleIsland.z);
-    cam.heading = t * 0.05;
-    cam.dist = titleIsland.r * 2.6;
-    cam.pitch = 0.2;
+    updateTitle(t, dt, nowMs);
   }
 
   for (const c of state.coins.values()) {
@@ -1952,19 +2213,31 @@ renderer.setAnimationLoop(() => {
     m.glow.material.opacity = 0.6 + 0.4 * Math.sin(t * 5);
   }
 
-  const yaw = cam.heading + Math.PI + cam.yaw;
+  // Morterne når lenger ut til siden enn skjermen viser. Kameraet snur seg dit man sikter, og blir der til
+  // salven har landet.
+  const sides = aimSides();
+  if (sides[0] !== sides[1]) {
+    watchShot = sides[0] ? 1 : -1;
+    watchUntil = nowMs + LOB_TIME * 1000 + 300;
+  }
+  const captain = myShip();
+  const turn = captain && nowMs < watchUntil ? captain.rot + watchShot * 1.1 - cam.heading - cam.yaw : 0;
+  cam.turn = lerpAngle(cam.turn, turn, 1 - Math.exp(-dt * 5));
+  const yaw = cam.heading + Math.PI + cam.yaw + cam.turn;
   const dist = cam.dist * (state.joined ? tall : 1);
   const flat = Math.cos(cam.pitch) * dist;
   camera.position.set(focus.x + Math.sin(yaw) * flat, focus.y + Math.sin(cam.pitch) * dist, focus.z + Math.cos(yaw) * flat);
   camera.position.y = Math.max(camera.position.y, waveHeight(camera.position.x, camera.position.z, t) + 2.5);
   camera.lookAt(focus);
+  // På startsiden står skuta til høyre for logoen og knappene, eller midt mellom dem på høykant.
+  if (!state.joined && camera.aspect > 1) camera.rotateY(0.25 * Math.min(1.3, camera.aspect / 1.6));
   // Rystelser etter treff og egne bredsider.
   cam.shake = Math.max(0, cam.shake - dt * 3.5);
   camera.position.x += rand(-1, 1) * cam.shake;
   camera.position.y += rand(-1, 1) * cam.shake * 0.6;
   camera.position.z += rand(-1, 1) * cam.shake;
   camera.updateMatrixWorld();
-  const ahead = cam.heading + cam.yaw;
+  const ahead = cam.heading + cam.yaw + cam.turn;
   setListener(camera.position.x, camera.position.z, -Math.cos(ahead), Math.sin(ahead));
   placeOverlays(dt);
 

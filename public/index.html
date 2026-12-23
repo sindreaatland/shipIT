@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a1a2c">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Ship It!</title>
+<title>Half to the Sea</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+25&display=swap">
@@ -32,17 +32,16 @@
   [hidden] { display: none !important; }
   button, input { font: inherit; letter-spacing: inherit; }
 
-  /* Startskjerm */
-  #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(8, 20, 34, 0.45); }
-  #start .card { width: min(440px, 92vw); max-height: 96vh; max-height: 96dvh; overflow: auto; padding: 24px 28px 22px;
-    text-align: center; touch-action: pan-y; }
-  #start h1 { margin: 0; font-size: 92px; font-weight: 400; line-height: 0.9; color: var(--gold);
-    text-shadow: 0 5px 0 #7a4a12, 5px 10px 0 rgba(0, 0, 0, 0.45); }
-  #start p.tag { margin: 10px 0 18px; color: var(--muted); font-size: 20px; }
-  #start p.tip { margin: 12px 0 0; color: var(--muted); font-size: 17px; }
+  /* Startside: skutene seiler i bakgrunnen, logoen og knappene står til venstre (midtstilt på høykant). */
+  #start { position: fixed; inset: 0; background: linear-gradient(90deg, rgba(6, 18, 34, 0.8), rgba(6, 18, 34, 0.55) 30%, rgba(6, 18, 34, 0) 58%); }
+  #joinform { position: absolute; left: clamp(24px, 6vw, 110px); top: 50%; transform: translateY(-50%); width: clamp(330px, 34vw, 470px); }
+  #start h1 { margin: 0; }
+  #logo { display: block; width: 100%; image-rendering: crisp-edges; image-rendering: pixelated; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, 0.3)); }
+  #start p.tag { margin: 6px 0 20px; text-align: center; text-wrap: balance; font-size: 22px; text-shadow: 2px 2px 0 #05101c; }
   #start input { width: 100%; padding: 9px 12px; font-size: 24px; text-align: center; color: var(--text);
-    background: #0c2136; border: 2px solid var(--edge); border-radius: 0; outline: none; }
+    background: rgba(8, 24, 42, 0.88); border: 2px solid var(--edge); border-radius: 0; outline: none; }
   #start input:focus { border-color: var(--gold); }
+  #howto { display: block; margin: 0 auto; }
   .go { width: 100%; margin-top: 12px; padding: 9px; font-size: 28px; cursor: pointer; color: #2a1a05;
     background: var(--gold); border: 2px solid #fff0b0; border-radius: 0; box-shadow: 0 5px 0 #8a6217; }
   .go:hover { background: #ffd774; }
@@ -51,13 +50,23 @@
   #go { color: var(--text); background: #2b6a94; border-color: #9fd0ee; box-shadow: 0 5px 0 #173d57; }
   #go:hover { background: #3580b0; }
   #go:active { box-shadow: 0 2px 0 #173d57; }
-  #saved { margin: 10px 0 0; color: var(--muted); font-size: 17px; }
-  #newship { margin-left: 4px; padding: 0 8px; color: var(--text); cursor: pointer; background: #1b3a52;
-    border: 1px solid #3d6a88; border-radius: 0; }
+  #saved { margin: 10px 0 0; text-align: center; font-size: 17px; text-shadow: 1px 1px 0 #05101c; }
+  #newship, .link { padding: 0 8px; color: var(--text); cursor: pointer; background: #1b3a52; border: 1px solid #3d6a88; border-radius: 0; }
+  #newship { margin-left: 4px; }
+  .link { padding: 4px 14px; font-size: 20px; }
+  .link:hover { border-color: var(--gold); }
   #newship[data-sure] { color: #ffd9c9; border-color: var(--bad); }
   .keys.fingers, body.touch .keys { display: none; }
   body.touch .keys.fingers { display: grid; }
-  #status { min-height: 20px; margin-top: 12px; color: var(--bad); }
+  #status { min-height: 20px; margin: 12px 0 6px; text-align: center; color: var(--bad); text-shadow: 1px 1px 0 #05101c; }
+
+  /* Hjelpen: åpnes fra startsiden og med Help-knappen i spillet */
+  #help { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10; width: min(520px, calc(100% - 16px));
+    max-height: calc(100% - 16px); overflow: auto; padding: 0 20px 16px; background: #0c2136; touch-action: pan-y; }
+  #help header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 0 8px; background: #0c2136; }
+  #help h2 { margin: 0; font-size: 30px; font-weight: 400; color: var(--gold); }
+  #help .keys { margin-top: 4px; }
+  #help .tip { margin: 14px 0 0; padding-top: 10px; border-top: 2px solid var(--edge); color: var(--muted); }
   .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-top: 12px; text-align: left; color: var(--muted); }
   kbd { display: inline-block; min-width: 22px; padding: 0 6px; text-align: center; color: var(--text); font: inherit;
     font-size: 16px; background: #1b3a52; border: 1px solid #3d6a88; border-bottom-width: 3px; }
@@ -163,10 +172,14 @@
   #upgrades header { display: flex; align-items: baseline; gap: 10px; }
   #upgrades header h3 { flex: 1; }
   #shopgold, #shopclose, #shopbtn { display: none; }
-  .up { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; width: 100%; margin-top: 3px;
+  #shoptabs { display: flex; gap: 4px; margin-bottom: 5px; }
+  #shoptabs button { flex: 1; padding: 3px 4px; color: var(--muted); cursor: pointer; background: #0c2136; border: 2px solid var(--edge); border-radius: 0; }
+  #shoptabs button.on { color: #2a1a05; background: var(--gold); border-color: #fff0b0; }
+  body.shut:not(.compact) #upgrades { display: none; }
+  .up { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; width: 100%; margin-top: 3px;
     padding: 2px 8px 3px; text-align: left; color: var(--text); cursor: default; background: #0c2136;
     border: 2px solid transparent; border-radius: 0; opacity: 0.6; line-height: 1.05; }
-  .up > span:nth-child(2) { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; min-width: 0; }
+  .up > span:first-child { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; min-width: 0; }
   .up small { grid-column: 1 / -1; grid-row: 2; display: block; color: var(--muted); font-size: 14px; overflow: hidden;
     white-space: nowrap; text-overflow: ellipsis; }
   .up .pips { display: flex; gap: 2px; }
@@ -181,6 +194,11 @@
   .up.can .cost { color: var(--gold); }
   .up.can:hover { background: #3d3a1f; border-color: var(--gold); }
   .up.max { opacity: 0.85; }
+  .up.on { opacity: 1; }
+  .up.on .cost, .up.max.can .cost { font-size: 17px; }
+  .up.on .cost { color: var(--good); }
+  #ammolist .pips { font-size: 14px; color: var(--gold); }
+  #ammolist .name { white-space: nowrap; }
 
   /* Kartene er en kartrull: et ark mellom to ruller med trestokk i */
   .scroll { padding: var(--roll) var(--knob); line-height: 0; pointer-events: auto; filter: drop-shadow(3px 3px 0 rgba(5, 16, 28, 0.5)); }
@@ -224,6 +242,22 @@
   #guide span { position: absolute; left: -100px; top: 16px; width: 200px; text-align: center; font-size: 18px; line-height: 1;
     text-shadow: 2px 2px 0 #05101c, -1px -1px 0 #05101c, 1px -1px 0 #05101c, -1px 1px 0 #05101c; }
   #guide.pinned span { color: var(--gold); }
+
+  /* Kulene om bord, rett over styrepanelet */
+  #ammo { position: absolute; left: calc(50% - 30px); bottom: 84px; transform: translateX(-50%); display: flex; gap: 5px; pointer-events: auto; }
+  #ammo button { display: flex; align-items: center; gap: 6px; padding: 3px 9px 4px 6px; white-space: nowrap; color: var(--muted); cursor: pointer;
+    background: var(--panel); border: 2px solid var(--edge); border-radius: 0; touch-action: none; }
+  #ammo button.on { color: var(--text); border-color: var(--gold); background: #3d3a1f; }
+  #ammo b { font-weight: 400; color: var(--gold); font-variant-numeric: tabular-nums; }
+  #ammo b:empty { display: none; }
+  .shot { flex: none; position: relative; width: 12px; height: 12px; background: #8b95a5; box-shadow: inset -3px -3px 0 #4b5563; }
+  .shot.s1 { width: 20px; height: 10px; background: linear-gradient(90deg, #aab4c2 7px, transparent 7px 13px, #aab4c2 13px); box-shadow: none; }
+  .shot.s1::after { content: ""; position: absolute; left: 6px; top: 4px; width: 8px; height: 2px; background: #d5dee6; }
+  .shot.s2 { background: #ffd34f; box-shadow: inset -3px -3px 0 #ff7a2a; }
+  .shot.s3 { background: conic-gradient(#aab4c2 25%, transparent 0 50%, #aab4c2 0 75%, transparent 0) 0 0 / 6px 6px; box-shadow: none; }
+  .shot.s4 { background: #b5402e; box-shadow: inset -3px -3px 0 #5a1510; }
+  .shot.s4::after { content: ""; position: absolute; right: -2px; top: -4px; width: 4px; height: 4px; background: var(--gold); }
+  body.loads #talk { bottom: 128px; }
 
   /* Styrepanelet står midt mellom kartet og verftet. */
   #helm { position: absolute; left: calc(50% - 30px); bottom: 14px; transform: translateX(-50%); display: flex; gap: 14px;
@@ -336,8 +370,6 @@
     #minimap kbd { display: none; }
     #minimap .mapnames { font-size: 12px; --gap: 4px; }
 
-    #start h1 { font-size: 64px; }
-    #start .card { padding: 16px 20px 14px; }
     #dead h2 { font-size: 46px; }
   }
   @media (max-width: 720px) {
@@ -364,14 +396,17 @@
   body.compact #shopgold { display: block; color: var(--gold); }
   body.compact #shopclose { display: block; padding: 2px 12px; color: var(--text); cursor: pointer; background: #1b3a52;
     border: 1px solid #3d6a88; border-radius: 0; }
-  body.compact #uplist { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px; }
+  body.compact #upgrades [id$=list]:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px; }
   body.compact .up { margin: 0; padding: 4px 8px; }
   body.compact .up.ship { margin: 0; }
-  body.compact .up kbd { display: inline-block; }
   body.compact #talk { left: 8px; right: 8px; bottom: 118px; transform: none; width: auto; min-width: 0; max-width: 560px; margin: 0 auto; gap: 8px; padding: 7px 9px; }
+  body.compact.loads #talk { bottom: 158px; }
+  body.compact #ammo { left: 50%; bottom: 108px; font-size: 16px; }
+  body.compact #ammo span { display: none; }
   body.compact #talkface { width: 72px; height: 72px; }
   body.compact #talktext { font-size: 17px; }
-  body.compact.touch .up { grid-template-columns: 1fr auto; padding: 6px 8px; }
+  body.compact.touch .up { padding: 6px 8px; }
+  body.compact.touch #shoptabs button { padding: 8px 4px; }
 
   /* Berøringsskjerm: styrepanelet blir knapper langs bunnen. Venstre tommel styrer og fyrer til babord,
      høyre til styrbord, og seilene heises og reves i midten. */
@@ -402,27 +437,46 @@
   body.touch #sailmid { pointer-events: none; color: inherit; }
   body.touch #shopbtn { left: auto; right: 8px; bottom: 140px; transform: none; width: 76px; padding: 8px 0; }
   body.touch #minimap { --size: 104px; bottom: 140px; }
+  /* Mellom kartet og verftsknappen er det plass til kulene i to rader. */
+  body.touch #ammo { left: 120px; right: 92px; bottom: 140px; transform: none; flex-wrap: wrap; justify-content: center; }
+  body.touch #ammo button { min-width: 52px; min-height: 38px; justify-content: center; gap: 4px; padding: 3px 5px; }
   body.touch #talk { bottom: 264px; }
+  body.touch.loads #talk { bottom: 272px; }
   /* Telefonen på tvers: knappene i hjørnene, seil og verft i midten, kartet oppe til venstre. */
   @media (orientation: landscape) {
     body.touch #helm { grid-template: "left . . . . . . mine right" 56px "steerl . . bow sails aft . . steerr" 60px
       / 76px 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px 76px; }
+    body.touch #ammo { left: 172px; right: 172px; bottom: 122px; flex-wrap: nowrap; }
     body.touch #shopbtn { left: 50%; right: auto; bottom: 76px; transform: translateX(-50%); width: auto; padding: 6px 22px; }
     body.touch #wind { left: 166px; top: 8px; }
     body.touch #quests { left: 166px; top: 58px; }
     body.touch #minimap { --size: 96px; top: 92px; bottom: auto; }
-    body.touch #talk { left: auto; right: 8px; top: 44px; bottom: auto; width: 300px; }
+    body.touch #talk, body.touch.loads #talk { left: auto; right: 8px; top: 44px; bottom: auto; width: 300px; }
     body.touch #talk:has(button) { width: 400px; }
     body.touch #talkface { width: 48px; height: 48px; }
     body.touch #talkrole { display: none; }
     body.touch #feed { top: 8px; }
     body.touch #toggles { right: 166px; top: 8px; }
     body.touch.solo #toggles { right: 8px; }
-    body.touch #start .card { width: min(640px, 94vw); padding: 10px 20px; }
-    body.touch #start h1 { font-size: 48px; }
-    body.touch #start p.tag { margin: 4px 0 8px; }
-    body.touch #start p.tip { display: none; }
-    body.touch .go { margin-top: 8px; padding: 5px; }
+  }
+  @media (orientation: portrait) {
+    #start { background: linear-gradient(0deg, rgba(6, 18, 34, 0.85), rgba(6, 18, 34, 0.5) 34%, rgba(6, 18, 34, 0) 52%); }
+    #joinform { inset: 0; margin: auto; transform: none; width: min(440px, 100% - 40px); display: flex; flex-direction: column;
+      padding: calc(env(safe-area-inset-top, 0px) + 5vh) 0 calc(env(safe-area-inset-bottom, 0px) + 22px); }
+    #start p.tag { margin-bottom: auto; }
+  }
+  /* Telefonen på tvers: alt må få plass i lav høyde. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #joinform { left: calc(env(safe-area-inset-left, 0px) + 20px); width: 310px; }
+    #logo { width: auto; height: min(31vh, 150px); margin: 0 auto; }
+    #start p.tag { margin: 0 0 6px; font-size: 17px; }
+    #start input { padding: 4px; font-size: 20px; }
+    #start .go { margin-top: 7px; padding: 3px; font-size: 22px; }
+    #saved { margin-top: 7px; font-size: 13px; white-space: nowrap; }
+    #newship { margin-left: 0; padding: 0 5px; }
+    #status:empty { display: none; }
+    #status { margin: 6px 0 0; font-size: 15px; }
+    #howto { margin-top: 10px; padding: 1px 12px; font-size: 17px; }
   }
 </style>
 </head>
@@ -467,6 +521,7 @@
   <div id="board" class="panel"><h3 id="boardhead" title="Alliances (P)">Richest pirates<kbd>P</kbd></h3><ol id="boardlist"></ol></div>
   <div id="crew" class="panel" hidden><h3>Alliances<button id="crewclose" type="button">Close</button></h3><p id="crewhint"></p><div id="crewlist"></div></div>
   <div id="toggles">
+    <button id="helpbtn" type="button" title="How to play (H)">Help</button>
     <button id="music" type="button" title="Music on and off">Music</button>
     <button id="sound" type="button" title="Sound on and off (M)">Sound</button>
   </div>
@@ -476,8 +531,9 @@
 
   <button id="shopbtn" type="button">Shipyard</button>
   <div id="upgrades" class="panel">
-    <header><h3>Shipyard</h3><span id="shopgold"></span><button id="shopclose" type="button">Close</button></header>
-    <div id="uplist"></div>
+    <header><h3>Shipyard</h3><span id="shopgold"></span><button id="shopclose" type="button">Close</button><kbd title="Open and close the shipyard">B</kbd></header>
+    <div id="shoptabs"><button type="button" data-page="uplist">Upgrades</button><button type="button" data-page="gunlist">Cannons</button><button type="button" data-page="ammolist">Ammo</button></div>
+    <div id="uplist"></div><div id="gunlist"></div><div id="ammolist"></div>
   </div>
 
   <div id="minimap" class="scroll"><div class="paper"><canvas id="map" width="384" height="384"></canvas><div id="mapnames" class="mapnames"></div></div>
@@ -486,6 +542,7 @@
     <canvas class="roll" width="242" height="15" data-knob="11"></canvas><canvas class="roll low" width="242" height="15" data-knob="11"></canvas></div>
   <div id="guide" hidden><i></i><span></span></div>
 
+  <div id="ammo" hidden></div>
   <div id="helm" class="panel">
     <div id="left" class="side"><b>Fire</b><kbd>Q</kbd> Port<div class="bar"><div></div></div></div>
     <div id="bow" class="side chase" hidden><b>Fire</b><kbd>R</kbd> <span>Bow</span><div class="bar"><div></div></div></div>
@@ -507,42 +564,49 @@
 </div>
 
 <div id="start">
-  <form class="card panel" id="joinform">
-    <h1>Ship It!</h1>
+  <form id="joinform">
+    <h1 aria-label="Half to the Sea"><canvas id="logo" width="164" height="100"></canvas></h1>
     <p class="tag">Every time you sink, the Sea takes half</p>
     <input id="name" maxlength="16" placeholder="Your pirate name" autocomplete="off" spellcheck="false">
     <button id="solo" class="go" type="submit">Play solo</button>
     <p id="saved" hidden><span id="savedtext"></span> <button id="newship" type="button">New ship</button></p>
-    <button id="go" class="go" type="submit">Multiplayer</button>
+    <button id="go" class="go" type="submit">Sail with others</button>
     <div id="status"></div>
-    <div class="keys fingers">
-      <span>Arrows</span><span>Steer to port and starboard</span>
-      <span>Sails</span><span>Raise and lower the sails. Lower once more to go astern</span>
-      <span>Fire</span><span>Broadside to the side the button is on</span>
-      <span>Drop</span><span>Powder keg astern. Hold to pour burning oil</span>
-      <span>Shipyard</span><span>Open it and tap what you want to buy</span>
-      <span>Bottles</span><span>Sail over a message in a bottle for a quest</span>
-      <span>Map</span><span>Tap the map to see the whole sea</span>
-      <span>Camera</span><span>Drag to look around, pinch to zoom</span>
-    </div>
-    <div class="keys">
-      <span><kbd>W</kbd> <kbd>S</kbd></span><span>Raise and lower the sails. <kbd>S</kbd> once more goes astern</span>
-      <span><kbd>A</kbd> <kbd>D</kbd></span><span>Steer to port and starboard</span>
-      <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Fire a broadside to the left and right</span>
-      <span><kbd>Space</kbd></span><span>Fire both sides</span>
-      <span><kbd>R</kbd> <kbd>F</kbd></span><span>Chase guns ahead and astern (from 4 and 7 cannons per side)</span>
-      <span><kbd>G</kbd></span><span>Drop a powder keg astern. Hold to pour burning oil (sold in the shipyard)</span>
-      <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>B</kbd></span><span>Buy upgrades and a bigger ship with your gold</span>
-      <span><kbd>Tab</kbd></span><span>Hold for the big map</span>
-      <span><kbd>T</kbd></span><span>Choose which player the arrow points to</span>
-      <span><kbd>N</kbd></span><span>Drop the quest you found in a bottle, and fish up another</span>
-      <span><kbd>P</kbd></span><span>Alliances, and gold for other players</span>
-      <span><kbd>J</kbd></span><span>Read the last message again</span>
-      <span><kbd>M</kbd></span><span>Sound on and off</span>
-      <span>Mouse</span><span>Drag to look around, scroll to zoom</span>
-    </div>
-    <p class="tip">Straight into the wind you barely move, but at 45 degrees to it you go fastest. Zigzag your way up! Ram enemies with the bow: a stronger hull hits harder. If you run aground, back off.</p>
+    <button id="howto" class="link" type="button">How to play</button>
   </form>
+</div>
+
+<div id="help" class="panel" hidden>
+  <header><h2>How to play</h2><button id="helpclose" class="link" type="button">Close</button></header>
+  <div class="keys fingers">
+    <span>Arrows</span><span>Steer to port and starboard</span>
+    <span>Sails</span><span>Raise and lower the sails. Lower once more to go astern</span>
+    <span>Fire</span><span>Broadside to the side the button is on. With mortars, hold to aim</span>
+    <span>Drop</span><span>Powder keg astern. Hold to pour burning oil</span>
+    <span>Shipyard</span><span>Open it and tap what you want to buy</span>
+    <span>Bottles</span><span>Sail over a message in a bottle for a quest</span>
+    <span>Map</span><span>Tap the map to see the whole sea</span>
+    <span>Camera</span><span>Drag to look around, pinch to zoom</span>
+  </div>
+  <div class="keys">
+    <span><kbd>W</kbd> <kbd>S</kbd></span><span>Raise and lower the sails. <kbd>S</kbd> once more goes astern</span>
+    <span><kbd>A</kbd> <kbd>D</kbd></span><span>Steer to port and starboard</span>
+    <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Fire a broadside to the left and right. With mortars, hold to aim and let go to fire</span>
+    <span><kbd>Space</kbd></span><span>Fire both sides</span>
+    <span><kbd>R</kbd> <kbd>F</kbd></span><span>Chase guns ahead and astern (from 4 and 7 cannons per side)</span>
+    <span><kbd>G</kbd></span><span>Drop a powder keg astern. Hold to pour burning oil (sold in the shipyard)</span>
+    <span><kbd>1</kbd>–<kbd>5</kbd></span><span>Choose your shot: round, chain, fire, grape or shell</span>
+    <span><kbd>B</kbd></span><span>Open and close the shipyard, where you buy with a click</span>
+    <span><kbd>Tab</kbd></span><span>Hold for the big map</span>
+    <span><kbd>T</kbd></span><span>Choose which player the arrow points to</span>
+    <span><kbd>N</kbd></span><span>Drop the quest you found in a bottle, and fish up another</span>
+    <span><kbd>P</kbd></span><span>Alliances, and gold for other players</span>
+    <span><kbd>J</kbd></span><span>Read the last message again</span>
+    <span><kbd>M</kbd></span><span>Sound on and off</span>
+    <span><kbd>H</kbd></span><span>Open and close this help</span>
+    <span>Mouse</span><span>Drag to look around, scroll to zoom</span>
+  </div>
+  <p class="tip">Straight into the wind you barely move, but at 45 degrees to it you go fastest. Zigzag your way up! Ram enemies with the bow: a stronger hull hits harder. If you run aground, back off.</p>
 </div>
 
 <script type="module" src="/game.js"></script>

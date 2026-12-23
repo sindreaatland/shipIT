@@ -13,6 +13,14 @@ import {
   KEGS,
   OIL,
   OIL_TIME,
+  GUNS,
+  AMMO,
+  MAX_AMMO,
+  MAX_TORN,
+  LOB_MIN,
+  LOB_VY,
+  LOB_TIME,
+  LOB_BLAST,
   PLAYER_COLORS,
   MISSIONS,
   levelCap,
@@ -21,6 +29,7 @@ import {
   shipStats,
   windFactor,
   cannonRange,
+  savedArms,
   makeIslands,
   islandBlockRadius,
   coast,
@@ -70,6 +79,8 @@ const MINE_RELOAD = 1; // sekunder mellom hver tønne
 // hele sølet tar rundt 150, som to–tre tønnetreff, men oljen tar alle som seiler i den.
 const OIL_DPS = 25; // skade per sekund for skip som ligger i flammene
 const OIL_STEP = 3; // avstand mellom flekkene i sølet
+const MEND_SAILS = 0.012; // så mye av seilene mannskapet lapper per sekund, og tre ganger så fort utenfor kamp
+const MEND_CREW = 0.03; // så mye av mannskapet som er på beina igjen per sekund
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -237,6 +248,12 @@ export class Game {
       latchR: false,
       latchF: false,
       latchB: false,
+      aim: 0, // avstanden morterne er siktet inn på
+      torn: 0, // så mye av seilene som er revet i stykker av kjettinger
+      stun: 0, // så mye av mannskapet som er slått ut av hagl
+      fire: 0, // skade som gjenstår av brannen etter flammekuler
+      fireBy: 0,
+      ...savedArms(),
       dirty: true,
     };
     this.ships.set(s.id, s);
@@ -365,6 +382,8 @@ export class Game {
       if (i !== SHIP && !up.stock) lv[SHIP] = Math.max(lv[SHIP], lv[i] - (up.costs.length - top));
     });
     const s = this.makeShip('p', name, lv, color, this.safeSpot());
+    Object.assign(s, savedArms(saved));
+    s.st = shipStats(s.lv, 'p', s.gun);
     s.gold = whole(saved?.gold);
     s.score = whole(saved?.score ?? s.gold);
     s.uid = uid || `#${s.id}`;
@@ -380,7 +399,8 @@ export class Game {
     if (this.ships.delete(id)) this.events.push(['g', id]);
   }
 
-  setInput(id, th, tu, fl, fr, ff, fb, fm, fo) {
+  // `aim` er avstanden morterne skal treffe på.
+  setInput(id, th, tu, fl, fr, ff, fb, fm, fo, aim) {
     const s = this.ships.get(id);
     if (!s || s.kind !== 'p') return;
     s.input.th = clamp(Number(th) || 0, -1, 1);
@@ -392,6 +412,7 @@ export class Game {
     s.input.fb = !!fb;
     s.input.fm = !!fm;
     s.input.fo = !!fo;
+    if (fl || fr) s.aim = Number(aim) || 0;
     if (fm) s.latchM = true;
     if (fo) s.latchO = true;
     if (fl) s.latchL = true;
@@ -411,8 +432,41 @@ export class Game {
     if (idx === SHIP) s.lv = nextShip(s.lv);
     else s.lv[idx]++;
     const oldMax = s.st.maxHp;
-    s.st = shipStats(s.lv);
+    s.st = shipStats(s.lv, 'p', s.gun);
     s.hp += s.st.maxHp - oldMax;
+    s.dirty = true;
+  }
+
+  // Setter kanoner av typen `k` i bredsiden, og kjøper dem først om de ikke er kjøpt. Nye kanoner må lades.
+  setGun(id, k) {
+    const s = this.ships.get(id);
+    const gun = GUNS[k];
+    if (!s || s.kind !== 'p' || s.dead || !gun || k === s.gun) return;
+    if (!s.guns[k]) {
+      if (s.gold < gun.cost) return;
+      s.gold -= gun.cost;
+      s.guns[k] = true;
+    }
+    s.gun = k;
+    s.st = shipStats(s.lv, 'p', k);
+    s.reloadL = s.reloadR = s.st.reload;
+    s.dirty = true;
+    this.events.push(['rl', s.id, r2(s.st.reload)]);
+  }
+
+  buyAmmo(id, k) {
+    const s = this.ships.get(id);
+    const a = AMMO[k];
+    if (!s || s.kind !== 'p' || s.dead || !a?.pack || s.gold < a.cost || s.ammo[k] + a.pack > MAX_AMMO) return;
+    s.gold -= a.cost;
+    s.ammo[k] += a.pack;
+    s.dirty = true;
+  }
+
+  loadAmmo(id, k) {
+    const s = this.ships.get(id);
+    if (!s || s.kind !== 'p' || !AMMO[k] || k === s.load || (k && !s.ammo[k])) return;
+    s.load = k;
     s.dirty = true;
   }
 
@@ -616,7 +670,7 @@ export class Game {
     if (o.gold > 0) this.addGold(s, o.gold);
     else s.gold += o.gold || 0;
     s.story.picks = [...s.story.picks, o.flag];
-    if (o.repair) s.hp = s.st.maxHp;
+    if (o.repair) Object.assign(s, { hp: s.st.maxHp, torn: 0, stun: 0, fire: 0 });
     s.dirty = true;
     this.nextMission(s);
   }
@@ -664,6 +718,7 @@ export class Game {
   meta(s) {
     const m = { i: s.id, k: s.kind, n: s.name, c: s.color, l: s.lv, g: s.gold, s: s.score };
     if (s.kind === 'p') {
+      Object.assign(m, { u: s.gun, us: s.guns.map(Number), am: s.ammo, ld: s.load });
       m.t = trophies(s.story);
       // Hvem av dem som er på havet nå, skipet vil være alliert med.
       m.a = [...this.ships.values()].filter((o) => s.pals.has(o.uid)).map((o) => o.id);
@@ -726,6 +781,16 @@ export class Game {
         this.damage(s, this.fitDamage(s, OIL_DPS * dt, s.burnBy), s.burnBy);
         if (s.dead) continue;
       }
+      if (s.fire > 0) {
+        // Brannen fra flammekuler er verst med en gang og dør ut av seg selv.
+        const burn = Math.min(s.fire, (s.fire / 2.5 + 2) * dt);
+        s.fire -= burn;
+        this.damage(s, burn, s.fireBy);
+        if (s.dead) continue;
+      }
+      const calm = this.time - s.lastHit > s.st.regenDelay;
+      s.torn = Math.max(0, s.torn - MEND_SAILS * (calm ? 3 : 1) * dt);
+      s.stun = Math.max(0, s.stun - MEND_CREW * dt);
       if (s.hp < s.st.maxHp && this.time - s.lastHit > s.st.regenDelay) {
         s.hp = Math.min(s.st.maxHp, s.hp + s.st.regen * dt);
       }
@@ -748,7 +813,7 @@ export class Game {
   snapshot() {
     const s = [];
     for (const o of this.ships.values()) {
-      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground, this.time < o.burnUntil ? 1 : 0, r2(o.input.th)]);
+      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground, this.time < o.burnUntil || o.fire > 0 ? 1 : 0, r2(o.input.th), r1(o.torn), r1(o.stun)]);
     }
     const msg = { t: 's', time: Math.round(this.time * 1000) / 1000, w: r2(this.wind), s, e: this.events };
     this.events = [];
@@ -759,7 +824,8 @@ export class Game {
     const st = s.st;
     // Forover driver vinden skipet. Bakover går det sakte, med seilene bakket.
     const th = s.input.th;
-    let target = th >= 0 ? st.maxSpeed * th * windFactor(s.rot, this.wind) : st.maxSpeed * 0.35 * th;
+    const rig = 1 - 0.65 * s.torn; // revne seil gir mindre fart og biter dårligere i svingene
+    let target = th >= 0 ? st.maxSpeed * rig * th * windFactor(s.rot, this.wind) : st.maxSpeed * 0.35 * th;
     // På grunn står skipet fast og kommer bare løs samme vei som det kom.
     if (s.aground) target = s.aground > 0 ? Math.min(target, 0) : Math.max(target, 0);
     // Skipet er tungt: det glir lenge når seilene reves, men bremser hardere når seilene bakkes.
@@ -769,7 +835,7 @@ export class Game {
     const bite = s.aground ? 0 : 0.35 + 0.65 * Math.min(1, Math.abs(s.speed) / (st.maxSpeed * 0.5));
     // Dreiningen bygger seg opp og dør ut igjen, og i svingen vil skipet fortsette dit det var på vei: det
     // skrenser sidelengs til kjølen får tak. Store skuter skrenser lengst.
-    s.yaw = s.aground ? 0 : s.yaw + (s.input.tu * st.turn * bite - s.yaw) * (1 - Math.exp(-dt * 5));
+    s.yaw = s.aground ? 0 : s.yaw + (s.input.tu * st.turn * (0.4 + 0.6 * rig) * bite - s.yaw) * (1 - Math.exp(-dt * 5));
     const turn = s.yaw * dt;
     s.rot = wrap(s.rot + turn);
     const slip = s.slip * Math.cos(turn) - s.speed * Math.sin(turn);
@@ -883,35 +949,51 @@ export class Game {
 
   fire(s, side) {
     const st = s.st;
-    s[RELOAD[side]] = st.reload;
     const chase = Math.abs(side) === 2;
-    const n = side === 2 ? st.bow : side === -2 ? st.stern : st.cannons;
+    const gun = chase ? st.chase : st;
+    const reload = gun.reload * (1 + s.stun); // et skadet mannskap lader saktere
+    s[RELOAD[side]] = reload;
+    const n = side === 2 ? st.bow : side === -2 ? st.stern : st.shots;
+    const lob = !chase && st.lob;
     const dir = chase ? (side === 2 ? 0 : Math.PI) : side * (Math.PI / 2);
     const fx = Math.sin(s.rot);
     const fz = Math.cos(s.rot);
+    // Er det for få spesialkuler igjen til hele salven, lades resten av kanonene med vanlige kuler.
+    const kind = s.load;
+    const special = kind ? Math.min(n, s.ammo[kind]) : 0;
+    if (special) {
+      s.ammo[kind] -= special;
+      if (!s.ammo[kind]) s.load = 0;
+      s.dirty = true;
+    }
     const out = [];
     for (let i = 0; i < n; i++) {
       // Bredsidene står på rekke langs skroget, jaktkanonene side om side i baugen eller akter.
       const off = (chase ? Math.sign(side) * (SHIP_HALF_LEN + 0.5) : gunOffset(i, n)) * st.size;
       const lat = chase ? (i - (n - 1) / 2) * 1.4 : 0;
       const a = s.rot + dir + rand(-0.045, 0.045);
-      const v = st.ballSpeed * rand(0.95, 1.05);
+      const type = i < special ? kind : 0;
+      let v = gun.ballSpeed * (AMMO[type].range || 1) * rand(0.95, 1.05);
+      if (lob) v = ((clamp(s.aim, LOB_MIN, Math.max(LOB_MIN, cannonRange(st, type))) - 3) / LOB_TIME) * rand(0.97, 1.03);
       const b = {
         id: this.nextId++,
         owner: s.id,
-        dmg: st.damage,
+        dmg: gun.damage,
+        kind: type,
+        lob,
+        blast: Math.max(lob ? LOB_BLAST : 0, AMMO[type].blast || 0),
         age: 0,
         x: s.x + fx * off + fz * lat + Math.sin(a) * 3,
         y: CANNON_Y,
         z: s.z + fz * off - fx * lat + Math.cos(a) * 3,
         vx: Math.sin(a) * v,
-        vy: BALL_VY,
+        vy: lob ? LOB_VY : BALL_VY,
         vz: Math.cos(a) * v,
       };
       this.balls.push(b);
-      out.push([b.id, r1(b.x), b.y, r1(b.z), r1(b.vx), b.vy, r1(b.vz)]);
+      out.push([b.id, r1(b.x), b.y, r1(b.z), r1(b.vx), b.vy, r1(b.vz), type]);
     }
-    this.events.push(['b', s.id, side, r2(st.reload), out]);
+    this.events.push(['b', s.id, side, r2(reload), out]);
   }
 
   // ---------- krutttønner ----------
@@ -1002,16 +1084,62 @@ export class Game {
         b.age += h;
         gone = b.y < -0.5 || b.age > 5 || this.ballHit(b);
       }
-      if (gone) this.balls.splice(i, 1);
+      if (!gone) continue;
+      this.balls.splice(i, 1);
+      if (b.blast) this.explode(b);
     }
   }
 
-  ballHit(b) {
+  // Kan kula `b` skade skipet `s`?
+  harms(b, s) {
     const owner = this.ships.get(b.owner);
+    if (s.dead || s.id === b.owner || this.allied(b.owner, s.id)) return false;
+    return !owner || owner.kind === 'p' || s.kind === 'p'; // NPC-er skader ikke hverandre
+  }
+
+  // En kule treffer skipet `s`. `k` er hvor full treffen er, og `ball` er id-en til kula som forsvinner.
+  strike(s, b, k, ball) {
+    const a = AMMO[b.kind];
+    const full = this.fitDamage(s, b.dmg * k, b.owner);
+    const share = full / s.st.maxHp;
+    if (a.sails) s.torn = Math.min(MAX_TORN, s.torn + share * a.sails);
+    if (a.crew) s.stun = Math.min(1, s.stun + share * a.crew);
+    if (a.burn) {
+      s.fire += full * a.burn;
+      s.fireBy = b.owner;
+    }
+    const dmg = Math.max(1, Math.round(full * a.hull));
+    const [x, y, z] = ball ? [b.x, b.y, b.z] : [s.x, 3, s.z];
+    this.events.push(['h', ball, 1, r1(x), r1(y), r1(z), s.id, dmg, b.owner, b.kind]);
+    this.damage(s, dmg, b.owner);
+  }
+
+  // Granater og alt mortere skyter, treffer et område. Skaden avtar utover mot kanten.
+  explode(b) {
+    this.events.push(['h', b.id, 4, r1(b.x), r1(Math.max(0, b.y)), r1(b.z), b.blast]);
+    for (const s of [...this.ships.values()]) {
+      if (!this.harms(b, s)) continue;
+      const d = hullDist(s, b.x, b.z) - HULL_R * s.st.size;
+      if (d < b.blast) this.strike(s, b, 1 - (0.6 * Math.max(0, d)) / b.blast, 0);
+    }
+    for (const m of [...this.mines.values()]) if (Math.hypot(m.x - b.x, m.z - b.z) < b.blast) this.removeMine(m, true);
+    for (const o of [...this.barrels.values()]) if (Math.hypot(o.x - b.x, o.z - b.z) < b.blast) this.breakBarrel(o, b);
+  }
+
+  breakBarrel(o, b) {
+    this.barrels.delete(o.id);
+    this.events.push(['h', b.id, 3, o.x, 0.8, o.z], ['r-', o.id]);
+    const owner = this.ships.get(b.owner);
+    if (owner?.kind !== 'p') return;
+    this.addGold(owner, 20 + Math.floor(Math.random() * 16));
+    this.progress(owner, 'barrels');
+  }
+
+  ballHit(b) {
+    if (b.lob && b.vy > 0) return false; // på vei opp går den klar av alt
     if (b.y < 8) {
       for (const s of this.ships.values()) {
-        if (s.dead || s.id === b.owner || this.allied(b.owner, s.id)) continue;
-        if (owner && owner.kind !== 'p' && s.kind !== 'p') continue; // NPC-er skader ikke hverandre
+        if (!this.harms(b, s)) continue;
         const fx = Math.sin(s.rot);
         const fz = Math.cos(s.rot);
         const dx = b.x - s.x;
@@ -1021,9 +1149,7 @@ export class Game {
         const px = dx - fx * along;
         const pz = dz - fz * along;
         if (px * px + pz * pz < 3.5 * 3.5 * size * size) {
-          const dmg = Math.max(1, Math.round(this.fitDamage(s, b.dmg, b.owner)));
-          this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z), s.id, dmg]);
-          this.damage(s, dmg, b.owner);
+          if (!b.blast) this.strike(s, b, 1, b.id);
           return true;
         }
       }
@@ -1038,12 +1164,7 @@ export class Game {
       }
       for (const r of this.barrels.values()) {
         if (Math.abs(r.x - b.x) < 2.8 && Math.abs(r.z - b.z) < 2.8) {
-          this.barrels.delete(r.id);
-          this.events.push(['h', b.id, 3, r.x, 0.8, r.z], ['r-', r.id]);
-          if (owner && owner.kind === 'p') {
-            this.addGold(owner, 20 + Math.floor(Math.random() * 16));
-            this.progress(owner, 'barrels');
-          }
+          this.breakBarrel(r, b);
           return true;
         }
       }
@@ -1139,6 +1260,7 @@ export class Game {
     s.hp = s.st.maxHp;
     s.reloadL = s.reloadR = s.reloadF = s.reloadB = s.reloadM = 0;
     s.burnUntil = s.oilUntil = 0;
+    s.torn = s.stun = s.fire = 0;
     s.aground = 0;
     s.lastHit = -100;
     s.dead = false;

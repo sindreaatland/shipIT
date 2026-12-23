@@ -22,9 +22,44 @@ export const UPGRADES = [
   { key: 'oil', name: 'Burning oil', desc: 'Flames in your wake', costs: [200], stock: true },
   { key: 'ship', name: 'Bigger ship', desc: 'Better, but starts from zero', costs: [1000, 2500] },
 ];
-export const UPGRADE_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B'];
 export const KEGS = UPGRADES.findIndex((up) => up.key === 'kegs');
 export const OIL = UPGRADES.findIndex((up) => up.key === 'oil');
+
+// Kanontypene. `dmg`, `reload` og `range` er ganget med det skuta ellers har, så oppgraderingene gjelder alle typer.
+// Bredsiden har én type om gangen, mens jaktkanonene alltid er vanlige. Kjøpte kanoner kan byttes fritt.
+export const GUNS = [
+  { key: 'sea', name: 'Sea cannon', desc: 'Honest and dependable', cost: 0, dmg: 1, reload: 1, range: 1 },
+  { key: 'culverin', name: 'Culverin', desc: 'Long range, lighter hits', cost: 900, dmg: 0.7, reload: 1.15, range: 1.5 },
+  { key: 'carronade', name: 'Carronade', desc: 'Brutal, but only up close', cost: 900, dmg: 1.6, reload: 1.2, range: 0.6 },
+  { key: 'swivel', name: 'Swivel guns', desc: 'Small, and never quiet', cost: 600, dmg: 0.36, reload: 0.4, range: 0.7 },
+  // Mortere skyter i høy bue over øyer og skip, og treffer et område. Hver tar plassen til to kanoner.
+  { key: 'mortar', name: 'Mortars', desc: 'Hold fire to aim the ring', cost: 2200, dmg: 2.4, reload: 2, range: 1.7, lob: true },
+];
+export const LOB_MIN = 30; // nærmere enn dette kan morterne ikke skyte
+export const LOB_VY = 36;
+export const LOB_TIME = (LOB_VY + Math.sqrt(LOB_VY * LOB_VY + 2 * GRAVITY * CANNON_Y)) / GRAVITY; // sekunder i lufta
+export const LOB_BLAST = 8;
+
+// Kuletypene. Vanlige kuler tar aldri slutt, resten kjøpes i pakker og brukes opp én per kanon. `hull` er
+// skaden på skroget målt mot en vanlig kule. Resten er hva kula gjør i tillegg, målt mot hvor mye målet tåler.
+export const AMMO = [
+  { key: 'round', name: 'Round shot', short: 'Round', desc: 'Never runs out', hull: 1 },
+  { key: 'chain', name: 'Chain shot', short: 'Chain', desc: 'Tears sails, slows them', cost: 100, pack: 50, hull: 0.35, sails: 1.6 },
+  { key: 'fire', name: 'Fire shot', short: 'Fire', desc: 'Sets the ship on fire', cost: 150, pack: 50, hull: 0.5, burn: 0.9 },
+  { key: 'grape', name: 'Grapeshot', short: 'Grape', desc: 'Slows reloading, short range', cost: 100, pack: 50, hull: 0.4, crew: 1.6, range: 0.6 },
+  { key: 'shell', name: 'Explosive shell', short: 'Shell', desc: 'Hurts everything nearby', cost: 200, pack: 40, hull: 1.3, blast: 7 },
+];
+export const MAX_AMMO = 300; // av hver type
+export const MAX_TORN = 0.85; // så ødelagte kan seilene bli
+
+// Kanoner og kuler fra en lagring. Verdiene vaskes, og skip lagret før typene fantes får vanlige kanoner.
+export function savedArms(saved) {
+  const guns = GUNS.map((g, i) => i === 0 || !!(Array.isArray(saved?.guns) && saved.guns.includes(g.key)));
+  const gun = Math.max(0, GUNS.findIndex((g) => g.key === saved?.gun));
+  const ammo = AMMO.map((a, i) => (i ? Math.min(MAX_AMMO, Math.max(0, Math.floor(Number(saved?.ammo?.[a.key]) || 0))) : 0));
+  const load = Math.max(0, AMMO.findIndex((a) => a.key === saved?.load));
+  return { guns, gun: guns[gun] ? gun : 0, ammo, load: ammo[load] ? load : 0 };
+}
 
 // Det som huskes om et skip mellom øktene. Nivåene lagres med nøkkelen til hver oppgradering, så lista kan
 // endres uten at lagrede skip får nivåene sine på feil plass. Oppgraderinger som ikke finnes lenger, faller bort.
@@ -32,6 +67,8 @@ export const OIL = UPGRADES.findIndex((up) => up.key === 'oil');
 export const saveOf = (ship) => ({
   keys: UPGRADES.map((up) => up.key), lv: ship.lv, gold: ship.gold, score: ship.score, story: ship.story,
   pals: [...ship.pals].filter((uid) => uid[0] !== '#'),
+  guns: GUNS.filter((_, i) => i && ship.guns[i]).map((g) => g.key), gun: GUNS[ship.gun].key,
+  ammo: Object.fromEntries(AMMO.map((a, i) => [a.key, ship.ammo[i]]).filter(([, n]) => n)), load: AMMO[ship.load].key,
 });
 export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up.key)] || 0);
 
@@ -57,7 +94,7 @@ export function nextShip(lv) {
 }
 
 // Gulltransporten («g») er en egen, enorm skute: treg, men med fem ganger så sterkt skrog som en galeon.
-export function shipStats(levels, kind = 'p') {
+export function shipStats(levels, kind = 'p', gun = 0) {
   const heavy = kind === 'g';
   const lv = UPGRADES.map((_, i) => levels[i] || 0);
   const cls = Math.min(lv[SHIP], SHIP_CLASSES.length - 1);
@@ -65,6 +102,9 @@ export function shipStats(levels, kind = 'p') {
   const cannons = CLASS_GUNS[cls] + lv[2];
   // Det aller siste skrognivået gir en lang, forgylt rambukk som rammer mye hardere.
   const gilded = lv[0] >= UPGRADES[0].costs.length;
+  const type = GUNS[gun];
+  // Jaktkanonene: vanlige kanoner, uansett hva som står i bredsiden.
+  const chase = { damage: Math.round(10 + 1.3 * e(3)), reload: 2.6 * Math.pow(0.945, e(4)), ballSpeed: 60 + 2.9 * e(5) };
   return {
     cls,
     size: heavy ? 1.6 : 1 + 0.15 * cls, // modellen og skroget i kollisjoner skaleres med klassen
@@ -72,23 +112,26 @@ export function shipStats(levels, kind = 'p') {
     maxSpeed: heavy ? 11 : 16 + 0.9 * e(1),
     turn: heavy ? 0.45 : (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls),
     cannons,
+    shots: type.lob ? Math.ceil(cannons / 2) : cannons, // kuler i en bredside
+    lob: !!type.lob,
+    chase,
     bow: cannons >= 7 ? 2 : cannons >= 4 ? 1 : 0, // jaktkanoner forover
     stern: cannons >= 7 ? 1 : 0, // og akterut
     ram: 1 + 0.12 * e(0) + (gilded ? 0.8 : 0), // hvor hardt baugen rammer, og hvor godt den tåler støtet
     ramLv: e(0), // hvor stor rambukken er
     gilded,
-    damage: Math.round(10 + 1.3 * e(3)),
-    reload: 2.6 * Math.pow(0.945, e(4)),
-    ballSpeed: 60 + 2.9 * e(5),
+    damage: chase.damage * type.dmg,
+    reload: chase.reload * type.reload,
+    ballSpeed: chase.ballSpeed * type.range,
     regenDelay: 6 - 0.28 * e(6), // sekunder uten treff før skroget begynner å repareres
     regen: 5 + 1.07 * e(6), // skrog per sekund
   };
 }
 
-// Hvor langt en kule flyr før den treffer vannet.
-export function cannonRange(st) {
+// Hvor langt en kule av typen `ammo` flyr før den treffer vannet. For mortere er det så langt de kan sikte.
+export function cannonRange(st, ammo = 0) {
   const t = (BALL_VY + Math.sqrt(BALL_VY * BALL_VY + 2 * GRAVITY * CANNON_Y)) / GRAVITY;
-  return st.ballSpeed * t;
+  return st.ballSpeed * t * (AMMO[ammo].range || 1);
 }
 
 // Vinden blåser mot retningen `wind` (samme vinkelmål som skipets kurs). Farten avhenger av vinkelen mellom

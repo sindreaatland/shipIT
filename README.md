@@ -1,4 +1,4 @@
-# Ship It!
+# Half to the Sea
 
 3D piratspill for én eller flere. Seil rundt, plukk opp gull, skyt tønner, handelsskip, marinen og andre
 spillere, og bruk gullet på å oppgradere skuta. All tekst i spillet er på engelsk.
@@ -37,12 +37,12 @@ npm run deploy
 | --- | --- |
 | W / S | Heis og rev seil. S en gang til rygger |
 | A / D | Styr |
-| Q / E | Bredside til babord / styrbord |
+| Q / E | Bredside til babord / styrbord. Med mortere: hold for å sikte, slipp for å skyte |
 | Mellomrom | Begge sider |
 | R / F | Jaktkanoner forover / akterut (fra fire og sju kanoner per side) |
 | G | Slipp krutttønne bak skipet. Hold inne for å helle brennende olje. Har du bare det ene, brukes det med en gang |
-| 1–9 | Kjøp oppgraderinger, tønner og olje |
-| B | Kjøp større skute |
+| 1–5 | Velg kuler: vanlige, kjetting, flammekuler, hagl eller granater |
+| B | Åpne og lukke verftet. Der kjøper du med et klikk |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
 | P | Allianser i flerspiller |
@@ -50,6 +50,7 @@ npm run deploy
 | J | Les siste beskjed i historien om igjen |
 | K / L | Svar når historien gir deg et valg |
 | M | Lyd av og på |
+| H | Vis og skjul hjelpen. Den ligger også bak «How to play» på startsiden |
 | Mus | Dra for å se rundt, rull for å zoome |
 
 Vinden dreier sakte: rett mot vinden er farten 45 %, men 45 grader på den
@@ -84,7 +85,7 @@ rustet for akkurat hen: skade, skrog, fart og rekkevidde tilpasses den den angri
 
 ## Verftet
 
-Sju oppgraderinger, to slags forråd og tre skipsklasser, alle definert i `src/shared.js`:
+Sju oppgraderinger, to slags forråd, tre skipsklasser, fem kanontyper og fem slags kuler, alle definert i `src/shared.js`:
 
 - **Hull, Sails, Cannons, Calibre, Crew, Powder:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
 - **Carpenter:** skroget repareres tidligere og raskere etter et treff.
@@ -101,10 +102,33 @@ Sju oppgraderinger, to slags forråd og tre skipsklasser, alle definert i `src/s
 - **Hull** synes også: rambukken i baugen blir lengre og får mer beslag for hvert nivå. Det aller siste
   nivået, som bare galeonen når, gir en lang forgylt rambukk som rammer mye hardere.
 
+### Kanoner og kuler
+
+Kanontypen gjelder bredsidene. Den kjøpes én gang og kan så byttes gratis, men nye kanoner må lades først.
+Jaktkanonene i baugen og hekken er de samme uansett.
+
+| Kanon | Skade | Ladetid | Rekkevidde |
+| --- | --- | --- | --- |
+| Sea cannon | 1 | 1 | 1 |
+| Culverin (feltslange) | 0,7 | 1,15 | 1,5 |
+| Carronade (karronade) | 1,6 | 1,2 | 0,6 |
+| Swivel guns (svingkanoner) | 0,36 | 0,4 | 0,7 |
+| Mortars (mortere) | 2,4 | 2 | 1,7 |
+
+Mortere er halvparten så mange, men skyter i bue over skip og øyer og treffer alt rundt nedslaget. Hold skyteknappen
+nede, så glir en ring utover sjøen og tilbake igjen. Slipp når den ligger der målet er om to og et halvt sekund.
+
+Kuler kjøpes i pakker, høyst 300 av hver, og det går én per kanon. Når de er brukt opp, lades det med vanlige kuler.
+
+- **Chain shot (kjetting):** river seilene, så målet går og svinger saktere til mannskapet har lappet dem.
+- **Fire shot (flammekuler):** setter fyr på skipet, som brenner en stund etter treffet.
+- **Grapeshot (hagl):** skader mannskapet, så målet lader saktere. Kort rekkevidde.
+- **Explosive shell (granater):** skader alt i nærheten av treffet.
+
 ### Mobil og nettbrett
 
 På berøringsskjerm står knappene på skjermen: pilene i hjørnene styrer, «Fire» over dem skyter bredsiden
-på samme side, og seilene heises og reves i midten. Shipyard-knappen åpner verftet (den lyser når du har råd til noe), og
+på samme side, og seilene heises og reves i midten. Kulene om bord ligger over knappene, og et trykk velger dem. Shipyard-knappen åpner verftet (den lyser når du har råd til noe), og
 et trykk på kartet viser hele havet. Dra med én finger for å se rundt, knip med to for å zoome. Spillet virker både på
 høykant og på tvers.
 

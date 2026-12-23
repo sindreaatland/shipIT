@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Ship It! – 3D multiplayer piratspill på Cloudflare Workers + Durable Objects",
+  "description": "Half to the Sea – 3D multiplayer piratspill på Cloudflare Workers + Durable Objects",
   "scripts": {
     "build": "esbuild src/client/main.js --bundle --minify --format=esm --target=es2022 --outfile=public/game.js",
     "dev": "wrangler dev",

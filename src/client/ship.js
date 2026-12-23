@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hasTrophy } from '../story.js';
-import { cannonOffset, shipStats, mulberry32, MAX_GUNS_PER_DECK } from '../shared.js';
+import { cannonOffset, gunOffset, shipStats, mulberry32, MAX_GUNS_PER_DECK } from '../shared.js';
 
 const LEN = 16;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -662,7 +662,8 @@ const MASTS = [
 ];
 
 // `won` er pynten fra historien, se trophies() i src/story.js.
-export function buildShip(kind, color, lv, won = 0) {
+// `gun` er kanontypen i bredsiden.
+export function buildShip(kind, color, lv, won = 0, gun = 0) {
   const style = STYLE[kind] || STYLE.p;
   const trim = kind === 'p' ? color : style.trim;
   const st = shipStats(lv, kind);
@@ -1000,18 +1001,32 @@ export function buildShip(kind, color, lv, won = 0) {
 
   // ----- kanoner: løp ut gjennom portene, lavett på dekk -----
   const guns = [];
+  // Lengde og tykkelse på løpene: feltslangen er lang og slank, karronaden kort og tykk, svingkanonen liten.
+  const [long, thick] = [[1, 1], [1.7, 0.85], [0.75, 1.7], [0.7, 0.55], [1, 1]][gun];
   for (const sx of [1, -1]) {
+    if (st.lob) {
+      // Mortere: korte, vide løp som peker mot himmelen fra dekket.
+      for (let i = 0; i < st.shots; i++) {
+        const z = gunOffset(i, st.shots) * (st.shots > 1 ? 1.15 : 1);
+        const y = deckAt(z);
+        const x = 1.25;
+        guns.push(new THREE.BoxGeometry(1.3, 0.35, 1.2).translate(sx * x, y + 0.18, z));
+        guns.push(spar([sx * (x - 0.1), y + 0.3, z], [sx * (x + 0.45), y + 1.45, z], 0.42, 0.52, 9));
+      }
+      continue;
+    }
     for (let i = 0; i < upper; i++) {
       const z = cannonOffset(i, upper);
       const x = hullX(tOf(z), 1.6);
-      guns.push(spar([sx * (x - 0.85), 1.6, z], [sx * (x + 0.6), 1.6, z], 0.24, 0.16, 8));
-      guns.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 8).rotateZ(Math.PI / 2).translate(sx * (x + 0.58), 1.6, z));
+      const end = x + 0.6 * long;
+      guns.push(spar([sx * (x - 0.85), 1.6, z], [sx * end, 1.6, z], 0.24 * thick, 0.16 * thick, 8));
+      guns.push(new THREE.CylinderGeometry(0.2 * thick, 0.2 * thick, 0.1, 8).rotateZ(Math.PI / 2).translate(sx * (end - 0.02), 1.6, z));
       guns.push(new THREE.BoxGeometry(0.9, 0.36, 0.62).translate(sx * (x - 0.95), 1.36, z));
     }
     for (let i = 0; i < lower; i++) {
       const z = cannonOffset(i, lower);
       const x = hullX(tOf(z), 0.74);
-      guns.push(spar([sx * (x - 0.6), 0.74, z], [sx * (x + 0.55), 0.74, z], 0.22, 0.15, 8));
+      guns.push(spar([sx * (x - 0.6), 0.74, z], [sx * (x + 0.55 * long), 0.74, z], 0.22 * thick, 0.15 * thick, 8));
     }
   }
   // Jaktkanoner: side om side på bakken forut, og én over hekken.

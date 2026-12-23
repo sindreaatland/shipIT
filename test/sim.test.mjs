@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
 import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
-import { saveOf, savedLevels, cannonRange, shipStats, levelCap, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
+import { saveOf, savedLevels, savedArms, cannonRange, shipStats, levelCap, GUNS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -221,6 +221,182 @@ const run = (g, secs) => {
   }
   const range = cannonRange(shipStats([0, 0, 0, 0, 0, 0]));
   assert.ok(Math.abs(last - range) < 8, `landet på ${last}, forventet ~${range}`);
+}
+
+// To skip alene på åpent hav, side om side med `gap` meter mellom seg. `b` ligger til babord for `a`.
+const duel = (gap, lvA = [], lvB = []) => {
+  const g = new Game();
+  const a = g.addPlayer('A', { lv: lvA, gold: 1e5 });
+  const b = g.addPlayer('B', { lv: lvB });
+  for (const s of [...g.ships.values()]) if (s.ai) g.ships.delete(s.id);
+  for (const list of [g.islands, g.npcRespawns]) list.length = 0;
+  for (const map of [g.coins, g.barrels, g.bottles]) map.clear();
+  g.spawnTimer = -1e9;
+  const place = () => {
+    Object.assign(a, { x: 0, z: 0, rot: 0, speed: 0, slip: 0, yaw: 0 });
+    Object.assign(b, { x: gap, z: 0, rot: 0, speed: 0, slip: 0, yaw: 0 });
+  };
+  place();
+  const shoot = (aim) => {
+    a.reloadL = 0;
+    g.setInput(a.id, 0, 0, true, false, false, false, false, false, aim);
+    g.setInput(a.id, 0, 0, false, false);
+    return run(g, 4);
+  };
+  return { g, a, b, place, shoot };
+};
+const [CULVERIN, CARRONADE, SWIVEL, MORTAR] = [1, 2, 3, 4];
+const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
+
+// Kanontypene koster gull én gang, kan så byttes fritt, og gir hver sin styrke. Nye kanoner må lades.
+{
+  const { g, a } = duel(200);
+  const sea = a.st;
+  a.gold = 100;
+  g.setGun(a.id, CULVERIN);
+  assert.equal(a.gun, 0, 'uten gull blir det ingen nye kanoner');
+  a.gold = 1e5;
+  for (const k of [CULVERIN, CARRONADE, SWIVEL, MORTAR]) g.setGun(a.id, k);
+  assert.equal(a.gold, 1e5 - GUNS.reduce((sum, u) => sum + u.cost, 0));
+  const gold = a.gold;
+  const st = GUNS.map((_, k) => (g.setGun(a.id, k), a.st));
+  assert.equal(a.gold, gold, 'kjøpte kanoner byttes gratis');
+  assert.ok(a.reloadL > 0 && a.reloadR > 0);
+  assert.ok(cannonRange(st[CULVERIN]) > cannonRange(sea) && st[CULVERIN].damage < sea.damage);
+  assert.ok(cannonRange(st[CARRONADE]) < cannonRange(sea) && st[CARRONADE].damage > sea.damage);
+  assert.ok(st[SWIVEL].reload < sea.reload && st[SWIVEL].damage < sea.damage);
+  assert.equal(st[MORTAR].shots, 1);
+  assert.deepEqual(st[MORTAR].chase, sea.chase, 'jaktkanonene er de samme uansett');
+  // Større skute: oppgraderingene nullstilles, men kanonene blir med.
+  g.buy(a.id, SHIP);
+  assert.equal(a.gun, MORTAR);
+  assert.ok(a.guns.every(Boolean) && a.st.lob);
+  for (const k of [-1, 9, NaN]) g.setGun(a.id, k);
+  assert.equal(a.gun, MORTAR);
+}
+
+// Kuler kjøpes i pakker og brukes opp én per kanon. Er det for få, tar vanlige kuler over.
+{
+  const { g, a, shoot } = duel(300, [0, 0, 2]);
+  g.loadAmmo(a.id, CHAIN);
+  assert.equal(a.load, 0, 'kan ikke lade noe man ikke har');
+  g.buyAmmo(a.id, 0);
+  g.buyAmmo(a.id, CHAIN);
+  assert.equal(a.gold, 1e5 - AMMO[CHAIN].cost);
+  g.loadAmmo(a.id, CHAIN);
+  a.ammo[CHAIN] = 6;
+  const kinds = (ev) => ev.find((e) => e[0] === 'b')[4].map((b) => b[7]);
+  assert.deepEqual(kinds(shoot()), [1, 1, 1, 1]);
+  assert.deepEqual(kinds(shoot()), [1, 1, 0, 0]);
+  assert.equal(a.load, 0);
+  assert.deepEqual(kinds(shoot()), [0, 0, 0, 0]);
+  for (let i = 0; i < 20; i++) g.buyAmmo(a.id, CHAIN);
+  assert.equal(a.ammo[CHAIN], MAX_AMMO);
+}
+
+// Kjettinger river seilene, så målet går saktere til de er lappet. Hagl gjør at målet lader saktere, og
+// flammekuler fortsetter å brenne. Ingen av dem slår like hardt mot skroget som en vanlig kule.
+{
+  const hit = (load) => {
+    const d = duel(22, [0, 0, 2], [2]);
+    d.g.buyAmmo(d.a.id, load);
+    d.g.loadAmmo(d.a.id, load);
+    const ev = d.shoot();
+    return { ...d, ev, dmg: ev.filter((e) => e[0] === 'h' && e[6] === d.b.id).reduce((sum, e) => sum + e[7], 0) };
+  };
+  const round = hit(0);
+  assert.ok(round.dmg >= 30);
+  assert.equal(round.b.torn + round.b.stun + round.b.fire, 0);
+
+  const speed = (d) => {
+    d.b.lastHit = -100;
+    d.g.wind = d.g.windTarget = 0;
+    Object.assign(d.b, { x: 300, z: -300, rot: 0 });
+    d.g.setInput(d.b.id, 1, 0);
+    run(d.g, 6);
+    return d.b.speed;
+  };
+  const chain = hit(CHAIN);
+  assert.ok(chain.b.torn > 0.25 && chain.dmg < round.dmg);
+  chain.b.torn = 0.6;
+  assert.ok(speed(chain) < speed(round) * 0.8, 'revne seil gir mindre fart');
+  run(chain.g, 60);
+  assert.equal(chain.b.torn, 0, 'mannskapet lapper seilene');
+
+  const grape = hit(GRAPE);
+  assert.ok(grape.b.stun > 0);
+  grape.b.stun = 0.5;
+  grape.g.setInput(grape.b.id, 0, 0, false, true);
+  const slow = run(grape.g, 0.1).find((e) => e[0] === 'b')[3];
+  assert.ok(slow > grape.b.st.reload * 1.4, 'færre til å lade');
+
+  const fire = hit(FIRE);
+  const left = fire.b.hp;
+  assert.ok(150 - left > fire.dmg, 'brannen gjør skade i tillegg til treffet');
+  run(fire.g, 15);
+  assert.ok(fire.b.fire === 0 && fire.b.hp > 0, 'og slukner av seg selv');
+
+  const shell = hit(SHELL);
+  assert.ok(shell.dmg > round.dmg);
+  assert.ok(shell.ev.some((e) => e[0] === 'h' && e[2] === 4));
+}
+
+// Mortere treffer der de siktes, også over en øy, og bommer både for kort og for langt. Avstanden fra
+// klienten holdes innenfor det morterne klarer.
+{
+  const land = (aim, gap = 70) => {
+    const d = duel(gap);
+    d.g.setGun(d.a.id, MORTAR);
+    const ev = d.shoot(aim);
+    const boom = ev.find((e) => e[0] === 'h' && e[2] === 4);
+    return { ...d, x: boom[3], hurt: d.b.st.maxHp - d.b.hp };
+  };
+  const good = land(70);
+  assert.ok(good.hurt > 15, `midt på: ${good.hurt}`);
+  assert.equal(land(45).hurt, 0, 'for kort');
+  assert.equal(land(84, 45).hurt, 0, 'for langt');
+  const far = cannonRange(good.a.st);
+  for (const [aim, want] of [[-5, LOB_MIN], [1e9, far], [NaN, LOB_MIN], ['x', LOB_MIN]]) {
+    assert.ok(Math.abs(land(aim, 400).x - want) < 7, `${aim} skal bli ${want}`);
+  }
+  const over = duel(80);
+  over.g.setGun(over.a.id, MORTAR);
+  over.g.islands.push({ ...makeIslands().find((o) => o.name === 'Gull Skerry'), x: 40, z: 0 });
+  // Øya skyver ikke på skipene i denne testen, den skal bare ligge i veien for kulene.
+  over.g.moveShip = () => {};
+  over.shoot(80);
+  assert.ok(over.b.hp < over.b.st.maxHp, 'granaten går over øya');
+}
+
+// Granater skader ikke eieren eller allierte, men knuser tønner i nærheten.
+{
+  const { g, a, b, shoot } = duel(70);
+  b.uid = 'b';
+  a.uid = 'a';
+  g.setAlly(a.id, b.id, true);
+  g.setAlly(b.id, a.id, true);
+  g.setGun(a.id, MORTAR);
+  g.barrels.set(9999, { id: 9999, x: 70, z: 3 });
+  const gold = a.gold;
+  shoot(70);
+  assert.equal(b.hp, b.st.maxHp);
+  assert.equal(a.hp, a.st.maxHp);
+  assert.ok(!g.barrels.has(9999) && a.gold > gold);
+}
+
+// Kanoner og kuler huskes, skip lagret før de fantes får vanlige kanoner, og rusk i lagringen vaskes bort.
+{
+  const { g, a } = duel(200);
+  g.setGun(a.id, CARRONADE);
+  g.buyAmmo(a.id, FIRE);
+  g.loadAmmo(a.id, FIRE);
+  const save = JSON.parse(JSON.stringify(saveOf(a)));
+  const back = new Game().addPlayer('A', { ...save, lv: savedLevels(save.keys, save.lv) });
+  assert.deepEqual([back.gun, back.ammo, back.load, back.guns, back.st], [a.gun, a.ammo, a.load, a.guns, a.st]);
+  const none = { guns: [true, false, false, false, false], gun: 0, ammo: [0, 0, 0, 0, 0], load: 0 };
+  assert.deepEqual(savedArms(), none);
+  assert.deepEqual(savedArms({ guns: 'mortar', gun: 'mortar', ammo: { chain: -4, fire: 'x' }, load: 'fire' }), none);
+  assert.equal(savedArms({ ammo: { shell: 1e9 } }).ammo[SHELL], MAX_AMMO);
 }
 
 // Oppgraderinger koster gull og kan ikke kjøpes uten.

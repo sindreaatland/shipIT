@@ -49,8 +49,11 @@ export function createSolo(name, deliver, resync) {
     },
     send(data) {
       const m = JSON.parse(data);
-      if (m.t === 'in') game.setInput(me.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo);
+      if (m.t === 'in') game.setInput(me.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo, m.d);
       else if (m.t === 'buy') game.buy(me.id, m.k | 0);
+      else if (m.t === 'gun') game.setGun(me.id, m.k | 0);
+      else if (m.t === 'pack') game.buyAmmo(me.id, m.k | 0);
+      else if (m.t === 'load') game.loadAmmo(me.id, m.k | 0);
       else if (m.t === 'skip') game.dropTask(me.id);
       else if (m.t === 'pick') game.choose(me.id, m.o | 0);
     },
