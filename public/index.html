@@ -73,6 +73,19 @@
   #menu p { margin: 0; color: var(--muted); }
   #menu .link { display: block; width: 100%; margin-top: 12px; padding: 7px; font-size: 22px; }
   #menu button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  /* Skipsterminalen: gammel skjerm med grønn skrift og linjer */
+  #terminal { --glow: #8cc04a; position: fixed; left: 50%; top: 80px; transform: translateX(-50%); z-index: 11; width: min(560px, calc(100% - 16px));
+    color: var(--glow); font-size: 18px; line-height: 1.25; cursor: text; background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, 0.28) 2px 4px), #0c1f1a; border-color: #2f7440; }
+  #terminal header { display: flex; align-items: center; gap: 10px; padding: 5px 12px; color: #0c1f1a; background: #54993f; }
+  #terminal header b { flex: 1; font-weight: 400; }
+  #terminal header i { width: 10px; height: 10px; background: #c6de6a; animation: lamp 1.1s steps(2) infinite; }
+  @keyframes lamp { 50% { opacity: 0.15; } }
+  #termlog { height: 220px; overflow-y: auto; padding: 10px 12px 0; scrollbar-width: none; }
+  #termlog p { margin: 0 0 3px; overflow-wrap: anywhere; text-shadow: 0 0 6px rgba(140, 192, 74, 0.5); }
+  #termlog .dim { color: #54993f; }
+  #termlog .said { color: var(--gold); }
+  #terminal label { display: flex; gap: 8px; padding: 4px 12px 10px; color: var(--gold); }
+  #termline { flex: 1; min-width: 0; padding: 0; color: var(--gold); caret-color: var(--glow); caret-shape: block; background: none; border: 0; outline: 0; }
   .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-top: 12px; text-align: left; color: var(--muted); }
   kbd { display: inline-block; min-width: 22px; padding: 0 6px; text-align: center; color: var(--text); font: inherit;
     font-size: 16px; background: #1b3a52; border: 1px solid #3d6a88; border-bottom-width: 3px; }
@@ -683,11 +696,18 @@
   </form>
 </div>
 
+<div id="terminal" class="panel" hidden>
+  <header><i></i><b>BILGE-OS 1.7</b><span>below deck</span></header>
+  <div id="termlog"></div>
+  <label><span id="termprompt"></span><input id="termline" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Terminal"></label>
+</div>
+
 <div id="menu" class="panel" hidden>
   <h2 id="menutitle"></h2>
   <p id="menunote">The sea does not wait for you</p>
   <button id="resume" class="go" type="button">Continue</button>
   <button id="menuhelp" class="link" type="button">How to play</button>
+  <button id="menuterm" class="link" type="button">Terminal</button>
   <button id="quit" class="link" type="button">Quit to title</button>
 </div>
 

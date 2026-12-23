@@ -15,7 +15,7 @@ import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 import { createSolo, loadSave, clearSave } from './solo.js';
-import { createCheats } from './cheats.js';
+import { createTerminal } from './terminal.js';
 import { drawLogo } from './logo.js';
 import { createYard, canImprove, META } from './yard.js';
 import { createFolk } from './folk.js';
@@ -1378,7 +1378,7 @@ function onMessage(msg) {
     $('hud').hidden = false;
     updateShop();
   } else if (__CHEATS__ && msg.t === 'cheat') {
-    cheats.print(msg.text);
+    terminal.hear(msg.text);
   } else if (msg.t === 's') {
     // Den minst forsinkede pakken de siste to sekundene gir det beste anslaget på serverklokka. Klokka stilles
     // litt i hvert bilde (se tegneløkken), så skipene ikke rykker når anslaget endrer seg.
@@ -1584,8 +1584,18 @@ function loadAmmo(k) {
   else order({ t: 'load', k });
 }
 
-// `__CHEATS__` settes når klienten bygges. Er den av, blir ingenting av dette med.
-const cheats = __CHEATS__ && createCheats(() => state.joined && $('menu').hidden, (c) => order({ t: 'cheat', c }));
+// Juksekodene virker bare i bygget fra `npm run dev` (se `__CHEATS__`). Ellers er det bare piraten som svarer.
+const terminal = createTerminal({
+  ready: () => state.joined && $('menu').hidden,
+  who: () => {
+    const m = myShip()?.meta;
+    return { name: m?.n || 'captain', ship: SHIPS[m?.l[SHIP] || 0].name };
+  },
+  send(line) {
+    if (__CHEATS__) order({ t: 'cheat', c: line });
+    return __CHEATS__;
+  },
+});
 
 // Menyen på Esc. Alene står spillet stille så lenge den er åpen. I flerspiller går havet videre.
 let pausedAt = 0; // når spillet ble satt på pause, 0 når det går
@@ -1609,16 +1619,10 @@ function openMenu(open) {
 $('resume').addEventListener('click', () => openMenu(false));
 $('menuhelp').addEventListener('click', () => openHelp(true));
 $('quit').addEventListener('click', () => location.reload()); // skipet er alt lagret, og startsiden kommer opp på nytt
-if (__CHEATS__) {
-  const b = $('menuhelp').cloneNode();
-  b.id = 'menucheats';
-  b.textContent = 'Terminal';
-  b.addEventListener('click', () => {
-    openMenu(false);
-    cheats.open(true);
-  });
-  $('quit').before(b);
-}
+$('menuterm').addEventListener('click', () => {
+  openMenu(false);
+  terminal.open(true);
+});
 
 addEventListener('keydown', (e) => {
   if (state.joined && !yardOpen && e.code === 'Tab') e.preventDefault(); // Tab holder det store kartet åpent i stedet for å flytte fokus

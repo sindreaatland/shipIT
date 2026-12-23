@@ -1,4 +1,5 @@
-// Juksekoder til testing. Den som kaller, avgjør om de er lov. Gir svaret som skal stå i terminalen.
+// Juksekoder til testing. Den som kaller, avgjør om de er lov. Gir svaret som skal stå i
+// terminalen, eller ingenting om det ikke er en kode.
 export function cheat(game, id, line) {
   const s = game.ships.get(id);
   const [code, arg] = String(line).trim().toLowerCase().split(/\s+/);
@@ -18,5 +19,5 @@ export function cheat(game, id, line) {
     s.dirty = true;
     return `+${n} of each material`;
   }
-  return `${code === 'help' ? '' : 'Unknown code. '}getgoldcoin [amount], mats [amount]`;
+  return code === 'help' ? 'getgoldcoin [amount], mats [amount]' : '';
 }

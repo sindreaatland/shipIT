@@ -24,11 +24,13 @@ npm run dev
 
 Åpne http://localhost:8787. Åpne flere faner for å teste flerspiller. `?room=navn` gir et eget rom.
 
-### Juksekoder
+### Terminalen og juksekodene
 
-Tasten til venstre for 1, eller «Terminal» i menyen på Esc, åpner en terminal der du kan skrive koder for å prøve ulike
-oppsett. Den finnes bare når spillet er startet med `npm run dev`, både alene og i flerspiller. `npm run deploy` bygger
-klienten uten den, og serveren på Cloudflare svarer ikke på kodene. Det du får, lagres med skipet.
+Tasten til venstre for 1, eller «Terminal» i menyen på Esc, åpner skipsterminalen. Den svarer som en pirat på det man
+skriver, og svarene står i `src/client/parley.js`.
+
+Er spillet startet med `npm run dev`, tar den også imot koder for å prøve ulike oppsett, både alene og i flerspiller.
+`npm run deploy` bygger klienten uten kodene, og serveren på Cloudflare svarer ikke på dem. Det du får, lagres med skipet.
 
 | Kode | Virkning |
 | --- | --- |

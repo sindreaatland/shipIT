@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
 import { cheat } from '../src/server/cheats.js';
+import { parley } from '../src/client/parley.js';
 import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
 import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, GEAR, canBoard, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
 
@@ -1764,6 +1765,22 @@ const geared = (kind) => {
   for (const line of ['gold 5000', 'getgoldcoin -5', 'getgoldcoin 1e9', 'getgoldcoin x', 'mats 0', 'constructor', '', undefined, {}]) cheat(g, a.id, line);
   assert.deepEqual([a.gold - gold, a.mats], [15000, [20, 20, 20]]);
   assert.equal(cheat(g, 999, 'getgoldcoin'), '');
+}
+
+// Terminalen har alltid et svar, aldri det samme to ganger på rad, og røper ingen koder.
+{
+  assert.equal(cheat(new Game(), 1, 'help'), '');
+  const g = new Game();
+  const a = g.addPlayer('A');
+  assert.equal(cheat(g, a.id, 'ahoy'), '');
+  assert.match(cheat(g, a.id, 'help'), /getgoldcoin/);
+  let last = '';
+  for (let i = 0; i < 4000; i++) {
+    const line = ['help', 'ahoy', 'getgoldcoin 5000', 'mats 20', 'xyzzy', 'whoami', 'why?', '$& $1', '?', '  '][i % 10 < 5 ? i % 10 : Math.floor(i / 400)];
+    const text = parley(line, '$&');
+    assert.ok(text && text !== last && !/\{|getgoldcoin \[|mats \[/.test(text), text);
+    last = text;
+  }
 }
 
 console.log('ok');
