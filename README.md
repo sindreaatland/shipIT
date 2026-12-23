@@ -9,6 +9,7 @@ spillere, og bruk gullet på å oppgradere skuta. All tekst i spillet er på eng
   skuta, gullet og historien din i hvert rom (SQLite i Durable Object-en) under en hemmelig nøkkel som ligger
   i nettleseren. Mister du kontakten, kobler spillet seg til igjen av seg selv.
   To spillere kan inngå allianse (**P**): da kan de ikke skade hverandre, og de kan sende gull til hverandre.
+  Den som blir spurt, får et varsel som står til hen svarer.
 
 - **Klient:** Three.js (`src/client`), bygges med esbuild til `public/game.js`.
 - **Server:** Cloudflare Worker + Durable Object (`src/server`). Hvert rom er én Durable Object som

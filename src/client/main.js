@@ -1958,7 +1958,7 @@ function openYard() {
   sendInput();
   openCrew(false);
   mapPinned = false;
-  $('feed').replaceChildren();
+  for (const row of $('feed').querySelectorAll('div')) row.remove(); // varselet om allianse ligger også her
   $('yardplace').textContent = berth.name;
   document.body.classList.add('yard');
   $('yard').hidden = false;
@@ -2116,11 +2116,34 @@ function updateBonds() {
     if (now === was) continue;
     bonds.set(s.id, now);
     if (now === 'ally') feed('You are now allied with ', other(s));
-    else if (now === 'asks') feed(other(s), ' wants an alliance');
     else if (was === 'ally') feed('The alliance with ', other(s), ' is over');
     else if (was === 'asked') feed(other(s), ' declined the alliance');
     if (now === 'ally' || now === 'asks') sfx.bell();
   }
+}
+
+function bondButton(text, msg, off) {
+  const el = Object.assign(document.createElement('button'), { type: 'button', textContent: text, disabled: !!off });
+  el.addEventListener('click', () => {
+    el.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
+    if (bonds.get(msg.o) === 'asked') bonds.set(msg.o, ''); // vi ombestemte oss selv, så det er ikke et nei
+    if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+  });
+  return el;
+}
+
+// Varselet når noen vil inngå allianse. Det står til man svarer eller den andre trekker seg. Spør flere, vises én om gangen.
+let askKey = '';
+function updateAsk() {
+  const s = $('crew').hidden && [...state.ships.values()].find((o) => bonds.get(o.id) === 'asks');
+  const key = s ? `${s.id} ${s.meta.n}` : '';
+  if (key === askKey) return;
+  askKey = key;
+  $('ask').hidden = !s;
+  if (!s) return;
+  const text = document.createElement('p');
+  text.append(other(s), ' wants an alliance');
+  $('ask').replaceChildren(text, bondButton('Accept', { t: 'ally', o: s.id, on: 1 }), bondButton('Decline', { t: 'ally', o: s.id, on: 0 }));
 }
 
 const GIFTS = [50, 250, 1000];
@@ -2133,24 +2156,15 @@ function updateCrew() {
   const key = list.map((s) => [s.id, s.meta.n, bonds.get(s.id)]).join('|') + GIFTS.map((g) => gold >= g);
   if (key === crewKey) return;
   crewKey = key;
-  const button = (text, msg, off) => {
-    const el = Object.assign(document.createElement('button'), { type: 'button', textContent: text, disabled: !!off });
-    el.addEventListener('click', () => {
-      el.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
-      if (bonds.get(msg.o) === 'asked') bonds.set(msg.o, ''); // vi ombestemte oss selv, så det er ikke et nei
-      if (ws.readyState === 1) ws.send(JSON.stringify(msg));
-    });
-    return el;
-  };
   $('crewhint').textContent = list.length ? 'Allies cannot hurt each other, and can send each other gold.' : 'You are alone at sea right now.';
   $('crewlist').replaceChildren(
     ...list.map((s) => {
       const bond = bonds.get(s.id);
       const row = document.createElement('div');
       row.className = bond || '';
-      const ally = (text, on) => button(text, { t: 'ally', o: s.id, on });
+      const ally = (text, on) => bondButton(text, { t: 'ally', o: s.id, on });
       const buttons = {
-        ally: () => [...GIFTS.map((g) => button(`Give ${g}`, { t: 'give', o: s.id, g }, gold < g)), ally('End', 0)],
+        ally: () => [...GIFTS.map((g) => bondButton(`Give ${g}`, { t: 'give', o: s.id, g }, gold < g)), ally('End', 0)],
         asks: () => [ally('Accept', 1), ally('Decline', 0)],
         asked: () => ['Waiting for a reply', ally('Cancel', 0)],
       }[bond] || (() => [ally('Ask for an alliance', 1)]);
@@ -2164,6 +2178,7 @@ function openCrew(open = $('crew').hidden) {
   $('crew').hidden = !open;
   crewKey = '';
   updateCrew();
+  updateAsk();
 }
 $('boardhead').addEventListener('click', () => openCrew());
 $('crewclose').addEventListener('click', () => openCrew(false));
@@ -2172,6 +2187,7 @@ function updateBoard() {
   boardDirty = false;
   updateBonds();
   updateCrew();
+  updateAsk();
   const list = [...state.ships.values()].filter((s) => s.meta.k === 'p' && s.id > 0).sort((a, b) => b.meta.s - a.meta.s).slice(0, 8);
   $('boardlist').replaceChildren(
     ...list.map((s) => {

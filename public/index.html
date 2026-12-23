@@ -180,8 +180,8 @@
   #crewlist > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 0; border-top: 2px solid var(--edge); color: var(--muted); }
   #crewlist b { flex: 1 1 110px; font-weight: 400; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #crewlist .ally b { color: #8be07a; }
-  #crew button { padding: 3px 9px; font-size: 16px; color: var(--text); cursor: pointer; background: #2b2a1c; border: 2px solid var(--gold-dim); border-radius: 0; }
-  #crew button:hover:enabled { border-color: var(--gold); }
+  #crew button, #ask button { padding: 3px 9px; font-size: 16px; color: var(--text); cursor: pointer; background: #2b2a1c; border: 2px solid var(--gold-dim); border-radius: 0; }
+  #crew button:hover:enabled, #ask button:hover { border-color: var(--gold); }
   #crew button:disabled { opacity: 0.45; cursor: default; }
   #board li.follow { background: #24405e; box-shadow: 0 0 0 2px #24405e; }
   #board li b { font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -379,6 +379,11 @@
     align-items: center; gap: 4px; }
   #feed div { padding: 2px 12px; background: var(--panel); border: 2px solid var(--edge); animation: fade 6s forwards; }
   #feed b { font-weight: 400; color: var(--gold); }
+  #ask { order: -1; margin-top: 44px; /* under knappene for hjelp og lyd */ display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 8px 14px; pointer-events: auto;
+    border-color: var(--gold); animation: ask 0.45s steps(5); }
+  #ask[hidden] { display: none; }
+  #ask p { margin: 0; }
+  @keyframes ask { from { transform: translateY(-80px); } 60% { transform: translateY(8px); } }
   @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
   #floaters div { position: absolute; font-size: 40px; color: var(--gold); text-shadow: 3px 3px 0 #3a2508;
@@ -452,6 +457,7 @@
     #minimap { bottom: 76px; }
     #crewlist b { flex-basis: 100%; }
     #feed { left: auto; right: 8px; top: 134px; transform: none; align-items: flex-end; max-width: calc(100vw - 174px); }
+    #ask { margin-top: 0; }
     #toggles { right: 8px; top: 96px; }
     body.solo #toggles { top: 8px; }
     .side { width: 86px; }
@@ -559,6 +565,7 @@
     body.touch #talkface { width: 48px; height: 48px; }
     body.touch #talkrole { display: none; }
     body.touch #feed { top: 8px; }
+    body.touch #ask { margin-top: 36px; max-width: 176px; padding: 6px 8px; text-align: center; }
     body.touch #toggles { right: 166px; top: 8px; }
     body.touch.solo #toggles { right: 8px; }
   }
@@ -630,7 +637,7 @@
     <button id="sound" type="button" title="Sound on and off (M)">Sound</button>
   </div>
 
-  <div id="feed"></div>
+  <div id="feed"><section id="ask" class="panel" role="alert" hidden></section></div>
   <div id="aground" class="panel" hidden></div>
 
   <button id="shopbtn" type="button" hidden>Shipyard <kbd>B</kbd></button>
