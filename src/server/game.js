@@ -13,7 +13,7 @@ import {
   KEGS,
   OIL,
   OIL_TIME,
-  GUNS,
+  PARTS,
   AMMO,
   MAX_AMMO,
   MAX_TORN,
@@ -34,6 +34,7 @@ import {
   islandBlockRadius,
   coast,
   shoreDist,
+  yardAt,
 } from '../shared.js';
 import { STORY, savedStory, storyStep, trophies } from '../story.js';
 
@@ -383,7 +384,8 @@ export class Game {
     });
     const s = this.makeShip('p', name, lv, color, this.safeSpot());
     Object.assign(s, savedArms(saved));
-    s.st = shipStats(s.lv, 'p', s.gun);
+    this.refit(s);
+    s.hp = s.st.maxHp;
     s.gold = whole(saved?.gold);
     s.score = whole(saved?.score ?? s.gold);
     s.uid = uid || `#${s.id}`;
@@ -399,8 +401,8 @@ export class Game {
     if (this.ships.delete(id)) this.events.push(['g', id]);
   }
 
-  // `aim` er avstanden morterne skal treffe på.
-  setInput(id, th, tu, fl, fr, ff, fb, fm, fo, aim) {
+  // `aim` er avstanden morterne skal treffe på, og `moored` er satt når skuta ligger for anker i verftet.
+  setInput(id, th, tu, fl, fr, ff, fb, fm, fo, aim, moored) {
     const s = this.ships.get(id);
     if (!s || s.kind !== 'p') return;
     s.input.th = clamp(Number(th) || 0, -1, 1);
@@ -412,6 +414,7 @@ export class Game {
     s.input.fb = !!fb;
     s.input.fm = !!fm;
     s.input.fo = !!fo;
+    s.input.moored = !!moored;
     if (fl || fr) s.aim = Number(aim) || 0;
     if (fm) s.latchM = true;
     if (fo) s.latchO = true;
@@ -421,10 +424,20 @@ export class Game {
     if (fb) s.latchB = true;
   }
 
+  // ---------- verftet ----------
+
+  inYard(s) {
+    return !!yardAt(this.islands, s.x, s.z, 20);
+  }
+
+  refit(s) {
+    s.st = shipStats(s.lv, 'p', s.gun, s.rig, s.wood);
+  }
+
   buy(id, idx) {
     const s = this.ships.get(id);
     const up = UPGRADES[idx];
-    if (!s || s.kind !== 'p' || s.dead || !up) return;
+    if (!s || s.kind !== 'p' || s.dead || !up || !this.inYard(s)) return;
     const cost = up.costs[s.lv[idx]];
     if (cost === undefined || s.gold < cost || s.lv[idx] >= levelCap(s.lv, idx)) return;
     s.gold -= cost;
@@ -432,32 +445,37 @@ export class Game {
     if (idx === SHIP) s.lv = nextShip(s.lv);
     else s.lv[idx]++;
     const oldMax = s.st.maxHp;
-    s.st = shipStats(s.lv, 'p', s.gun);
+    this.refit(s);
     s.hp += s.st.maxHp - oldMax;
     s.dirty = true;
   }
 
-  // Setter kanoner av typen `k` i bredsiden, og kjøper dem først om de ikke er kjøpt. Nye kanoner må lades.
-  setGun(id, k) {
+  // Tar type `k` av en del (kanoner, seil eller skrog) i bruk, og kjøper den først om den ikke er kjøpt.
+  equip(id, part, k) {
     const s = this.ships.get(id);
-    const gun = GUNS[k];
-    if (!s || s.kind !== 'p' || s.dead || !gun || k === s.gun) return;
-    if (!s.guns[k]) {
-      if (s.gold < gun.cost) return;
-      s.gold -= gun.cost;
-      s.guns[k] = true;
+    if (!s || s.kind !== 'p' || s.dead || !Object.hasOwn(PARTS, part) || !this.inYard(s)) return;
+    const { list, now, own } = PARTS[part];
+    const type = list[k];
+    if (!type || k === s[now]) return;
+    if (!s[own][k]) {
+      if (s.gold < type.cost) return;
+      s.gold -= type.cost;
+      s[own][k] = true;
     }
-    s.gun = k;
-    s.st = shipStats(s.lv, 'p', k);
-    s.reloadL = s.reloadR = s.st.reload;
+    s[now] = k;
+    const oldMax = s.st.maxHp;
+    this.refit(s);
+    s.hp *= s.st.maxHp / oldMax; // like skadet som før, så skroget ikke kan byttes for å reparere
     s.dirty = true;
+    if (part !== 'gun') return;
+    s.reloadL = s.reloadR = s.st.reload; // nye kanoner må lades
     this.events.push(['rl', s.id, r2(s.st.reload)]);
   }
 
   buyAmmo(id, k) {
     const s = this.ships.get(id);
     const a = AMMO[k];
-    if (!s || s.kind !== 'p' || s.dead || !a?.pack || s.gold < a.cost || s.ammo[k] + a.pack > MAX_AMMO) return;
+    if (!s || s.kind !== 'p' || s.dead || !a?.pack || !this.inYard(s) || s.gold < a.cost || s.ammo[k] + a.pack > MAX_AMMO) return;
     s.gold -= a.cost;
     s.ammo[k] += a.pack;
     s.dirty = true;
@@ -718,7 +736,7 @@ export class Game {
   meta(s) {
     const m = { i: s.id, k: s.kind, n: s.name, c: s.color, l: s.lv, g: s.gold, s: s.score };
     if (s.kind === 'p') {
-      Object.assign(m, { u: s.gun, us: s.guns.map(Number), am: s.ammo, ld: s.load });
+      Object.assign(m, { u: s.gun, us: s.guns.map(Number), r: s.rig, rs: s.rigs.map(Number), w: s.wood, ws: s.woods.map(Number), am: s.ammo, ld: s.load });
       m.t = trophies(s.story);
       // Hvem av dem som er på havet nå, skipet vil være alliert med.
       m.a = [...this.ships.values()].filter((o) => s.pals.has(o.uid)).map((o) => o.id);
@@ -778,7 +796,7 @@ export class Game {
       if (this.time < s.oilUntil) this.pourOil(s);
       s.latchL = s.latchR = s.latchF = s.latchB = s.latchM = s.latchO = false;
       if (this.time < s.burnUntil) {
-        this.damage(s, this.fitDamage(s, OIL_DPS * dt, s.burnBy), s.burnBy);
+        this.damage(s, this.fitDamage(s, OIL_DPS * s.st.burn * dt, s.burnBy), s.burnBy);
         if (s.dead) continue;
       }
       if (s.fire > 0) {
@@ -825,11 +843,11 @@ export class Game {
     // Forover driver vinden skipet. Bakover går det sakte, med seilene bakket.
     const th = s.input.th;
     const rig = 1 - 0.65 * s.torn; // revne seil gir mindre fart og biter dårligere i svingene
-    let target = th >= 0 ? st.maxSpeed * rig * th * windFactor(s.rot, this.wind) : st.maxSpeed * 0.35 * th;
+    let target = th >= 0 ? st.maxSpeed * rig * th * windFactor(s.rot, this.wind, st.upwind) : st.maxSpeed * 0.35 * th;
     // På grunn står skipet fast og kommer bare løs samme vei som det kom.
     if (s.aground) target = s.aground > 0 ? Math.min(target, 0) : Math.max(target, 0);
     // Skipet er tungt: det glir lenge når seilene reves, men bremser hardere når seilene bakkes.
-    const acc = target > s.speed ? 5 : th < 0 ? 4 : 2.6;
+    const acc = s.input.moored ? 14 : target > s.speed ? 5 : th < 0 ? 4 : 2.6;
     s.speed += clamp(target - s.speed, -acc * dt, acc * dt);
     // Roret biter dårligere uten fart, men skipet kan alltid snu litt, unntatt når det står på grunn.
     const bite = s.aground ? 0 : 0.35 + 0.65 * Math.min(1, Math.abs(s.speed) / (st.maxSpeed * 0.5));
@@ -1102,10 +1120,10 @@ export class Game {
     const a = AMMO[b.kind];
     const full = this.fitDamage(s, b.dmg * k, b.owner);
     const share = full / s.st.maxHp;
-    if (a.sails) s.torn = Math.min(MAX_TORN, s.torn + share * a.sails);
+    if (a.sails) s.torn = Math.min(MAX_TORN, s.torn + share * a.sails * s.st.tear);
     if (a.crew) s.stun = Math.min(1, s.stun + share * a.crew);
     if (a.burn) {
-      s.fire += full * a.burn;
+      s.fire += full * a.burn * s.st.burn;
       s.fireBy = b.owner;
     }
     const dmg = Math.max(1, Math.round(full * a.hull));
@@ -1334,7 +1352,7 @@ export class Game {
         const hostile = angry && o.id === ai.aggro;
         if (!hostile && (s.kind === 'b' ? o.id !== ai.prey : s.kind === 'g' || (o.score < WANTED_SCORE && !o.hunted))) continue;
         const d = Math.hypot(o.x - s.x, o.z - s.z);
-        const sight = s.kind === 'b' ? ai.chase || NAVY_SIGHT : Math.max(NAVY_SIGHT, o.hunted);
+        const sight = s.kind === 'b' ? ai.chase || NAVY_SIGHT : Math.max(NAVY_SIGHT * o.st.sight, o.hunted);
         if (d > (hostile ? Math.max(NAVY_ALARM, sight) : sight)) continue;
         if (d * (hostile ? 0.5 : 1) < best) {
           best = d * (hostile ? 0.5 : 1);

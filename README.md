@@ -42,7 +42,7 @@ npm run deploy
 | R / F | Jaktkanoner forover / akterut (fra fire og sju kanoner per side) |
 | G | Slipp krutttønne bak skipet. Hold inne for å helle brennende olje. Har du bare det ene, brukes det med en gang |
 | 1–5 | Velg kuler: vanlige, kjetting, flammekuler, hagl eller granater |
-| B | Åpne og lukke verftet. Der kjøper du med et klikk |
+| B | Åpne og lukke verftet når du er nær en øy |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
 | P | Allianser i flerspiller |
@@ -85,7 +85,15 @@ rustet for akkurat hen: skade, skrog, fart og rekkevidde tilpasses den den angri
 
 ## Verftet
 
-Sju oppgraderinger, to slags forråd, tre skipsklasser, fem kanontyper og fem slags kuler, alle definert i `src/shared.js`:
+Skuta bygges bare om ved øyene. Er du nærmere stranda enn 60 meter, kommer Shipyard-knappen fram. I verftet ligger skuta
+for anker mens havet går videre, så et treff eller en ramming jager deg ut. Velg en del, så vises den på skuta sammen med
+det du får og mister, før du kjøper med ett klikk. Kulene om bord kan byttes hvor som helst.
+
+«Test your guns» er en skytebane med de ekte reglene. Der kan du prøve kanoner, kuler og sikting på et mål i valgt avstand,
+også med deler du ikke har kjøpt. Det koster ingenting.
+
+Verftet har sju oppgraderinger, to slags forråd, tre skipsklasser, fem kanontyper, fem seiltyper, fire skrogtyper og fem
+slags kuler, alle definert i `src/shared.js`:
 
 - **Hull, Sails, Cannons, Calibre, Crew, Powder:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
 - **Carpenter:** skroget repareres tidligere og raskere etter et treff.
@@ -101,6 +109,26 @@ Sju oppgraderinger, to slags forråd, tre skipsklasser, fem kanontyper og fem sl
 - **Sails** synes: hvert nivå gir høyere master og bredere seil.
 - **Hull** synes også: rambukken i baugen blir lengre og får mer beslag for hvert nivå. Det aller siste
   nivået, som bare galeonen når, gir en lang forgylt rambukk som rammer mye hardere.
+
+### Seil og skrog
+
+Typene kjøpes én gang og byttes så gratis. De blir med over til en større skute. Oppgraderingene av seil og skrog virker
+sammen med alle typene.
+
+| Seil | Fordel | Pris |
+| --- | --- | --- |
+| Square sails (råseil) | Gode i det meste | – |
+| Racing sails (regattaseil) | 14 % raskere | Svinger 18 % dårligere |
+| Lateen sails (latinerseil) | Svinger 25 % bedre, og taper halvparten så mye mot vinden | 4 % saktere |
+| Storm sails (stormseil) | Kjettinger river 30 % så mye, svinger 5 % bedre | 5 % saktere |
+| Black sails (svarte seil) | Marinen ser deg først på halve avstanden | Koster mest |
+
+| Skrog | Fordel | Pris |
+| --- | --- | --- |
+| Oak planks (eik) | Helt vanlig | – |
+| Light cedar (seder) | 8 % raskere, svinger 10 % bedre | 20 % mindre liv |
+| Copper bottom (kobber) | 4 % raskere, 5 % mer liv, ild gjør halv skade | Koster mer enn seder |
+| Iron plating (jern) | 30 % mer liv | 7 % saktere og tregere |
 
 ### Kanoner og kuler
 
@@ -128,7 +156,7 @@ Kuler kjøpes i pakker, høyst 300 av hver, og det går én per kanon. Når de e
 ### Mobil og nettbrett
 
 På berøringsskjerm står knappene på skjermen: pilene i hjørnene styrer, «Fire» over dem skyter bredsiden
-på samme side, og seilene heises og reves i midten. Kulene om bord ligger over knappene, og et trykk velger dem. Shipyard-knappen åpner verftet (den lyser når du har råd til noe), og
+på samme side, og seilene heises og reves i midten. Kulene om bord ligger over knappene, og et trykk velger dem. Nær en øy kommer Shipyard-knappen fram (den lyser når du har råd til noe), og
 et trykk på kartet viser hele havet. Dra med én finger for å se rundt, knip med to for å zoome. Spillet virker både på
 høykant og på tvers.
 

@@ -117,7 +117,7 @@
   #taskswap:hover { color: var(--text); }
   .quest.done #taskswap { visibility: hidden; }
   /* Karakterene i historien */
-  #talk { position: absolute; left: calc(50% - 30px); bottom: 92px; transform: translateX(-50%); width: min(560px, calc(100% - 560px));
+  #talk { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(560px, calc(100% - 560px));
     min-width: 430px; display: flex; gap: 12px; padding: 10px 12px; pointer-events: auto; cursor: pointer; z-index: 1; }
   #talk h3 { display: flex; justify-content: space-between; margin: 0 0 2px; }
   #talk > div { flex: 1; }
@@ -168,37 +168,80 @@
   body.solo #board { display: none; }
   body.solo #toggles { right: 14px; }
 
-  #upgrades { position: absolute; right: 14px; bottom: 14px; width: 280px; padding: 8px 8px 6px; pointer-events: auto; }
-  #upgrades header { display: flex; align-items: baseline; gap: 10px; }
-  #upgrades header h3 { flex: 1; }
-  #shopgold, #shopclose, #shopbtn { display: none; }
-  #shoptabs { display: flex; gap: 4px; margin-bottom: 5px; }
-  #shoptabs button { flex: 1; padding: 3px 4px; color: var(--muted); cursor: pointer; background: #0c2136; border: 2px solid var(--edge); border-radius: 0; }
-  #shoptabs button.on { color: #2a1a05; background: var(--gold); border-color: #fff0b0; }
-  body.shut:not(.compact) #upgrades { display: none; }
-  .up { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; width: 100%; margin-top: 3px;
-    padding: 2px 8px 3px; text-align: left; color: var(--text); cursor: default; background: #0c2136;
-    border: 2px solid transparent; border-radius: 0; opacity: 0.6; line-height: 1.05; }
-  .up > span:first-child { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; min-width: 0; }
-  .up small { grid-column: 1 / -1; grid-row: 2; display: block; color: var(--muted); font-size: 14px; overflow: hidden;
-    white-space: nowrap; text-overflow: ellipsis; }
-  .up .pips { display: flex; gap: 2px; }
-  .up .pips i { width: 9px; height: 5px; background: #24445c; }
-  .up .pips i.off { background: #16293a; outline: 1px solid #24445c; outline-offset: -1px; }
-  .up .pips i.on { background: var(--gold); }
-  .up .cost { min-width: 34px; text-align: right; font-size: 21px; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .up.locked .cost { width: 44px; font-size: 13px; line-height: 1; }
-  .up.ship { margin-top: 7px; }
-  .up.ship .name { color: var(--gold); }
-  .up.can { opacity: 1; cursor: pointer; border-color: var(--gold-dim); background: #2a2a1c; }
-  .up.can .cost { color: var(--gold); }
-  .up.can:hover { background: #3d3a1f; border-color: var(--gold); }
-  .up.max { opacity: 0.85; }
-  .up.on { opacity: 1; }
-  .up.on .cost, .up.max.can .cost { font-size: 17px; }
-  .up.on .cost { color: var(--good); }
-  #ammolist .pips { font-size: 14px; color: var(--gold); }
-  #ammolist .name { white-space: nowrap; }
+  /* Knappen til verftet ligger framme når skuta er nær en øy, og er gyllen når du har råd til noe. */
+  #shopbtn { position: absolute; right: 14px; bottom: 14px; padding: 10px 18px; font-size: 24px; color: var(--text); cursor: pointer;
+    pointer-events: auto; touch-action: none; background: var(--panel); border: 2px solid var(--edge); border-radius: 0; }
+  #shopbtn.can { color: #2a1a05; background: var(--gold); border-color: #fff0b0; }
+
+  /* Verftet: skuta på den ene siden, og delene hennes i et panel på den andre. Resten av skjermen ryddes bort. */
+  body.yard #hud > :not(#yard):not(#feed):not(#toggles), body.yard:not(.testing) #labels { display: none; }
+  body.yard #toggles { right: auto; left: 14px; }
+  body.yard #feed { left: calc((100% - 430px) / 2); }
+  #yard { position: absolute; inset: 0; }
+  #yardpanel { position: absolute; right: 14px; top: 14px; bottom: 14px; width: 416px; display: flex; flex-direction: column; padding: 10px 14px 14px;
+    pointer-events: auto; background: #0c2136; }
+  #yardpanel header { display: flex; align-items: center; gap: 12px; }
+  #yardpanel header div { flex: 1; line-height: 1; }
+  #yard h2 { margin: 0; font-size: 30px; font-weight: 400; color: var(--gold); }
+  #yard small { color: var(--muted); font-size: 16px; }
+  #yardgold { font-size: 24px; color: var(--gold); }
+  #yard button { color: var(--text); cursor: pointer; background: #1b3a52; border: 2px solid var(--edge); border-radius: 0; }
+  #yard button:focus-visible { outline: 2px solid #fff0b0; outline-offset: 1px; }
+  #yardclose, #rangeclose { padding: 3px 10px; }
+  #yardtabs { display: flex; gap: 4px; margin: 10px 0 4px; }
+  #yard #yardtabs button { position: relative; flex: 1 1 auto; padding: 5px 4px; }
+  #yard [aria-pressed="true"] { border-color: var(--gold); }
+  #yard #yardtabs [aria-pressed="true"], #yard #rangeshots [aria-pressed="true"] { color: #2a1a05; background: var(--gold); border-color: #fff0b0; }
+  /* Merket viser at du har råd til noe i fanen */
+  #yardtabs .sale::after { content: ""; position: absolute; right: -3px; top: -4px; width: 9px; height: 9px; background: var(--gold); border: 2px solid #0c2136; }
+  #yardcards { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+  #yardcards h3 { margin: 8px 0 4px; }
+  #yard #yardcards button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; margin-bottom: 4px; padding: 4px 10px 6px; text-align: left;
+    line-height: 1.1; background: #102a42; }
+  #yard #yardcards button:hover { background: #1b3a52; }
+  #yard #yardcards [aria-pressed="true"] { background: #2f3a2a; }
+  #yardcards span { font-size: 20px; }
+  #yardcards em { font-size: 19px; font-style: normal; color: var(--muted); }
+  #yardcards .can em { color: var(--gold); }
+  #yardcards .on em { color: var(--good); }
+  #yardcards small { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .pips { display: flex; gap: 3px; }
+  .pips i { width: 14px; height: 7px; background: #35607f; }
+  .pips i.off { background: none; outline: 1px solid #35607f; outline-offset: -1px; }
+  .pips i.on { background: var(--gold); }
+  #yardinfo { padding-top: 8px; border-top: 2px solid var(--edge); }
+  #yardname { font-size: 24px; font-weight: 400; color: var(--gold); }
+  #yarddesc { margin: 0 0 6px; color: var(--muted); }
+  #yardstats { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; }
+  #yardstats div { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 16px; line-height: 1.1; }
+  #yardstats span { color: var(--muted); }
+  #yardstats b { font-weight: 400; }
+  #yardstats .up b { color: var(--good); }
+  #yardstats .down b { color: var(--bad); }
+  #yardstats i { position: relative; flex: 0 0 100%; height: 6px; margin-top: 2px; background: #05101c; }
+  #yardstats u, #yardstats s { position: absolute; left: 0; top: 0; height: 100%; background: #8fa8ba; }
+  #yardstats .up s { background: var(--good); }
+  #yardstats .down s { background: var(--bad); }
+  #yard #yarddo, #yard #rangefire { color: #2a1a05; background: var(--gold); border: 0; box-shadow: 0 4px 0 #8a6217; }
+  #yard #yarddo { width: 100%; margin-top: 12px; padding: 7px; font-size: 24px; }
+  #yard #yarddo:hover:enabled, #yard #rangefire:hover { background: #ffd774; }
+  #yard #yarddo:disabled { color: var(--muted); background: #1b3a52; box-shadow: none; cursor: default; }
+  #spots button { position: absolute; left: 0; top: 0; padding: 2px 9px; pointer-events: auto; background: rgba(10, 26, 44, 0.8); }
+  #yard #spots .on { color: #2a1a05; background: var(--gold); border-color: #fff0b0; }
+  #testbtn { position: absolute; left: calc((100% - 430px) / 2); bottom: 22px; transform: translateX(-50%); padding: 8px 20px; font-size: 22px; pointer-events: auto; }
+  body.testing #testbtn { display: none; }
+  #range { position: absolute; left: calc((100% - 430px) / 2); bottom: 14px; transform: translateX(-50%); width: min(560px, calc(100% - 470px)); padding: 10px 14px 14px;
+    pointer-events: auto; background: #0c2136; }
+  #range header { display: flex; justify-content: space-between; align-items: center; }
+  #range h2 { font-size: 24px; }
+  #rangesay { margin: 4px 0 8px; font-size: 20px; }
+  #rangeshots { display: flex; flex-wrap: wrap; gap: 5px; }
+  #rangeshots button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 4px 8px; }
+  #range label { display: grid; grid-template-columns: 56px 1fr 52px; align-items: center; gap: 10px; margin-top: 8px; }
+  #range label b { font-weight: 400; text-align: right; }
+  #range input { width: 100%; height: 22px; margin: 0; accent-color: var(--gold); touch-action: none; }
+  #yard #rangefire { width: 100%; margin-top: 10px; padding: 6px; font-size: 22px;
+    background: linear-gradient(90deg, var(--gold) calc(var(--load, 1) * 100%), #8a7440 0); }
 
   /* Kartene er en kartrull: et ark mellom to ruller med trestokk i */
   .scroll { padding: var(--roll) var(--knob); line-height: 0; pointer-events: auto; filter: drop-shadow(3px 3px 0 rgba(5, 16, 28, 0.5)); }
@@ -244,7 +287,7 @@
   #guide.pinned span { color: var(--gold); }
 
   /* Kulene om bord, rett over styrepanelet */
-  #ammo { position: absolute; left: calc(50% - 30px); bottom: 84px; transform: translateX(-50%); display: flex; gap: 5px; pointer-events: auto; }
+  #ammo { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); display: flex; gap: 5px; pointer-events: auto; }
   #ammo button { display: flex; align-items: center; gap: 6px; padding: 3px 9px 4px 6px; white-space: nowrap; color: var(--muted); cursor: pointer;
     background: var(--panel); border: 2px solid var(--edge); border-radius: 0; touch-action: none; }
   #ammo button.on { color: var(--text); border-color: var(--gold); background: #3d3a1f; }
@@ -259,8 +302,8 @@
   .shot.s4::after { content: ""; position: absolute; right: -2px; top: -4px; width: 4px; height: 4px; background: var(--gold); }
   body.loads #talk { bottom: 128px; }
 
-  /* Styrepanelet står midt mellom kartet og verftet. */
-  #helm { position: absolute; left: calc(50% - 30px); bottom: 14px; transform: translateX(-50%); display: flex; gap: 14px;
+  /* Styrepanelet */
+  #helm { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 14px;
     align-items: flex-end; padding: 7px 12px; }
   .side { width: 120px; text-align: center; color: var(--muted); pointer-events: auto; cursor: pointer; touch-action: none; }
   .side b, .pad { display: none; }
@@ -384,29 +427,48 @@
     #sails { width: 84px; }
   }
 
-  /* Små skjermer og berøringsskjermer: verftet er et panel midt på skjermen som åpnes med Verft-knappen.
-     Knappen lyser når du har råd til noe. */
-  body.compact #shopbtn { display: block; position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%);
-    padding: 3px 14px; font-size: 18px; color: var(--text); cursor: pointer; pointer-events: auto; touch-action: none;
-    background: var(--panel); border: 2px solid var(--edge); border-radius: 0; }
-  body.compact #shopbtn.can { color: #2a1a05; background: var(--gold); border-color: #fff0b0; animation: blink 1s steps(2) infinite; }
-  body.compact #upgrades { display: none; }
-  body.compact.shop #upgrades { display: block; left: 50%; top: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%);
-    width: min(500px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; touch-action: pan-y; z-index: 3; }
-  body.compact #shopgold { display: block; color: var(--gold); }
-  body.compact #shopclose { display: block; padding: 2px 12px; color: var(--text); cursor: pointer; background: #1b3a52;
-    border: 1px solid #3d6a88; border-radius: 0; }
-  body.compact #upgrades [id$=list]:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px; }
-  body.compact .up { margin: 0; padding: 4px 8px; }
-  body.compact .up.ship { margin: 0; }
+  /* Små skjermer og berøringsskjermer: verftet er nederste halvdel på høykant, og høyre halvdel på tvers. */
+  body.compact #shopbtn { right: auto; left: 50%; bottom: 68px; transform: translateX(-50%); padding: 3px 14px; font-size: 18px; }
+  body.compact.yard #toggles { left: 8px; right: auto; top: 8px; }
+  body.compact.yard #feed { left: 25%; }
+  body.compact #yardpanel { right: 0; top: 0; bottom: 0; width: min(416px, 52%); padding: 6px 10px 10px; border-width: 0 0 0 2px; box-shadow: none; }
+  body.compact #spots { display: none; } /* de ville kollidert, og fanene gjør det samme */
+  body.compact #yard h2 { font-size: 22px; }
+  body.compact #yardgold { font-size: 19px; }
+  body.compact #yarddesc { display: none; }
+  body.compact #yardname { font-size: 19px; }
+  body.compact #testbtn { left: 24%; bottom: 12px; padding: 6px 14px; font-size: 18px; }
+  body.compact.testing #yardpanel { display: none; }
+  body.compact.testing #toggles { display: none; }
+  body.compact #range { left: 50%; bottom: 8px; width: min(560px, calc(100% - 16px)); padding: 6px 10px 10px; }
+  body.compact.touch #yardtabs button { padding: 9px 3px; }
+  body.compact.touch #yardcards button { padding: 7px 10px; }
+  @media (orientation: portrait) {
+    body.compact #yardpanel { left: 0; top: 42%; width: auto; border-width: 2px 0 0; padding-bottom: 12px; }
+    body.compact #testbtn { left: 50%; bottom: calc(58% + 10px); }
+    body.compact.yard #feed { left: 50%; top: 46px; right: auto; max-width: none; transform: translateX(-50%); align-items: center; }
+  }
+  /* Telefonen på tvers har lite høyde: kortene får det meste, og tallene står i tre spalter. */
+  @media (orientation: landscape) and (max-height: 480px) {
+    body.compact #yardpanel { width: 56%; }
+    body.compact #testbtn { left: 22%; }
+    body.compact #yardname { display: none; }
+    body.compact #yardtabs { margin: 4px 0 0; }
+    body.compact.touch #yardtabs button { padding: 5px 3px; }
+    body.compact #yardcards small > :not(.pips) { display: none; }
+    body.compact #yardstats { grid-template-columns: 1fr 1fr 1fr; gap: 2px 10px; }
+    body.compact #yardstats div { font-size: 13px; }
+    body.compact #yard #yarddo { margin-top: 6px; padding: 3px; font-size: 20px; }
+    body.compact #range { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+    body.compact #range header, body.compact #range #rangesay { margin: 0; }
+    body.compact #range #rangefire { margin-top: 6px; }
+  }
   body.compact #talk { left: 8px; right: 8px; bottom: 118px; transform: none; width: auto; min-width: 0; max-width: 560px; margin: 0 auto; gap: 8px; padding: 7px 9px; }
   body.compact.loads #talk { bottom: 158px; }
   body.compact #ammo { left: 50%; bottom: 108px; font-size: 16px; }
   body.compact #ammo span { display: none; }
   body.compact #talkface { width: 72px; height: 72px; }
   body.compact #talktext { font-size: 17px; }
-  body.compact.touch .up { padding: 6px 8px; }
-  body.compact.touch #shoptabs button { padding: 8px 4px; }
 
   /* Berøringsskjerm: styrepanelet blir knapper langs bunnen. Venstre tommel styrer og fyrer til babord,
      høyre til styrbord, og seilene heises og reves i midten. */
@@ -435,7 +497,7 @@
   #steerl { grid-area: steerl; } #steerr { grid-area: steerr; } #sails { grid-area: sails; }
   body.touch #sails { display: grid; grid-template-columns: 60px 1fr 60px; gap: 8px; width: auto; }
   body.touch #sailmid { pointer-events: none; color: inherit; }
-  body.touch #shopbtn { left: auto; right: 8px; bottom: 140px; transform: none; width: 76px; padding: 8px 0; }
+  body.touch #shopbtn { left: auto; right: 8px; bottom: 140px; transform: none; padding: 8px 6px; }
   body.touch #minimap { --size: 104px; bottom: 140px; }
   /* Mellom kartet og verftsknappen er det plass til kulene i to rader. */
   body.touch #ammo { left: 120px; right: 92px; bottom: 140px; transform: none; flex-wrap: wrap; justify-content: center; }
@@ -529,11 +591,24 @@
   <div id="feed"></div>
   <div id="aground" class="panel" hidden></div>
 
-  <button id="shopbtn" type="button">Shipyard</button>
-  <div id="upgrades" class="panel">
-    <header><h3>Shipyard</h3><span id="shopgold"></span><button id="shopclose" type="button">Close</button><kbd title="Open and close the shipyard">B</kbd></header>
-    <div id="shoptabs"><button type="button" data-page="uplist">Upgrades</button><button type="button" data-page="gunlist">Cannons</button><button type="button" data-page="ammolist">Ammo</button></div>
-    <div id="uplist"></div><div id="gunlist"></div><div id="ammolist"></div>
+  <button id="shopbtn" type="button" hidden>Shipyard <kbd>B</kbd></button>
+  <div id="yard" hidden>
+    <div id="spots"></div>
+    <button id="testbtn" type="button">Test your guns</button>
+    <div id="range" class="panel" hidden>
+      <header><h2>Test your guns</h2><button id="rangeclose" type="button">Done</button></header>
+      <p id="rangesay" role="status"></p>
+      <div id="rangeshots"></div>
+      <label>Target <input id="rangedist" type="range" min="15" max="180" value="45"><b id="distv"></b></label>
+      <label>Aim <input id="rangeaim" type="range" min="30" max="100" value="60"><b id="aimv"></b></label>
+      <button id="rangefire" type="button">Fire</button>
+    </div>
+    <div id="yardpanel" class="panel">
+      <header><div><h2>Shipyard</h2><small id="yardplace"></small></div><span id="yardgold"></span><button id="yardclose" type="button">Set sail</button></header>
+      <div id="yardtabs"></div>
+      <div id="yardcards"></div>
+      <div id="yardinfo"><b id="yardname"></b><p id="yarddesc"></p><div id="yardstats"></div><button id="yarddo" type="button"></button></div>
+    </div>
   </div>
 
   <div id="minimap" class="scroll"><div class="paper"><canvas id="map" width="384" height="384"></canvas><div id="mapnames" class="mapnames"></div></div>
@@ -583,7 +658,7 @@
     <span>Sails</span><span>Raise and lower the sails. Lower once more to go astern</span>
     <span>Fire</span><span>Broadside to the side the button is on. With mortars, hold to aim</span>
     <span>Drop</span><span>Powder keg astern. Hold to pour burning oil</span>
-    <span>Shipyard</span><span>Open it and tap what you want to buy</span>
+    <span>Shipyard</span><span>Sail close to an island, and the button appears. Rebuild your ship and test her guns there</span>
     <span>Bottles</span><span>Sail over a message in a bottle for a quest</span>
     <span>Map</span><span>Tap the map to see the whole sea</span>
     <span>Camera</span><span>Drag to look around, pinch to zoom</span>
@@ -596,7 +671,7 @@
     <span><kbd>R</kbd> <kbd>F</kbd></span><span>Chase guns ahead and astern (from 4 and 7 cannons per side)</span>
     <span><kbd>G</kbd></span><span>Drop a powder keg astern. Hold to pour burning oil (sold in the shipyard)</span>
     <span><kbd>1</kbd>–<kbd>5</kbd></span><span>Choose your shot: round, chain, fire, grape or shell</span>
-    <span><kbd>B</kbd></span><span>Open and close the shipyard, where you buy with a click</span>
+    <span><kbd>B</kbd></span><span>Open the shipyard when you are close to an island. Rebuild your ship and test her guns there</span>
     <span><kbd>Tab</kbd></span><span>Hold for the big map</span>
     <span><kbd>T</kbd></span><span>Choose which player the arrow points to</span>
     <span><kbd>N</kbd></span><span>Drop the quest you found in a bottle, and fish up another</span>

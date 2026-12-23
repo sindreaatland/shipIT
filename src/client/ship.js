@@ -282,6 +282,21 @@ const STYLE = {
   b: { hull: 0x1f1a26, upper: 0x3a2b3a, bottom: 0x3a1f26, rail: 0x8c2636, sail: 0x3a3346, wall: 0x2b2130, trim: 0xc23a3a }, // Admiralens menn i historien
 };
 
+// Spillernes skrogtyper, i samme rekkefølge som HULLS: eik, seder, kobberbunn og jernplater.
+const WOODS = ['p', 'p1', 'p2', 'p3'];
+STYLE.p1 = { hull: 0xa8622f, upper: 0xd98f4a, bottom: 0x6a3226, rail: 0xf7c977, wall: 0xcf7d3c, belt: 0xeba352 };
+STYLE.p2 = { ...STYLE.p, bottom: 0x2f8f84, copper: 0x4ab8a4 };
+STYLE.p3 = { hull: 0x5a6478, upper: 0x7a869b, bottom: 0x343b4c, rail: 0xb4bfcc, wall: 0x8590a4, belt: 0x8f9bb0, plates: true };
+
+// Spillernes seiltyper, som SAILS: hvor brede og høye seilene er mot vanlige råseil, og fargen på duken.
+const RIGS = [
+  {},
+  { wide: 1.2, tall: 1.1, cloth: (c) => c.lerp(new THREE.Color(0xfdf4d3), 0.6) },
+  { lateen: true },
+  { wide: 0.82, tall: 0.9, cloth: () => new THREE.Color(0xc9965a) },
+  { cloth: () => new THREE.Color(0x2b2436) },
+];
+
 // `cannons` er portene i det fargede beltet, `lower` portene på dekket under (bare de største skipene).
 function hullTexture(kind, trim, cannons, lower) {
   const st = STYLE[kind];
@@ -300,12 +315,23 @@ function hullTexture(kind, trim, cannons, lower) {
     band(1.18, 2.04, css(st.belt ?? trim));
     band(2.04, 2.16, css(st.rail));
     band(2.16, TEX_Y1, css(st.upper));
+    if (st.copper) band(0.14, 0.72, css(st.copper)); // kobberplatene går høyere enn vannlinja, så de synes
     // Bordganger og skjøter
     for (let y = 0.36; y < TEX_Y1; y += 0.2) {
       ctx.fillStyle = 'rgba(0,0,0,0.24)';
       ctx.fillRect(0, py(y), W, 1);
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       for (let k = 0; k < 9; k++) ctx.fillRect(((y * 977 + k * 61.7) % 1) * W, py(y), 1, py(y - 0.2) - py(y));
+    }
+    if (st.plates || st.copper) {
+      // Plater med nagler: over hele skroget av jern, og bare nederst av kobber.
+      const top = st.plates ? TEX_Y1 : 0.72;
+      for (let x = 0; x < W; x += 32) {
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(x, py(top), 2, py(0.14) - py(top));
+        ctx.fillStyle = st.plates ? '#c3ccd8' : '#a6f0dc';
+        for (let y = 0.24; y < top; y += 0.4) for (const dx of [6, 26]) ctx.fillRect(x + dx, py(y), 3, 3);
+      }
     }
     // Kanonporter i det fargede beltet
     for (let i = 0; i < cannons; i++) {
@@ -662,17 +688,19 @@ const MASTS = [
 ];
 
 // `won` er pynten fra historien, se trophies() i src/story.js.
-// `gun` er kanontypen i bredsiden.
-export function buildShip(kind, color, lv, won = 0, gun = 0) {
-  const style = STYLE[kind] || STYLE.p;
+// `gun`, `rig` og `wood` er typen kanoner i bredsiden, seil og skrog.
+export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) {
+  const skin = kind === 'p' ? WOODS[wood] : kind; // utseendet på skroget
+  const style = STYLE[skin] || STYLE.p;
+  const cut = RIGS[rig];
   const trim = kind === 'p' ? color : style.trim;
   const st = shipStats(lv, kind);
   const upper = Math.min(st.cannons, MAX_GUNS_PER_DECK);
   const lower = st.cannons - upper;
   // Hvert seilnivå gir høyere master og tydelig bredere rær og seil.
   const sailLv = lv[1] || 0;
-  const wide = 0.88 + 0.1 * sailLv;
-  const tall = 0.94 + 0.055 * sailLv;
+  const wide = (0.88 + 0.1 * sailLv) * (cut.wide || 1);
+  const tall = (0.94 + 0.055 * sailLv) * (cut.tall || 1);
   // Korvetten har lavere rigg uten bramseil. Fregatten og galeonen har full rigg.
   const masts = MASTS.map((m) => ({
     z: m.z,
@@ -696,14 +724,14 @@ export function buildShip(kind, color, lv, won = 0, gun = 0) {
   };
 
   // ----- skrog, akterspeil, dekk og skott -----
-  const hullMat = own(toon({ map: hullTexture(kind, trim, upper, lower), side: THREE.DoubleSide }));
+  const hullMat = own(toon({ map: hullTexture(skin, trim, upper, lower), side: THREE.DoubleSide }));
   add(hullGeometry(), hullMat);
   add(
     transomGeometry(),
     own(
       toon({
-        map: transomTexture(kind, trim, false),
-        emissiveMap: transomTexture(kind, trim, true),
+        map: transomTexture(skin, trim, false),
+        emissiveMap: transomTexture(skin, trim, true),
         emissive: 0xffffff,
         emissiveIntensity: 1.6,
         side: THREE.DoubleSide,
@@ -727,8 +755,8 @@ export function buildShip(kind, color, lv, won = 0, gun = 0) {
     ]),
     own(
       toon({
-        map: wallTexture(kind, false),
-        emissiveMap: wallTexture(kind, true),
+        map: wallTexture(skin, false),
+        emissiveMap: wallTexture(skin, true),
         emissive: 0xffffff,
         emissiveIntensity: 1.4,
         side: THREE.DoubleSide,
@@ -816,7 +844,8 @@ export function buildShip(kind, color, lv, won = 0, gun = 0) {
   const turning = [];
   const braces = [];
   // Piratenes seil har spillerens farge, mørknet mot lilla.
-  const cloth = style.sail ?? new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38).getHex();
+  const dye = new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38);
+  const cloth = style.sail ?? (cut.cloth ? cut.cloth(dye) : dye).getHex();
   const plain = own(sailMaterial(sailTexture(cloth)));
   const marked = kind === 'm' ? plain : own(sailMaterial(sailTexture(cloth, kind)));
   const main = hasTrophy(won, 4) ? own(sailMaterial(sailTexture(cloth, kind, true))) : marked; // storseilet
@@ -837,7 +866,23 @@ export function buildShip(kind, color, lv, won = 0, gun = 0) {
     tilt.add(pivot);
     turning.push(pivot);
     const yards = [];
+    if (cut.lateen && mi < 2) {
+      // Latinerseil: én stor trekant på en skrå rå langs skipet, som svinger ut til le som mesanen.
+      const foot = [0, base + 2.2, 3.1 * wide];
+      const peak = [0, top - 0.2, -2.6 * wide];
+      const long = Math.hypot(peak[1] - foot[1], peak[2] - foot[2]);
+      const slant = new THREE.Group();
+      slant.position.set(...foot);
+      slant.rotation.x = Math.atan2(peak[2] - foot[2], peak[1] - foot[1]);
+      // Skjøtehjørnet ligger rett bak masten, regnet om til råas eget koordinatsystem.
+      const clew = new THREE.Vector3(0, 0.3, -3.4 * wide - foot[2]).applyAxisAngle(new THREE.Vector3(1, 0, 0), -slant.rotation.x);
+      const mesh = add(triSail([0, 0.2, 0], [0, long, 0], [0, clew.y, clew.z], 0.9 * wide), mi === 1 ? main : plain);
+      slant.add(add(spar([0, -0.7, 0], [0, long + 0.5, 0], 0.13, 0.07, 6), MAT.spar), mesh);
+      pivot.add(slant);
+      hoist(mesh, mi === 1 ? 2 : 1, (k, fill) => mesh.scale.set(fill * k, 1, Math.max(0.06, k)));
+    }
     m.sails.forEach(([y0, y1, wTop, wBot], i) => {
+      if (cut.lateen) return;
       const zs = m.z + 0.42;
       yards.push(spar([-wTop / 2 - 0.45, base + y1, 0.14], [wTop / 2 + 0.45, base + y1, 0.14], 0.085, 0.085, 6));
       const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), mi === 1 && i === 0 ? main : (mi === 1 && i < 2) || mi === 2 ? marked : plain);
@@ -850,7 +895,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0) {
         braces.push({ pivot, x: sx * (wTop / 2 + 0.4), y: base + y1, to: [sx * hullX(tOf(zr), railY(tOf(zr))), railY(tOf(zr)), zr] });
       }
     });
-    pivot.add(add(mergeGeometries(yards), MAT.spar));
+    if (yards.length) pivot.add(add(mergeGeometries(yards), MAT.spar));
     // Vant med vevlinger opp til merset, og bardun fra toppen
     for (const sx of [-1, 1]) {
       const foot = [-1.7, -1.15, -0.6, -0.05].map((dz) => {
@@ -1168,8 +1213,9 @@ export function buildShip(kind, color, lv, won = 0, gun = 0) {
       // Rærne brases mot vinden, og bommen svinger ut til le.
       const ease = 1 - Math.exp(-dt * 2.2);
       const brace = clamp(rel * 0.45, -0.6, 0.6);
-      for (const g of turning) g.rotation.y += (brace - g.rotation.y) * ease;
-      aft.rotation.y += (-Math.sin(rel) * 0.55 - aft.rotation.y) * ease * 1.5;
+      const swing = -Math.sin(rel) * 0.55;
+      for (const g of turning) g.rotation.y += ((cut.lateen ? swing : brace) - g.rotation.y) * ease;
+      aft.rotation.y += (swing - aft.rotation.y) * ease * 1.5;
       placeLoose();
       drips.forEach((d, i) => {
         // Dråpene renner oppover og krymper til de er borte.

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, UPGRADES, GUNS, AMMO, MAX_AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, levelCap, cannonRange, windFactor, makeIslands, savedArms, gunOffset } from '../shared.js';
+import { WORLD, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -16,6 +16,8 @@ import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 import { createSolo, loadSave, clearSave } from './solo.js';
 import { drawLogo } from './logo.js';
+import { createYard, canImprove, META } from './yard.js';
+import { createRange, RANGE_AT, isLob } from './range.js';
 
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
 const $ = (id) => document.getElementById(id);
@@ -288,10 +290,30 @@ function placeOverlays(dt) {
     h.el.style.opacity = Math.min(1, (1.1 - h.age) * 3);
   }
   placeGuide();
+  placeSpots();
 }
 
 // Så langt unna må kameraet stå for at bredsidene skal lande i bildet.
 const viewDist = (s) => Math.min(115, 40 + cannonRange(s.stats) * 0.75);
+
+// Bygger modellen av skipet slik `m` sier det er utrustet, om den ikke ser slik ut fra før. I verftet er det det
+// man ser på, ikke det man har.
+function dress(s, m) {
+  // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
+  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}/${m.r}/${m.w}`;
+  if (key === s.viewKey) return;
+  const old = s.view;
+  s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u, m.r, m.w); // «Better Half» ligner spillerens egen
+  s.viewKey = key;
+  s.view.root.visible = false;
+  scene.add(s.view.root);
+  if (old) {
+    s.view.root.position.copy(old.root.position);
+    s.view.tilt.rotation.copy(old.tilt.rotation);
+    scene.remove(old.root);
+    old.dispose();
+  }
+}
 
 function setMeta(m) {
   let s = state.ships.get(m.i);
@@ -302,32 +324,21 @@ function setMeta(m) {
     };
     state.ships.set(m.i, s);
   }
-  const bought = s.meta && (m.l.some((v, i) => v > s.meta.l[i]) || m.u !== s.meta.u || m.am?.some((v, i) => v > s.meta.am[i]));
+  const bought = s.meta && (m.l.some((v, i) => v > s.meta.l[i]) || Object.values(META).some(([now]) => m[now] !== s.meta[now]) || m.am?.some((v, i) => v > s.meta.am[i]));
   const isNew = !s.meta;
   s.meta = m;
   const reach = s.stats ? cannonRange(s.stats) : 0;
-  s.stats = shipStats(m.l, m.k, m.u);
+  s.stats = shipStats(m.l, m.k, m.u, m.r, m.w);
   if (isNew && m.k === 'g' && state.joined) {
     feed('The gold transport has been sighted!');
     sfx.bell();
   }
-  // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
-  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}`;
-  if (key !== s.viewKey) {
-    // Nye oppgraderinger synes på skipet, så modellen bygges på nytt.
-    const old = s.view;
-    s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u); // «Better Half» ligner spillerens egen
-    s.viewKey = key;
-    s.view.root.visible = false;
-    scene.add(s.view.root);
-    if (old) {
-      s.view.tilt.rotation.copy(old.tilt.rotation);
-      scene.remove(old.root);
-      old.dispose();
-    }
-  }
+  if (!yardOpen || m.i !== state.myId) dress(s, m);
   if (m.i === state.myId) {
-    if (bought) sfx.buy();
+    if (bought) {
+      sfx.buy();
+      if (yardOpen) fx.sparkle(s.x, 5, s.z);
+    }
     // Hold nedslagsfeltet for bredsidene innenfor bildet når rekkevidden øker.
     if (cannonRange(s.stats) > reach) cam.dist = Math.max(cam.dist, viewDist(s));
     updateShop();
@@ -462,7 +473,7 @@ function updateShip(s, rt, t, dt) {
   const full = clamp(s.speed / (s.stats.maxSpeed * 1.25), 0, 1);
   s.fill = lerp(s.fill, 0.2 + 0.8 * Math.max(full, 0.55 * windFactor(s.rot, state.wind)), k * 0.5); // vinden fyller duken før farten kommer
   // Bidevind står seilene fulle. Først når baugen peker nesten rett i vinden, begynner de å blafre.
-  view.trim({ dt, t: t + s.id, level: s.sail < 0 ? 0.4 : s.sail, rel, fill: s.fill, luff: clamp(against * 4 - 3.1, 0, 0.6), steer: s.steer });
+  view.trim({ dt, t: t + s.id, level: yardOpen && s.id === state.myId ? 1 : s.sail < 0 ? 0.4 : s.sail, rel, fill: s.fill, luff: clamp(against * 4 - 3.1, 0, 0.6), steer: s.steer });
   view.flags.forEach((flag, i) => {
     flag.rotation.y = rel - Math.PI / 2 + Math.sin(t * (1.3 + i * 0.3) + s.id + i * 2) * 0.1;
   });
@@ -1016,7 +1027,10 @@ function handleEvent(e, time, fresh) {
       victim.joltV += side * (0.7 + dmg * 0.03);
       if (ammo === 2) fx.fire(x, y + 1, z);
       showDamage(x, y, z, `${dmg}${{ 1: ' sails', 3: ' crew' }[ammo] || ''}`, mine ? 'me' : (ball ? ball.owner : by) === state.myId ? 'mine' : '');
-      if (mine) hurtFlash(1.1);
+      if (mine) {
+        hurtFlash(1.1);
+        leaveYard('Under fire! The shipwrights ran for cover');
+      }
       break;
     }
     case 'o':
@@ -1062,7 +1076,10 @@ function handleEvent(e, time, fresh) {
         s.joltV += ((x - s.x) * Math.cos(s.rot) - (z - s.z) * Math.sin(s.rot) > 0 ? 1 : -1) * 1.2;
         showDamage(s.x, 5, s.z, e[k + 4], e[k] === state.myId ? 'me' : mine ? 'mine' : '');
       }
-      if (mine) hurtFlash(1.3);
+      if (mine) {
+        hurtFlash(1.3);
+        leaveYard('The ship was rammed! The shipwrights ran for cover');
+      }
       break;
     }
     case 'x': {
@@ -1081,6 +1098,7 @@ function handleEvent(e, time, fresh) {
       const name = (s) => Object.assign(document.createElement('b'), { textContent: s });
       feed(name(killer ? killer.meta.n : 'The Sea'), ' sank ', name(victim.meta.n));
       if (e[1] === state.myId) {
+        leaveYard();
         state.deadUntil = (time + 5 + INTERP - state.timeOffset) * 1000;
         state.killedBy = killer ? killer.meta.n : 'the Sea';
         $('dead').hidden = false;
@@ -1197,7 +1215,7 @@ function onMessage(msg) {
       if (s.buf.length > 60) s.buf.shift();
     }
     // Skip som mangler i bildet, er senket eller borte. Det merkes av, så det ikke forveksles med hakk i nettet.
-    for (const s of state.ships.values()) if (!seen.has(s) && s.buf.at(-1)?.length !== 1) s.buf.push([msg.time]);
+    for (const s of state.ships.values()) if (s.id > 0 && !seen.has(s) && s.buf.at(-1)?.length !== 1) s.buf.push([msg.time]);
     for (const e of msg.e) {
       if (e[0] === 'm') setMeta(e[1]);
       else state.pending.push([msg.time, e]);
@@ -1315,7 +1333,7 @@ function sendInput(shot) {
   const tu = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   const both = keys.has('Space');
   const [fl, fr, d] = shot || (myShip()?.stats.lob ? [false, false] : [both || keys.has('KeyQ'), both || keys.has('KeyE')]);
-  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl, fr, d, ff: keys.has('KeyR'), fb: keys.has('KeyF'), fm: drop === 'keg', fo: drop === 'oil' });
+  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl, fr, d, ff: keys.has('KeyR'), fb: keys.has('KeyF'), fm: drop === 'keg', fo: drop === 'oil', y: yardOpen });
   if (msg !== lastInput) ws.send((lastInput = msg));
 }
 
@@ -1359,20 +1377,29 @@ function releaseKey(code) {
   sendInput();
 }
 
-// Kjøp i verftet ('buy', 'gun' og 'pack') og valg av kuler ('load').
-function order(t, k) {
-  if (state.joined && ws.readyState === 1) ws.send(JSON.stringify({ t, k }));
+// Kjøp i verftet ('buy', 'equip' og 'pack') og valg av kuler ('load').
+function order(msg) {
+  if (state.joined && ws.readyState === 1) ws.send(JSON.stringify(msg));
 }
 function loadAmmo(k) {
   const m = myShip()?.meta;
   if (!m || k === m.ld) return;
   if (k && !m.am[k]) feed(`No ${AMMO[k].name.toLowerCase()} on board. Buy it in the shipyard`);
-  else order('load', k);
+  else order({ t: 'load', k });
 }
 
 addEventListener('keydown', (e) => {
-  if (state.joined && e.code === 'Tab') e.preventDefault(); // Tab holder det store kartet åpent i stedet for å flytte fokus
+  if (state.joined && !yardOpen && e.code === 'Tab') e.preventDefault(); // Tab holder det store kartet åpent i stedet for å flytte fokus
   if (!state.joined || e.repeat || e.metaKey || e.ctrlKey) return;
+  if (yardOpen) {
+    // Knappene i verftet brukes med tastaturet som vanlig, så her gjelder bare noen få taster.
+    if (e.code === 'KeyB' || (e.code === 'Escape' && $('help').hidden)) range ? stopTest() : closeYard();
+    else if (e.code === 'KeyM') toggleSound();
+    else if (e.code === 'KeyH') openHelp();
+    else if (range && (e.code === 'KeyQ' || e.code === 'KeyE')) fireTest();
+    else if (range && /^Digit[1-5]$/.test(e.code)) pickShot(e.code[5] - 1);
+    return;
+  }
   if (e.code === 'KeyW' || e.code === 'ArrowUp') changeSail(1);
   else if (e.code === 'KeyS' || e.code === 'ArrowDown') changeSail(-1);
   else if (e.code === 'KeyM') toggleSound();
@@ -1383,10 +1410,9 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyJ') $('talk').hidden ? openTalk() : skipTalk();
   else if (PICK_KEYS.includes(e.code)) pick(PICK_KEYS.indexOf(e.code));
   else if (e.code === 'Escape') {
-    openShop(false);
     openCrew(false);
   }
-  else if (e.code === 'KeyB') openShop();
+  else if (e.code === 'KeyB') openYard();
   else if (/^Digit[1-5]$/.test(e.code)) loadAmmo(e.code[5] - 1);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   pressKey(e.code);
@@ -1563,41 +1589,6 @@ $('joinform').addEventListener('submit', (e) => {
 // ---------- HUD ----------
 
 let boardDirty = false;
-// Verftet har tre faner: oppgraderinger, kanoner og kuler.
-const shopRow = (page, name, desc, click) => {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'up';
-  row.innerHTML = '<span><span class="name"></span><span class="pips"></span><small></small></span><span class="cost"></span>';
-  row.querySelector('.name').textContent = name;
-  row.querySelector('small').textContent = desc;
-  row.addEventListener('click', () => {
-    row.blur(); // ellers trykker mellomrom på knappen igjen i stedet for å skyte
-    click();
-  });
-  $(page).append(row);
-  return row;
-};
-const shopRows = UPGRADES.map((up, i) => {
-  const row = shopRow('uplist', up.name, up.desc, () => order('buy', i));
-  row.classList.toggle('ship', i === SHIP);
-  row.querySelector('.pips').innerHTML = '<i></i>'.repeat(up.costs.length);
-  return row;
-});
-const gunRows = GUNS.map((g, k) => shopRow('gunlist', g.name, g.desc, () => order('gun', k)));
-const ammoRows = AMMO.map((a, k) => (k ? shopRow('ammolist', a.name, a.desc, () => order('pack', k)) : null));
-function showPage(page) {
-  for (const b of $('shoptabs').children) b.classList.toggle('on', b.dataset.page === page);
-  for (const id of ['uplist', 'gunlist', 'ammolist']) $(id).hidden = id !== page;
-}
-for (const b of $('shoptabs').children) {
-  b.addEventListener('click', () => {
-    b.blur();
-    showPage(b.dataset.page);
-  });
-}
-showPage('uplist');
-
 // Kulene om bord. Raden vises først når skuta har noe annet enn vanlige kuler.
 const ammoSlots = AMMO.map((a, k) => {
   const el = document.createElement('button');
@@ -1613,24 +1604,10 @@ const ammoSlots = AMMO.map((a, k) => {
 });
 
 function updateArms(m) {
-  GUNS.forEach((g, k) => {
-    const row = gunRows[k];
-    const [on, owned] = [m.u === k, !!m.us[k]];
-    row.classList.toggle('can', !on && (owned || m.g >= g.cost));
-    row.classList.toggle('max', on || owned);
-    row.classList.toggle('on', on);
-    row.querySelector('.cost').textContent = on ? 'Equipped' : owned ? 'Equip' : g.cost;
-  });
   AMMO.forEach((a, k) => {
     ammoSlots[k].hidden = k > 0 && !m.am[k];
     ammoSlots[k].classList.toggle('on', m.ld === k);
     ammoSlots[k].querySelector('b').textContent = k ? m.am[k] : '';
-    if (!k) return;
-    const full = m.am[k] + a.pack > MAX_AMMO;
-    ammoRows[k].classList.toggle('can', !full && m.g >= a.cost);
-    ammoRows[k].querySelector('.name').textContent = `${a.name} ×${a.pack}`;
-    ammoRows[k].querySelector('.pips').textContent = m.am[k] ? `${m.am[k]} on board` : '';
-    ammoRows[k].querySelector('.cost').textContent = full ? 'FULL' : a.cost;
   });
   const any = m.am.some(Boolean);
   $('ammo').hidden = !any;
@@ -1640,45 +1617,224 @@ function updateArms(m) {
 function updateShop() {
   const me = myShip();
   if (!me) return;
-  const lvs = me.meta.l;
   $('goldv').textContent = me.meta.g;
-  $('shopgold').textContent = `${me.meta.g} gold`;
-  let any = false;
-  UPGRADES.forEach((up, i) => {
-    const lv = lvs[i];
-    const cost = up.costs[lv];
-    const row = shopRows[i];
-    // Nivåer over taket for skipsklassen er låst til man har kjøpt større skute.
-    const locked = cost !== undefined && lv >= levelCap(lvs, i);
-    const can = cost !== undefined && !locked && me.meta.g >= cost;
-    any ||= can;
-    row.classList.toggle('max', cost === undefined);
-    row.classList.toggle('locked', locked);
-    row.classList.toggle('can', can);
-    row.querySelector('.cost').textContent = cost === undefined ? (up.stock ? 'FULL' : 'MAX') : locked ? 'Bigger ship' : cost;
-    row.querySelectorAll('.pips i').forEach((p, j) => {
-      p.classList.toggle('on', j < lv);
-      p.classList.toggle('off', j >= levelCap(lvs, i));
-    });
-    if (i === SHIP) row.querySelector('.name').textContent = cost === undefined ? SHIP_CLASSES[lv] : `Buy ${SHIP_CLASSES[lv + 1].toLowerCase()}`;
-  });
-  $('shopbtn').classList.toggle('can', any);
+  const can = canImprove(me.meta);
+  // Verftet ligger ikke framme på sjøen, så det sies fra når det er noe å hente der.
+  if (can && !canAfford && !berth) feed('You can afford something new. Sail close to any island');
+  canAfford = can;
+  $('shopbtn').classList.toggle('can', can);
   updateArms(me.meta);
+  if (yardOpen) yard.update(me.meta);
 }
+let canAfford = false;
 
-// På små skjermer og berøringsskjermer er verftet et panel som åpnes med en knapp.
+// Små skjermer og berøringsskjermer får et tettere oppsett.
 const smallScreen = matchMedia('(max-width: 1000px), (max-height: 720px)');
 const setCompact = () => document.body.classList.toggle('compact', touch || smallScreen.matches);
 smallScreen.addEventListener('change', setCompact);
 setCompact();
-// I store vinduer er verftet alltid framme, og B legger det vekk.
-function openShop(open) {
-  const b = document.body.classList;
-  if (b.contains('compact')) b.toggle('shop', open);
-  else if (open === undefined) b.toggle('shut');
+
+// ---------- verftet ----------
+
+// Når skuta ligger nær en øy, kan hun legges for anker i verftet der. Kameraet går da inn på henne, og skuta viser
+// det man ser på. Prøveskytingen foregår langt utenfor kartet, med et eget skip og et mål.
+let berth = null; // øya skuta ligger ved nå
+let mooring = null; // { heading, shown, glide, was } mens verftet er åpent: kameraet, og hvordan det sto før
+let range = null;
+let shot = 0; // kula i prøveskytingen
+let shotAim = 45;
+const testMeta = () => ({ ...myShip().meta, ...mooring.shown });
+
+const yard = createYard({
+  send: order,
+  show(look) {
+    mooring.shown = { l: look.l, u: look.u, r: look.r, w: look.w };
+    dress(myShip(), testMeta());
+    if (range) {
+      range.use(testMeta());
+      updateTest();
+    }
+  },
+  turn: () => (mooring.glide = 1.2),
+});
+
+// Hva kameraet viser i hver fane: [bredde og høyde som skal få plass, høyden det ser mot, hvor bratt ovenfra]
+const YARD_VIEWS = {
+  ship: [34, 31, 9, 0.12],
+  gun: [23, 13, 4, 0.16],
+  rig: [30, 28, 11, 0.05],
+  wood: [27, 15, 3.5, 0.08],
+  crew: [24, 15, 5, 0.6],
+  hold: [24, 15, 5, 0.42],
+};
+
+function openYard() {
+  const me = myShip();
+  if (yardOpen || !me?.alive) return;
+  if (!berth) {
+    feed('Sail close to an island to use its shipyard');
+    return;
+  }
+  // Kameraet står på skrå foran eller bak skuta: helst på den siden der sjøen er, så øya blir bakgrunnen, og
+  // helst med sola i ryggen, så hun ikke ligger i skygge.
+  const { nx, nz } = shoreDist(berth, me.x, me.z);
+  let best = -Infinity;
+  let angle = 0;
+  for (const off of [0.95, -0.95, 2.2, -2.2]) {
+    const a = me.rot + off;
+    const open = Math.sin(a) * (nx + sky.sunDir.x * 0.6) + Math.cos(a) * (nz + sky.sunDir.z * 0.6) + (Math.abs(off) < 1 ? 0.25 : 0);
+    if (open > best) [best, angle] = [open, a];
+  }
+  mooring = { heading: angle - Math.PI, shown: {}, glide: 1.2, was: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist } };
+  cam.yaw = 0;
+  yardOpen = true;
+  sail = 0;
+  keys.clear();
+  endDrop(false);
+  sendInput();
+  openCrew(false);
+  mapPinned = false;
+  $('feed').replaceChildren();
+  $('yardplace').textContent = berth.name;
+  document.body.classList.add('yard');
+  $('yard').hidden = false;
+  yard.open(me.meta);
 }
-$('shopbtn').addEventListener('click', () => openShop());
-$('shopclose').addEventListener('click', () => openShop(false));
+
+function closeYard() {
+  if (!yardOpen) return;
+  stopTest();
+  const me = myShip();
+  yardOpen = false;
+  Object.assign(cam, mooring.was);
+  if (me) {
+    cam.heading = me.rot;
+    dress(me, me.meta);
+  }
+  mooring = null;
+  document.body.classList.remove('yard');
+  $('yard').hidden = true;
+  camera.clearViewOffset();
+  document.activeElement?.blur();
+  sendInput();
+}
+function leaveYard(why) {
+  if (yardOpen && why) feed(why);
+  closeYard();
+}
+$('shopbtn').addEventListener('click', openYard);
+$('yardclose').addEventListener('click', closeYard);
+
+// Delene man kan trykke på: [fane, punkt på skuta (mot babord, opp, mot baugen)]
+const spots = [['rig', 0, 14, -0.3], ['gun', 0, 2.2, 0.5], ['wood', 0, 1.2, 7.5], ['crew', 0, 5.5, -6]].map(([key, ...at]) => {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.textContent = { rig: 'Sails', gun: 'Cannons', wood: 'Hull', crew: 'Crew' }[key];
+  el.addEventListener('click', () => yard.open(myShip().meta, key));
+  $('spots').append(el);
+  return { key, at, el };
+});
+function placeSpots() {
+  const me = myShip();
+  const on = yardOpen && !range && me?.alive;
+  $('spots').hidden = !on;
+  if (!on) return;
+  const size = me.view.root.scale.x;
+  const near = Math.sin(mooring.heading + Math.PI + cam.yaw - me.rot) > 0 ? 2.8 : -2.8; // siden som vender mot kameraet
+  for (const { key, at: [, y, z], el } of spots) {
+    const x = key === 'gun' ? near : 0;
+    const p = toScreen(me.x + (Math.sin(me.rot) * z + Math.cos(me.rot) * x) * size, me.view.root.position.y + y * size, me.z + (Math.cos(me.rot) * z - Math.sin(me.rot) * x) * size);
+    el.hidden = !p || p[1] < 16; // delen er utenfor bildet
+    el.classList.toggle('on', yard.tab() === key);
+    if (p) el.style.transform = `translate(${Math.round(p[0])}px, ${Math.round(p[1])}px) translate(-50%, -50%)`;
+  }
+}
+
+// Kameraet holder seg i den delen av bildet panelene ikke dekker, og langt nok unna til at hele motivet får plass.
+function yardCamera(me, dt) {
+  const [W, H] = [view.clientWidth, view.clientHeight];
+  let [right, bottom] = [W, H];
+  if (!$('yardpanel').hidden) {
+    const box = $('yardpanel').getBoundingClientRect();
+    if (box.width && box.left > W * 0.3) right = box.left;
+    else if (box.width) bottom = $('testbtn').getBoundingClientRect().top;
+  }
+  if (range) bottom = Math.min(bottom, $('range').getBoundingClientRect().top);
+  camera.setViewOffset(W, H, (W - right) / 2, (H - bottom) / 2, W, H);
+  const lens = 2 * Math.tan((camera.fov * Math.PI) / 360);
+  const fit = (w, h) => Math.max(h / (lens * (bottom / H)), w / (lens * (W / H) * (right / W))) / tall;
+  if (range) {
+    // Bak skuta og litt til siden, så både hun og målet synes.
+    focus.set(RANGE_AT[0] + range.dist * 0.42, 5, RANGE_AT[1]);
+    cam.heading = Math.PI / 2 - 0.42;
+    cam.pitch = 0.3;
+    cam.dist = fit(34 + range.dist * 0.45, 26 + range.dist * 0.2) + range.dist * 0.42;
+    return;
+  }
+  const size = me.view.root.scale.x;
+  const [w, h, y, pitch] = YARD_VIEWS[yard.tab()];
+  focus.set(me.x, lerp(focus.y, y * size, 1 - Math.exp(-dt * 6)), me.z);
+  cam.heading = mooring.heading;
+  if ((mooring.glide -= dt) < 0) return; // nå bestemmer den som drar i bildet
+  const k = 1 - Math.exp(-dt * 6);
+  cam.pitch = lerp(cam.pitch, pitch, k);
+  cam.dist = lerp(cam.dist, fit(w * 1.2, h * 1.2), k); // likt for alle, så en større skute også ser større ut
+}
+
+function startTest() {
+  if (!yardOpen || range) return;
+  range = createRange({ setMeta, event: handleEvent, ships: state.ships, say: (text) => ($('rangesay').textContent = text) });
+  document.body.classList.add('testing');
+  $('range').hidden = false;
+  $('rangesay').textContent = 'Try before you buy. It costs nothing here';
+  range.move(+$('rangedist').value);
+  range.use(testMeta());
+  pickShot(myShip().meta.ld);
+}
+function stopTest() {
+  if (!range) return;
+  range = null;
+  rings[0].visible = false;
+  for (const id of [...state.balls.keys()]) if (id < 0) removeBall(id);
+  for (const s of [...state.ships.values()]) if (s.id < 0) removeShip(s);
+  for (const h of hits) if (h.x > WORLD) h.age = Infinity; // tallene fra treffene på banen
+  document.body.classList.remove('testing');
+  $('range').hidden = true;
+  mooring.glide = 1.2;
+}
+function pickShot(k) {
+  shot = k;
+  updateTest();
+}
+function fireTest() {
+  range?.fire(shot, shotAim);
+}
+function updateTest() {
+  shotButtons.forEach((b, k) => b.setAttribute('aria-pressed', k === shot));
+  const lob = isLob(mooring.shown.u);
+  $('rangeaim').parentElement.hidden = !lob;
+  [$('rangeaim').min, $('rangeaim').max] = range.reach(shot);
+  shotAim = +$('rangeaim').value;
+  $('aimv').textContent = `${shotAim} m`;
+  $('distv').textContent = `${range.dist} m`;
+}
+const shotButtons = AMMO.map((a, k) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.title = `${a.name}: ${a.desc}`;
+  b.innerHTML = `<i class="shot s${k}"></i>${a.short}`;
+  b.addEventListener('click', () => pickShot(k));
+  $('rangeshots').append(b);
+  return b;
+});
+$('rangedist').addEventListener('input', (e) => {
+  range.move(+e.target.value);
+  updateTest();
+});
+$('rangeaim').addEventListener('input', updateTest);
+$('rangefire').addEventListener('click', fireTest);
+$('testbtn').addEventListener('click', startTest);
+$('rangeclose').addEventListener('click', stopTest);
 
 // ---------- allianser ----------
 
@@ -1752,7 +1908,7 @@ function updateBoard() {
   boardDirty = false;
   updateBonds();
   updateCrew();
-  const list = [...state.ships.values()].filter((s) => s.meta.k === 'p').sort((a, b) => b.meta.s - a.meta.s).slice(0, 8);
+  const list = [...state.ships.values()].filter((s) => s.meta.k === 'p' && s.id > 0).sort((a, b) => b.meta.s - a.meta.s).slice(0, 8);
   $('boardlist').replaceChildren(
     ...list.map((s) => {
       const li = document.createElement('li');
@@ -1801,7 +1957,7 @@ function updateHud(now) {
   // Vindpila viser hvor vinden blåser i bildet, og skipet i ringen hvor du peker. Røde streker er rett i
   // vinden, grønne er bidevind på hver side. Teksten sier farten og hva vinden gjør med den.
   const along = Math.cos(state.wind - me.rot);
-  const factor = windFactor(me.rot, state.wind);
+  const factor = windFactor(me.rot, state.wind, me.stats.upwind);
   $('windarrow').style.transform = `rotate(${(cam.heading + cam.yaw + cam.turn - state.wind).toFixed(2)}rad)`;
   $('windship').style.transform = `rotate(${(cam.heading + cam.yaw + cam.turn - me.rot).toFixed(2)}rad)`;
   $('windname').textContent = along > 0.92 ? 'Running' : along > 0.38 ? 'Broad reach' : along > -0.38 ? 'Beam reach' : along > -0.88 ? 'Close-hauled' : 'In irons';
@@ -2014,6 +2170,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
 // ---------- hovedløkke ----------
 
 const focus = new THREE.Vector3();
+let yardOpen = false; // ligger for anker i verftet
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---------- startsiden ----------
@@ -2068,8 +2225,9 @@ function updateTitle(t, dt, nowMs) {
   }
   if (!state.ships.has(HERO)) {
     const save = loadSave();
+    const arms = savedArms(save);
     const show = { n: '', g: 0, s: 0 };
-    setMeta({ ...show, i: HERO, k: 'p', c: PLAYER_COLORS[0], l: save ? save.lv : [5, 5, 4, 5, 5, 5, 5, 0, 0, 2], t: save?.story ? trophies(save.story) : 0, u: savedArms(save).gun });
+    setMeta({ ...show, i: HERO, k: 'p', c: PLAYER_COLORS[0], l: save ? save.lv : [5, 5, 4, 5, 5, 5, 5, 0, 0, 2], t: save?.story ? trophies(save.story) : 0, u: arms.gun, r: arms.rig, w: arms.wood });
     setMeta({ ...show, i: NAVY, k: 'n', c: 0, l: [2, 2, 2, 2, 2, 2, 0, 0, 0, 1], t: 0, u: 0 });
   }
   const hero = state.ships.get(HERO);
@@ -2120,6 +2278,7 @@ renderer.setAnimationLoop(() => {
     playEvents(rt);
 
     state.wind = lerpAngle(state.wind, state.windTarget, 1 - Math.exp(-dt * 2));
+    range?.update(t, rt);
     for (const s of state.ships.values()) updateShip(s, rt, t, dt);
 
     updateBalls(rt, t);
@@ -2148,8 +2307,9 @@ renderer.setAnimationLoop(() => {
 
     const me = myShip();
     if (me) {
-      focus.set(me.x, 4, me.z);
+      if (!yardOpen) focus.set(me.x, 4, me.z);
       cam.heading = lerpAngle(cam.heading, me.rot, 1 - Math.exp(-dt * 2.2));
+      if (yardOpen) yardCamera(me, dt);
       const range = cannonRange(me.stats, me.meta.ld);
       const aiming = aimSides();
       rings.forEach((mesh, i) => {
@@ -2165,10 +2325,17 @@ renderer.setAnimationLoop(() => {
         const side = i === 0 ? 1 : -1;
         const x = me.x + Math.cos(me.rot) * side * range;
         const z = me.z - Math.sin(me.rot) * side * range;
-        mesh.visible = me.alive;
+        mesh.visible = me.alive && !yardOpen;
         mesh.position.set(x, waveHeight(x, z, t) + 0.4, z);
         mesh.rotation.y = me.rot;
       });
+    }
+    if (range) {
+      const lob = isLob(mooring.shown.u);
+      rings[0].visible = lob;
+      ringMat.opacity = 1;
+      if (lob) rings[0].position.set(RANGE_AT[0] + shotAim, waveHeight(RANGE_AT[0] + shotAim, RANGE_AT[1], t) + 0.6, RANGE_AT[1]);
+      $('rangefire').style.setProperty('--load', 1 - range.reload);
     }
     // Vindkast: korte skumstriper som driver over vannet og viser hvor vinden blåser.
     if (Math.random() < dt * 9) {
@@ -2182,10 +2349,13 @@ renderer.setAnimationLoop(() => {
     updateHud(nowMs);
     updateFlying(dt);
     updateMission(me, t, dt);
-    updateTalk(dt);
+    if (!yardOpen) updateTalk(dt);
     if (boardDirty) updateBoard();
     if ((mapTimer += dt) > 0.15) {
       mapTimer = 0;
+      berth = me?.alive ? yardAt(islands, me.x, me.z) : null;
+      $('shopbtn').hidden = !berth || yardOpen;
+      if (yardOpen && me && !yardAt(islands, me.x, me.z, 20)) leaveYard('The ship drifted away from the shipyard');
       drawMap(miniMap);
     }
     const big = keys.has('Tab') || mapPinned;

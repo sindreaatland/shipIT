@@ -35,6 +35,30 @@ export const GUNS = [
   // Mortere skyter i høy bue over øyer og skip, og treffer et område. Hver tar plassen til to kanoner.
   { key: 'mortar', name: 'Mortars', desc: 'Hold fire to aim the ring', cost: 2200, dmg: 2.4, reload: 2, range: 1.7, lob: true },
 ];
+// Seiltypene. `speed` og `turn` er ganget med det skuta ellers har. `upwind` er hvor mye av tapet mot vinden
+// seilene tar igjen, `tear` hvor lett kjettinger river dem, og `sight` hvor langt unna marinen ser dem.
+export const SAILS = [
+  { key: 'square', name: 'Square sails', desc: 'Good in most winds', cost: 0 },
+  { key: 'racing', name: 'Racing sails', desc: 'Enormous. Top speed, lazy turns', cost: 800, speed: 1.14, turn: 0.82 },
+  { key: 'lateen', name: 'Lateen sails', desc: 'Sharp turns, and strong against the wind', cost: 800, speed: 0.96, turn: 1.25, upwind: 0.5 },
+  { key: 'storm', name: 'Storm sails', desc: 'Small and tough. Chain shot barely bites', cost: 700, speed: 0.95, turn: 1.05, tear: 0.3 },
+  { key: 'black', name: 'Black sails', desc: 'The navy spots you at half the distance', cost: 1400, sight: 0.5 },
+];
+
+// Skrogtypene, på samme måte. `burn` er hvor mye skade ild gjør.
+export const HULLS = [
+  { key: 'oak', name: 'Oak planks', desc: 'What ships are made of', cost: 0 },
+  { key: 'cedar', name: 'Light cedar', desc: 'Faster and nimbler, but fragile', cost: 700, hp: 0.8, speed: 1.08, turn: 1.1 },
+  { key: 'copper', name: 'Copper bottom', desc: 'Slides better, and fire does half the damage', cost: 1000, hp: 1.05, speed: 1.04, burn: 0.5 },
+  { key: 'iron', name: 'Iron plating', desc: 'Shrugs off cannonballs, but heavy', cost: 1400, hp: 1.3, speed: 0.93, turn: 0.93 },
+];
+
+// Delene man velger én type av. Skipet har den som er i bruk under `now` og de kjøpte under `own`.
+export const PARTS = {
+  gun: { list: GUNS, now: 'gun', own: 'guns' },
+  rig: { list: SAILS, now: 'rig', own: 'rigs' },
+  wood: { list: HULLS, now: 'wood', own: 'woods' },
+};
 export const LOB_MIN = 30; // nærmere enn dette kan morterne ikke skyte
 export const LOB_VY = 36;
 export const LOB_TIME = (LOB_VY + Math.sqrt(LOB_VY * LOB_VY + 2 * GRAVITY * CANNON_Y)) / GRAVITY; // sekunder i lufta
@@ -52,13 +76,17 @@ export const AMMO = [
 export const MAX_AMMO = 300; // av hver type
 export const MAX_TORN = 0.85; // så ødelagte kan seilene bli
 
-// Kanoner og kuler fra en lagring. Verdiene vaskes, og skip lagret før typene fantes får vanlige kanoner.
+// Kanoner, seil, skrog og kuler fra en lagring. Verdiene vaskes, og skip lagret før typene fantes får de vanlige.
 export function savedArms(saved) {
-  const guns = GUNS.map((g, i) => i === 0 || !!(Array.isArray(saved?.guns) && saved.guns.includes(g.key)));
-  const gun = Math.max(0, GUNS.findIndex((g) => g.key === saved?.gun));
+  const parts = {};
+  for (const { list, now, own } of Object.values(PARTS)) {
+    parts[own] = list.map((o, i) => i === 0 || !!(Array.isArray(saved?.[own]) && saved[own].includes(o.key)));
+    const k = Math.max(0, list.findIndex((o) => o.key === saved?.[now]));
+    parts[now] = parts[own][k] ? k : 0;
+  }
   const ammo = AMMO.map((a, i) => (i ? Math.min(MAX_AMMO, Math.max(0, Math.floor(Number(saved?.ammo?.[a.key]) || 0))) : 0));
   const load = Math.max(0, AMMO.findIndex((a) => a.key === saved?.load));
-  return { guns, gun: guns[gun] ? gun : 0, ammo, load: ammo[load] ? load : 0 };
+  return { ...parts, ammo, load: ammo[load] ? load : 0 };
 }
 
 // Det som huskes om et skip mellom øktene. Nivåene lagres med nøkkelen til hver oppgradering, så lista kan
@@ -67,7 +95,7 @@ export function savedArms(saved) {
 export const saveOf = (ship) => ({
   keys: UPGRADES.map((up) => up.key), lv: ship.lv, gold: ship.gold, score: ship.score, story: ship.story,
   pals: [...ship.pals].filter((uid) => uid[0] !== '#'),
-  guns: GUNS.filter((_, i) => i && ship.guns[i]).map((g) => g.key), gun: GUNS[ship.gun].key,
+  ...Object.fromEntries(Object.values(PARTS).flatMap(({ list, now, own }) => [[own, list.filter((_, i) => i && ship[own][i]).map((o) => o.key)], [now, list[ship[now]].key]])),
   ammo: Object.fromEntries(AMMO.map((a, i) => [a.key, ship.ammo[i]]).filter(([, n]) => n)), load: AMMO[ship.load].key,
 });
 export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up.key)] || 0);
@@ -94,7 +122,7 @@ export function nextShip(lv) {
 }
 
 // Gulltransporten («g») er en egen, enorm skute: treg, men med fem ganger så sterkt skrog som en galeon.
-export function shipStats(levels, kind = 'p', gun = 0) {
+export function shipStats(levels, kind = 'p', gun = 0, rig = 0, wood = 0) {
   const heavy = kind === 'g';
   const lv = UPGRADES.map((_, i) => levels[i] || 0);
   const cls = Math.min(lv[SHIP], SHIP_CLASSES.length - 1);
@@ -103,14 +131,20 @@ export function shipStats(levels, kind = 'p', gun = 0) {
   // Det aller siste skrognivået gir en lang, forgylt rambukk som rammer mye hardere.
   const gilded = lv[0] >= UPGRADES[0].costs.length;
   const type = GUNS[gun];
+  const sails = SAILS[rig];
+  const hull = HULLS[wood];
   // Jaktkanonene: vanlige kanoner, uansett hva som står i bredsiden.
   const chase = { damage: Math.round(10 + 1.3 * e(3)), reload: 2.6 * Math.pow(0.945, e(4)), ballSpeed: 60 + 2.9 * e(5) };
   return {
     cls,
     size: heavy ? 1.6 : 1 + 0.15 * cls, // modellen og skroget i kollisjoner skaleres med klassen
-    maxHp: (100 + 25 * e(0)) * (heavy ? 5 : 1),
-    maxSpeed: heavy ? 11 : 16 + 0.9 * e(1),
-    turn: heavy ? 0.45 : (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls),
+    maxHp: Math.round((100 + 25 * e(0)) * (heavy ? 5 : 1) * (hull.hp || 1)),
+    maxSpeed: (heavy ? 11 : 16 + 0.9 * e(1)) * (sails.speed || 1) * (hull.speed || 1),
+    turn: (heavy ? 0.45 : (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls)) * (sails.turn || 1) * (hull.turn || 1),
+    upwind: sails.upwind || 0,
+    tear: sails.tear || 1,
+    sight: sails.sight || 1,
+    burn: hull.burn || 1,
     cannons,
     shots: type.lob ? Math.ceil(cannons / 2) : cannons, // kuler i en bredside
     lob: !!type.lob,
@@ -136,15 +170,16 @@ export function cannonRange(st, ammo = 0) {
 
 // Vinden blåser mot retningen `wind` (samme vinkelmål som skipets kurs). Farten avhenger av vinkelen mellom
 // dem: rett mot vinden nesten stopper skipet, men 45 grader på den (bidevind) går det aller fortest. Skal
-// man mot vinden, må man altså krysse fram og tilbake.
+// man mot vinden, må man altså krysse fram og tilbake. `upwind` er andelen av tapet seilene tar igjen.
 const POLAR = [[0, 1.1], [45, 1.18], [90, 1.12], [135, 1.3], [160, 0.7], [180, 0.45]]; // [grader fra medvind, fart]
-export function windFactor(rot, wind) {
+export function windFactor(rot, wind, upwind = 0) {
   const a = (Math.acos(Math.max(-1, Math.min(1, Math.cos(rot - wind)))) * 180) / Math.PI;
   let i = 1;
   while (i < POLAR.length - 1 && a > POLAR[i][0]) i++;
   const [[a0, f0], [a1, f1]] = [POLAR[i - 1], POLAR[i]];
   const k = (a - a0) / (a1 - a0);
-  return f0 + (f1 - f0) * k * k * (3 - 2 * k);
+  const f = f0 + (f1 - f0) * k * k * (3 - 2 * k);
+  return f + upwind * Math.max(0, 1 - f);
 }
 
 // Kanonenes plassering langs skroget (lokal z), likt på server og klient.
@@ -262,6 +297,20 @@ export function shoreDist(isl, x, z) {
   const slope = (coast(isl, a + 0.03) - coast(isl, a - 0.03)) / 0.06 / d;
   const inv = 1 / Math.hypot(1, slope);
   return { d: (d - coast(isl, a)) * inv, nx: ((dx + slope * dz) / d) * inv, nz: ((dz - slope * dx) / d) * inv };
+}
+
+// Verftet: hver øy har et, og skuta kan bare bygges om så nær stranda. Serveren gir litt `slack`, for den som
+// handler ser skuta si litt etter serveren, og den driver litt før ankeret tar.
+export const YARD_RANGE = 60;
+export function yardAt(islands, x, z, slack = 0) {
+  let best = YARD_RANGE + slack;
+  let found = null;
+  for (const o of islands) {
+    if (Math.hypot(o.x - x, o.z - z) > o.r + best) continue;
+    const { d } = shoreDist(o, x, z);
+    if (d < best) [best, found] = [d, o];
+  }
+  return found;
 }
 
 // Radien rundt hele øya: utenfor den er det alltid åpent hav.

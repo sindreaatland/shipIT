@@ -80,12 +80,12 @@ export class GameRoom extends DurableObject {
         this.timer = setInterval(() => this.tick(), TICK_MS);
       }
     } else if (c.id && m.t === 'in') {
-      this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo, m.d);
+      this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo, m.d, m.y);
     } else if (c.id && m.t === 'buy') {
       this.game.buy(c.id, m.k | 0);
       this.save(c);
-    } else if (c.id && (m.t === 'gun' || m.t === 'pack')) {
-      if (m.t === 'gun') this.game.setGun(c.id, m.k | 0);
+    } else if (c.id && (m.t === 'equip' || m.t === 'pack')) {
+      if (m.t === 'equip') this.game.equip(c.id, m.p, m.k | 0);
       else this.game.buyAmmo(c.id, m.k | 0);
       this.save(c);
     } else if (c.id && m.t === 'load') {
