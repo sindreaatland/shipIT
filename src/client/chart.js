@@ -34,12 +34,18 @@ export function drawChart(islands, S, m) {
       const rim = Math.max(Math.abs(x), Math.abs(z)) / WORLD;
       const age = 0.9 + blot(x, z) * 0.7 + Math.max(0, rim - 0.86) * 12;
       let c = PAPER[Math.min(3, Math.max(0, Math.floor(age + dith)))];
+      // Den nærmeste kysten bestemmer. Kanaløya er to øyer tett i tett.
+      let shore = null;
       for (const { isl, height, reach } of lands) {
         const lx = x - isl.x;
         const lz = z - isl.z;
         const d = Math.hypot(lx, lz);
         if (d > reach) continue;
         const off = d - coast(isl, Math.atan2(lz, lx));
+        if (!shore || off < shore.off) shore = { isl, height, lx, lz, off };
+      }
+      if (shore) {
+        const { isl, height, lx, lz, off } = shore;
         if (off < 0) {
           const h = height(lx, lz);
           const gx = (height(lx + step, lz) - h) / step;
@@ -54,7 +60,6 @@ export function drawChart(islands, S, m) {
           const band = (off / 15) * (1 + 0.25 * blot(x * 6, z * 6)) + dith * 0.8 - 0.4;
           if (band < 3) c = WASH[Math.max(0, Math.floor(band))];
         }
-        break;
       }
       const i = (py * S + px) * 4;
       img.data[i] = c[0];
@@ -72,6 +77,19 @@ export function drawChart(islands, S, m) {
   const p = (v) => (v / WORLD / 2 + 0.5) * S;
   const clear = (x, z, r) => islands.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + r);
   ctx.strokeStyle = INK;
+
+  // Skjærene er små kryss i blekk, som på ekte sjøkart.
+  ctx.lineWidth = Math.max(1, m * 0.35);
+  ctx.globalAlpha = 0.8;
+  for (const k of islands.flatMap((o) => o.rocks)) {
+    const w = Math.max(1.5, m * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(p(k.x) - w, p(k.z));
+    ctx.lineTo(p(k.x) + w, p(k.z));
+    ctx.moveTo(p(k.x), p(k.z) - w);
+    ctx.lineTo(p(k.x), p(k.z) + w);
+    ctx.stroke();
+  }
 
   // Små bølger i blekk der det er åpent hav.
   const rnd = mulberry32(77);

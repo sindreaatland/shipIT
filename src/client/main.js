@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
+import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -17,6 +17,7 @@ import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 import { createSolo, loadSave, clearSave } from './solo.js';
 import { drawLogo } from './logo.js';
 import { createYard, canImprove, META } from './yard.js';
+import { createFolk } from './folk.js';
 import { createRange, RANGE_AT, isLob } from './range.js';
 
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
@@ -45,6 +46,8 @@ const sky = createSky(scene);
 const { group: land, chimneys, craters } = createIslands(islands);
 scene.add(land);
 const life = createLife(islands);
+const folk = createFolk(islands);
+scene.add(folk.group);
 scene.add(life.group);
 const ocean = createOcean({ far: FAR_SEA, sunDir: sky.sunDir, islands });
 scene.add(ocean.mesh);
@@ -1033,6 +1036,30 @@ function handleEvent(e, time, fresh) {
       }
       break;
     }
+    case 'w': {
+      // Et skip har gått på et skjær eller en strand, og skroget tok skade.
+      const [, id, x, z, dmg] = e;
+      if (!fresh) break;
+      const s = state.ships.get(id);
+      const mine = id === state.myId;
+      fx.woodHit(x, 1.5, z);
+      debris.burst(x, 1.5, z, 5, 7);
+      sfx.hit(x, z, mine);
+      if (!s) break;
+      s.flash = 1;
+      showDamage(x, 4, z, dmg, mine ? 'me' : '');
+      if (mine) hurtFlash(1.2);
+      break;
+    }
+    case 'p': {
+      // En vaktpost i kanalen er skutt ut, eller bemannet igjen.
+      const p = folk.setPost(e[1], !!e[2]);
+      if (!fresh || e[2]) break;
+      fx.explosion(p.x, p.y + 3, p.z);
+      debris.burst(p.x, p.y + 3, p.z, 10, 10);
+      sfx.thud(p.x, p.z);
+      break;
+    }
     case 'o':
       addOil(e[1], e[2], e[3], time + e[4]);
       break;
@@ -1096,11 +1123,12 @@ function handleEvent(e, time, fresh) {
         if (camera.position.distanceTo(victim.view.root.position) < 160) cam.shake = Math.max(cam.shake, 0.9);
       }
       const name = (s) => Object.assign(document.createElement('b'), { textContent: s });
-      feed(name(killer ? killer.meta.n : 'The Sea'), ' sank ', name(victim.meta.n));
+      const toll = e[2] <= -100 && e[2] > -200; // tollvokterne har ikke noe skip
+      feed(name(killer ? killer.meta.n : toll ? 'The toll keepers' : 'The Sea'), ' sank ', name(victim.meta.n));
       if (e[1] === state.myId) {
         leaveYard();
         state.deadUntil = (time + 5 + INTERP - state.timeOffset) * 1000;
-        state.killedBy = killer ? killer.meta.n : 'the Sea';
+        state.killedBy = killer ? killer.meta.n : toll ? 'the toll keepers' : 'the Sea';
         $('dead').hidden = false;
         // Etter kapittel 4 vet man hva Havet tok første gang.
         const lines = hasTrophy(myShip().meta.t, 3) ? [...SINKING, SINKING_LATE] : SINKING;
@@ -1184,6 +1212,7 @@ function onMessage(msg) {
     for (const b of msg.barrels) addBarrel(...b);
     for (const b of msg.bottles) addBottle(...b);
     for (const m of msg.mines) addMine(...m);
+    for (const i of msg.down) folk.setPost(i, false);
     for (const [x, z, r, left] of msg.oil) addOil(x, z, r, msg.time + left);
     state.joined = true;
     const mine = msg.ships.find((m) => m.i === msg.id);
@@ -1657,6 +1686,7 @@ setCompact();
 // Når skuta ligger nær en øy, kan hun legges for anker i verftet der. Kameraet går da inn på henne, og skuta viser
 // det man ser på. Prøveskytingen foregår langt utenfor kartet, med et eget skip og et mål.
 let berth = null; // øya skuta ligger ved nå
+let inNarrows = false;
 let mooring = null; // { heading, shown, glide, was } mens verftet er åpent: kameraet, og hvordan det sto før
 let range = null;
 let shot = 0; // kula i prøveskytingen
@@ -2066,7 +2096,8 @@ const miniMap = makeMap('map', 'mapnames', 2.7);
 let bigMap = null; // tegnes først når startskjermen er oppe, se under
 setTimeout(() => {
   bigMap = makeMap('bigmapcv', 'bigmapnames', 4.4);
-  for (const o of islands) {
+  // Kanaløya er to halvdeler med ett navn.
+  for (const o of [...islands.filter((o) => !o.side), { ...NARROWS, name: 'The Narrows' }]) {
     const el = bigMap.names.appendChild(Object.assign(document.createElement('em'), { textContent: o.name }));
     el.style.left = `${(o.x / WORLD / 2 + 0.5) * 100}%`;
     el.style.top = `${((o.z + o.r) / WORLD / 2 + 0.5) * 100}%`;
@@ -2372,6 +2403,9 @@ renderer.setAnimationLoop(() => {
     if ((mapTimer += dt) > 0.15) {
       mapTimer = 0;
       berth = me?.alive ? yardAt(islands, me.x, me.z) : null;
+      const narrow = !!me?.alive && Math.abs(me.x - NARROWS.x) < 45 && Math.abs(me.z - NARROWS.z) < NARROWS.r + 25;
+      if (narrow && !inNarrows) feed('The Narrows: treasure, rocks and toll keepers. Mind your hull!');
+      inNarrows = narrow;
       $('shopbtn').hidden = !berth || yardOpen;
       if (yardOpen && me && !yardAt(islands, me.x, me.z, 20)) leaveYard('The ship drifted away from the shipyard');
       drawMap(miniMap);
@@ -2445,6 +2479,7 @@ renderer.setAnimationLoop(() => {
   }
 
   debris.update(dt, t);
+  folk.update(t, focus, myShip()?.alive ? myShip() : null);
   life.update(t, focus, (x, z) => {
     fx.splash(x, 0.2, z);
     fx.ring(x, z, 1.5);

@@ -251,8 +251,8 @@ export function landColor(name, h, slope) {
 }
 
 function islandGeometry(isl, height, rnd) {
-  const RINGS = 26;
-  const SEGS = 96; // nok til at bukter og odder får skarpe omriss
+  const RINGS = isl.r > 90 ? 40 : 26;
+  const SEGS = isl.r > 90 ? 240 : 96; // nok til at bukter og odder får skarpe omriss
   const pos = [];
   const col = [];
   const c = new THREE.Color();
@@ -560,11 +560,11 @@ export function createIslands(islands) {
   const trunks = [];
   const leaves = [];
   const rocks = [];
+  const reefs = [];
   const props = [];
   const lamps = [];
   const lava = [];
   const craters = []; // vulkanene, som det ryker av hele tiden
-  const biggest = islands.reduce((a, b) => (b.r > a.r ? b : a));
   for (const isl of islands) {
     const rnd = mulberry32(isl.seed + 7);
     const height = islandShape(isl);
@@ -588,6 +588,17 @@ export function createIslands(islands) {
     for (let i = 0; i < stones; i++) {
       const [x, z] = at(rnd() * 6.28, isl.r * (0.45 + rnd() * 0.55));
       addRock(isl.x + x, height(x, z), isl.z + z, 1.2 + rnd() * 2.6, rnd, rocks);
+    }
+
+    // Skjærene: et par kantete tinder på en bred fot, blanke og mørke nederst.
+    for (const k of isl.rocks) {
+      addRock(k.x, -0.2, k.z, k.r * 1.15, rnd, reefs);
+      for (let i = 0; i < 3; i++) {
+        const tall = k.r * (i ? 1 + rnd() * 0.8 : 2.2 + rnd() * 0.6);
+        const spire = new THREE.ConeGeometry(k.r * (i ? 0.45 : 0.62), tall, 5).rotateX((rnd() - 0.5) * 0.5).rotateZ((rnd() - 0.5) * 0.5).rotateY(rnd() * 6);
+        const off = i ? k.r * 0.55 : k.r * 0.1;
+        reefs.push(spire.toNonIndexed().translate(k.x + Math.cos(i * 2.6 + k.r) * off, tall * 0.42, k.z + Math.sin(i * 2.6 + k.r) * off));
+      }
     }
 
     // Landsbyen ligger der stranda er smalest, så brygga når ut i vannet. Resten av øya bygges rundt den.
@@ -699,7 +710,7 @@ export function createIslands(islands) {
       for (let i = 0; i <= 24; i++) rim.push(new THREE.Vector2(...raw((i / 24) * 6.2832, coast(isl, (i / 24) * 6.2832) * pool)));
       lava.push(new THREE.ShapeGeometry(new THREE.Shape(rim)).rotateX(Math.PI / 2).translate(isl.x, y + isl.r * 0.055, isl.z));
       craters.push([isl.x, y + 4, isl.z]);
-    } else if (isl === biggest || isl.name === 'Lighthouse Isle' || rnd() < 0.15) addLighthouse(isl.x + peak[0], peak[2] - 0.5, isl.z + peak[1], rnd, props, lamps);
+    } else if (isl.name === 'Pillar Bay' || isl.name === 'Lighthouse Isle' || rnd() < 0.15) addLighthouse(isl.x + peak[0], peak[2] - 0.5, isl.z + peak[1], rnd, props, lamps);
     if (rnd() < 0.34) {
       const a = va + Math.PI * (0.6 + rnd() * 0.8);
       const [x, z] = raw(a, coast(isl, a) - 3.5);
@@ -718,6 +729,7 @@ export function createIslands(islands) {
   add(trunks, toon({ color: 0x8a5a3c }), true);
   add(leaves, toon({ vertexColors: true, side: THREE.DoubleSide }), true);
   add(rocks, toon({ color: 0x6d6878, flatShading: true }), true);
+  add(reefs, toon({ color: 0x5a5468, flatShading: true }), true);
   add(props, toon({ vertexColors: true, flatShading: true }), true);
   add(lamps, new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.3, 0.9), fog: false }), false);
   add(lava, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.75, 0.16), side: THREE.DoubleSide, fog: false }), false);

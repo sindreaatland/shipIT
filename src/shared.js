@@ -230,6 +230,71 @@ const ISLANDS = [
   ['Smuggler’s Hole', 28, 'claw', 'mesa'],
 ];
 
+// De store øyene har faste plasser, der det er god plass mellom de andre.
+const BIG_ISLANDS = [
+  { name: 'Thunder Crown', x: -680, z: 660, r: 104, shape: 'claw', land: 'volcano', seed: 5101 },
+  { name: 'Merrow Land', x: 620, z: 480, r: 108, shape: 'bay', land: 'palm', seed: 5202 },
+];
+
+// The Narrows: en stor øy delt i to av en smal, buktende kanal. Kysten er én avstand per retning, så hver
+// halvdel er en øy for seg. Kanalen går langs z, med midten i `narrowsMid(z)` (lokale koordinater).
+export const NARROWS = { x: 600, z: -200, r: 150, width: 46 };
+const HALF_AT = 72; // så langt fra kanalen ligger midten av hver halvdel
+const narrowsMid = (z) => 9 * Math.sin(z / 38);
+const halves = new Map();
+function halfTable(side) {
+  let table = halves.get(side);
+  if (table) return table;
+  table = Array.from({ length: COAST_N }, (_, i) => {
+    const a = (i / COAST_N) * Math.PI * 2;
+    for (let d = 1; ; d += 0.25) {
+      const x = side * HALF_AT + Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      const u = Math.atan2(z, x);
+      const rim = NARROWS.r * (0.95 + 0.035 * Math.sin(u * 5 + 1) + 0.015 * Math.sin(u * 11));
+      if (Math.hypot(x, z) > rim || side * (x - narrowsMid(z)) < NARROWS.width / 2) return d;
+    }
+  });
+  // Rund av hjørnene der kanalen munner ut.
+  for (let n = 0; n < 2; n++) table = table.map((v, i) => (table.at(i - 1) + 2 * v + table[(i + 1) % COAST_N]) / 4);
+  halves.set(side, table);
+  return table;
+}
+
+function makeNarrows() {
+  return [-1, 1].map((side) => {
+    const name = side < 0 ? 'West Narrows' : 'East Narrows';
+    const isl = { x: NARROWS.x + side * HALF_AT, z: NARROWS.z, r: Math.max(...halfTable(side)), seed: 5300 + side, name, side, land: 'mesa' };
+    // Tollvokterne holder til på hver sin side av kanalen, og skattene ligger langs veggene.
+    isl.posts = [-96, -34, 34, 96].map((z) => z + side * 14).map((z) => ({ x: isl.x - side * HALF_AT + narrowsMid(z) + side * (NARROWS.width / 2 + 8), z: isl.z + z }));
+    isl.loot = (side < 0 ? [-78, 0, 78] : [-40, 40]).map((z) => ({ x: NARROWS.x + narrowsMid(z) + side * 14, z: NARROWS.z + z }));
+    return isl;
+  });
+}
+
+// Skjærene stikker opp av sjøen rundt øyene. I kanalen ligger de vekselvis på hver side av midten.
+function makeRocks(isl, islands) {
+  const rnd = mulberry32(isl.seed + 11);
+  const rocks = [];
+  const inNarrows = (x, z) => Math.abs(x - NARROWS.x) < NARROWS.width && Math.abs(z - NARROWS.z) < NARROWS.r + 45;
+  for (let i = 0, want = 3 + Math.floor(isl.r / 14); i < 200 && rocks.length < want; i++) {
+    const a = rnd() * Math.PI * 2;
+    const d = coast(isl, a) + 12 + rnd() * 26;
+    const k = { x: isl.x + Math.cos(a) * d, z: isl.z + Math.sin(a) * d, r: 1.8 + rnd() * 2.4 };
+    if (Math.max(Math.abs(k.x), Math.abs(k.z)) > WORLD - 20 || inNarrows(k.x, k.z)) continue;
+    if (rocks.some((o) => Math.hypot(o.x - k.x, o.z - k.z) < 26) || islands.some((o) => shoreDist(o, k.x, k.z).d < 8 + k.r)) continue;
+    rocks.push(k);
+  }
+  if (isl.side < 0) {
+    [-122, -94, -62, -32, -4, 26, 56, 86, 116].forEach((z, i) => {
+      const s = i % 2 ? 1 : -1;
+      rocks.push({ x: NARROWS.x + narrowsMid(z) + s * (4 + rnd() * 3), z: NARROWS.z + z, r: 2.6 + rnd() * 1.4 });
+      if (i % 2 === 0) rocks.push({ x: NARROWS.x + narrowsMid(z + 12) + s * 17, z: NARROWS.z + z + 12, r: 1.8 + rnd() });
+    });
+  }
+  return rocks;
+}
+
 // Øyene er deterministiske, så server og klient er alltid enige uten å sende dem over nettet.
 export function makeIslands() {
   const rnd = mulberry32(1337);
@@ -243,6 +308,8 @@ export function makeIslands() {
       break;
     }
   }
+  islands.push(...BIG_ISLANDS.map((o) => ({ ...o })), ...makeNarrows());
+  for (const isl of islands) isl.rocks = makeRocks(isl, islands);
   return islands;
 }
 
@@ -262,6 +329,10 @@ const coasts = new WeakMap();
 // Kystlinjen som tabell, i andel av r, for jevnt fordelte vinkler atan2(z, x).
 export function coastTable(isl) {
   let table = coasts.get(isl);
+  if (!table && isl.side) {
+    table = Float32Array.from(halfTable(isl.side), (v) => v / isl.r);
+    coasts.set(isl, table);
+  }
   if (!table) {
     const rnd = mulberry32(isl.seed + 3);
     const [turn, p1, p2, p3] = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];

@@ -68,6 +68,18 @@ const FOE_SIGHT = 220; // så langt unna oppdager fiendene i historien spilleren
 const HELP_RANGE = 450; // så langt unna søker et handelsskip hjelp, og så langt forfølger et skip den som skjøt på det
 const GRUDGE = 60; // sekunder et skip husker hvem som angrep
 const COMBAT = 6; // de seks første oppgraderingene (skrog … krutt) er dem marinen ruster opp
+// Grunnstøting: så stor andel av skroget ryker i full fart mot en strand og mot et skjær.
+const GROUND_HARM = 0.1;
+const ROCK_HARM = 0.18;
+// Tollvokterne i kanalen. De skyter på spillere i nærheten, og kan skytes ut en stund.
+const POST_RANGE = 62;
+const POST_HP = 34;
+const POST_RELOAD = 4.5;
+const POST_DOWN = 90;
+const POST_GOLD = 15;
+const POST_ID = -100; // vokternes kuler eies av POST_ID - nummeret
+const LOOT_GOLD = 120;
+const LOOT_TIME = 240; // sekunder før en ny kiste skylles inn i kanalen
 const GOLD_FIRST = 75; // sekunder før den første gulltransporten legger ut
 const GOLD_CHESTS = 30; // kister som flyter opp når den synker
 const STORY_START = 5; // sekunder før historien begynner
@@ -128,6 +140,8 @@ export class Game {
     this.npcRespawns = [];
     this.events = [];
     this.nextId = 1;
+    this.posts = this.islands.flatMap((o) => o.posts || []).map((p) => ({ ...p, hp: POST_HP, reload: rand(0, POST_RELOAD), downUntil: 0 }));
+    this.loot = this.islands.flatMap((o) => o.loot || []).map((p) => ({ ...p, id: 0, at: 0 }));
     this.time = 0;
     this.spawnTimer = 0;
     this.refitTimer = 0;
@@ -136,6 +150,7 @@ export class Game {
     this.windTarget = this.wind;
     this.windHold = 0;
     for (let i = 0; i < COIN_TARGET; i++) this.spawnCoin();
+    this.updateLoot();
     for (let i = 0; i < BARREL_TARGET; i++) this.spawnBarrel();
     for (let i = 0; i < BOTTLE_TARGET; i++) this.spawnBottle();
     for (const kind of Object.keys(NPC_TYPES)) {
@@ -147,13 +162,27 @@ export class Game {
 
   // ---------- spawning ----------
 
+  // Er det åpent hav med god plass til øyer og skjær?
+  clear(x, z, margin) {
+    return this.islands.every((o) => Math.hypot(o.x - x, o.z - z) > islandBlockRadius(o) + margin && o.rocks.every((k) => Math.hypot(k.x - x, k.z - z) > k.r + 6 + Math.min(margin, 12)));
+  }
+
+  // Kistene i kanalen: en ny skylles inn en stund etter at den forrige ble tatt.
+  updateLoot() {
+    for (const p of this.loot) {
+      if (this.coins.has(p.id)) p.at = this.time + LOOT_TIME;
+      else if (this.time >= p.at) {
+        p.id = this.nextId;
+        this.spawnCoin(p.x, p.z, LOOT_GOLD);
+      }
+    }
+  }
+
   freeSpot(margin = 14) {
     for (let i = 0; i < 200; i++) {
       const x = rand(-WORLD + 40, WORLD - 40);
       const z = rand(-WORLD + 40, WORLD - 40);
-      if (this.islands.every((o) => Math.hypot(o.x - x, o.z - z) > islandBlockRadius(o) + margin)) {
-        return { x, z };
-      }
+      if (this.clear(x, z, margin)) return { x, z };
     }
     return { x: 0, z: 0 };
   }
@@ -237,6 +266,7 @@ export class Game {
       burnUntil: 0, // står i brann etter å ha ligget i brennende olje
       burnBy: 0,
       ramAt: -100,
+      groundAt: -100, // sist gang det gikk på grunn
       aground: 0, // 1 = står på grunn med baugen (må rygge), -1 = med hekken (må forover)
       lastHit: -100,
       dead: false,
@@ -553,7 +583,7 @@ export class Game {
       const d = islandBlockRadius(isl) + rand(35, 80);
       const p = { x: isl.x + Math.cos(a) * d, z: isl.z + Math.sin(a) * d };
       if (Math.max(Math.abs(p.x), Math.abs(p.z)) > WORLD - 30) continue;
-      if (this.islands.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > islandBlockRadius(o) + 25)) return p;
+      if (this.clear(p.x, p.z, 25)) return p;
     }
     return this.freeSpot(30);
   }
@@ -593,7 +623,7 @@ export class Game {
         const d = rand(150, 190);
         const q = { x: s.x + Math.sin(a) * d, z: s.z + Math.cos(a) * d };
         if (Math.max(Math.abs(q.x), Math.abs(q.z)) > WORLD - 30) continue;
-        if (this.islands.every((o) => Math.hypot(o.x - q.x, o.z - q.z) > islandBlockRadius(o) + 20)) p = q;
+        if (this.clear(q.x, q.z, 20)) p = q;
       }
       if (p) this.makeFoe(s, name, lv, p, { chase: CHASE_SIGHT, soft: CHASE_SOFT });
     });
@@ -620,7 +650,8 @@ export class Game {
       const o = this.islands.find((isl) => isl.name === step.to);
       Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26 });
     } else if (step.k === 'treasure') {
-      const p = lost || this.spotNear(step.at);
+      // Lasten kan ha sunket før øyene fikk sin plass på kartet. Ligger den inne på land, driver den ut igjen.
+      const p = lost ? (this.islands.some((o) => shoreDist(o, lost.x, lost.z).d < 0) ? this.freeSpot(30) : lost) : this.spotNear(step.at);
       Object.assign(m, { x: r1(p.x), z: r1(p.z), r: 14 });
     } else if (step.k === 'hunt') {
       const p = this.spotNear(step.at);
@@ -642,7 +673,7 @@ export class Game {
   // steget i den.
   newTask(s) {
     const last = s.lastTask;
-    const far = this.islands.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
+    const far = this.islands.filter((o) => !o.side && Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
     const kinds = Object.keys(MISSIONS).filter((k) => k !== last && k !== s.mission?.k && (k !== 'navy' || s.score >= 4 * SEASONED_SCORE) && (k !== 'post' || far.length));
     const k = kinds[Math.floor(Math.random() * kinds.length)];
     const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay };
@@ -769,6 +800,7 @@ export class Game {
       bottles: [...this.bottles.values()].map((b) => [b.id, b.x, b.z]),
       mines: [...this.mines.values()].map((m) => [m.id, m.x, m.z, m.owner]),
       oil: this.oil.map((o) => [o.x, o.z, o.r, r2(o.until - this.time)]),
+      down: this.posts.flatMap((p, i) => (p.downUntil ? [i] : [])),
     };
   }
 
@@ -791,6 +823,7 @@ export class Game {
       if (s.ai) this.think(s);
       if (s.kind === 'p') this.updateWanted(s, dt);
       this.moveShip(s, dt);
+      if (s.dead) continue;
       s.reloadL -= dt;
       s.reloadR -= dt;
       s.reloadF -= dt;
@@ -831,7 +864,9 @@ export class Game {
     this.updateBalls(dt);
     this.updateMines();
     this.updateOil();
+    this.updatePosts(dt);
     this.collectCoins();
+    this.updateLoot();
     this.updateMissions();
     this.replenish(dt);
     for (const s of this.ships.values()) {
@@ -879,26 +914,49 @@ export class Game {
     s.z += (fz * s.speed - fx * s.slip) * dt;
 
     // Øyer: test baug, midt og akter som tre sirkler. Skipet som renner inn i stranda setter seg fast.
-    let hit = false;
+    let hit = null; // stedet skroget tok i
+    let harm = GROUND_HARM;
     let near = false;
     for (const o of this.islands) {
-      const reach = islandBlockRadius(o) + 15;
+      const reach = islandBlockRadius(o) + 60;
       if (Math.abs(o.x - s.x) > reach || Math.abs(o.z - s.z) > reach) continue;
       for (let k = -1; k <= 1; k++) {
-        const { d, nx, nz } = shoreDist(o, s.x + fx * k * SHIP_HALF_LEN * st.size, s.z + fz * k * SHIP_HALF_LEN * st.size);
+        const x = s.x + fx * k * SHIP_HALF_LEN * st.size;
+        const z = s.z + fz * k * SHIP_HALF_LEN * st.size;
+        const { d, nx, nz } = shoreDist(o, x, z);
         // Skroget stopper to meter fra vannkanten og skyves rett ut fra den.
         if (d < 1.99) {
           s.x += nx * (2 - d);
           s.z += nz * (2 - d);
-          hit = true;
+          hit = { x, z };
         }
         if (d < 3.5) near = true;
+        for (const rock of o.rocks) {
+          const [dx, dz] = [x - rock.x, z - rock.z];
+          const gap = Math.hypot(dx, dz) - rock.r;
+          if (gap < 3.5) near = true;
+          if (gap >= 1.99) continue;
+          s.x += (dx / (gap + rock.r || 1)) * (2 - gap);
+          s.z += (dz / (gap + rock.r || 1)) * (2 - gap);
+          hit = { x, z };
+          harm = ROCK_HARM;
+        }
       }
     }
     if (hit) {
       s.slip = 0;
-      if (!s.aground && Math.abs(s.speed) > 0.5) s.aground = Math.sign(s.speed);
+      const pace = Math.abs(s.speed);
+      const struck = !s.aground && pace > 0.5;
+      if (struck) s.aground = Math.sign(s.speed);
       if (s.speed * s.aground >= 0) s.speed = 0;
+      // Smellen river opp skroget, mer jo fortere det gikk. NPC-ene har kjentfolk om bord.
+      if (struck && s.kind === 'p' && !s.input.moored && this.time - s.groundAt > 2) {
+        s.groundAt = this.time;
+        const dmg = Math.max(1, Math.round(st.maxHp * harm * clamp(pace / 16, 0.2, 1.3)));
+        this.events.push(['w', s.id, r1(hit.x), r1(hit.z), dmg]);
+        this.damage(s, dmg, 0, false);
+        if (s.dead) return;
+      }
     } else if (!near) {
       s.aground = 0;
     }
@@ -1048,6 +1106,51 @@ export class Game {
     };
     this.mines.set(m.id, m);
     this.events.push(['n+', m.id, m.x, m.z, m.owner, MINE_RELOAD]);
+  }
+
+  // ---------- tollvokterne ----------
+
+  updatePosts(dt) {
+    this.posts.forEach((p, i) => {
+      if (p.downUntil) {
+        if (this.time < p.downUntil) return;
+        Object.assign(p, { downUntil: 0, hp: POST_HP, reload: POST_RELOAD });
+        this.events.push(['p', i, 1]);
+      }
+      if ((p.reload -= dt) > 0) return;
+      let target = null;
+      let best = POST_RANGE;
+      for (const s of this.ships.values()) {
+        const d = Math.hypot(s.x - p.x, s.z - p.z);
+        if (s.kind === 'p' && !s.dead && d < best) [best, target] = [d, s];
+      }
+      if (!target) return;
+      p.reload = POST_RELOAD * rand(0.8, 1.2);
+      // Sikt der skipet er når kula kommer fram, men ikke helt presist.
+      const v = 38;
+      const lead = best / v;
+      const dx = target.x + Math.sin(target.rot) * target.speed * lead - p.x + rand(-5, 5);
+      const dz = target.z + Math.cos(target.rot) * target.speed * lead - p.z + rand(-5, 5);
+      const d = Math.hypot(dx, dz) || 1;
+      const time = d / v;
+      const b = {
+        id: this.nextId++, owner: POST_ID - i, post: true, dmg: 4 + target.st.maxHp * 0.02, kind: 0, lob: false, blast: 0, age: 0,
+        x: p.x, y: 7, z: p.z, vx: (dx / d) * v, vy: (GRAVITY * time) / 2 - 5 / time, vz: (dz / d) * v,
+      };
+      this.balls.push(b);
+      this.events.push(['b', b.owner, 0, 0, [[b.id, r1(b.x), b.y, r1(b.z), r1(b.vx), r1(b.vy), r1(b.vz), 0]]]);
+    });
+  }
+
+  // Kula `b` treffer en vaktpost. Etter nok treff stikker vokterne av en stund.
+  hitPost(p, b) {
+    this.events.push(['h', b.id, 2, r1(b.x), r1(Math.max(1, b.y)), r1(b.z)]);
+    p.hp -= b.dmg * AMMO[b.kind].hull;
+    if (p.hp > 0) return;
+    p.downUntil = this.time + POST_DOWN;
+    this.events.push(['p', this.posts.indexOf(p), 0]);
+    const owner = this.ships.get(b.owner);
+    if (owner?.kind === 'p') this.addGold(owner, POST_GOLD);
   }
 
   // ---------- brennende olje ----------
@@ -1202,8 +1305,21 @@ export class Game {
         }
       }
     }
+    if (b.post) return false; // skutt ut fra land
+    for (const p of this.posts) {
+      const d = p.downUntil ? Infinity : Math.hypot(p.x - b.x, p.z - b.z);
+      if (d < 6 && b.y < 12) {
+        this.hitPost(p, b);
+        return true;
+      }
+      if (d < 20 && b.y > 1.2) return false; // åpent skuddfelt mellom posten og vannet
+    }
     for (const o of this.islands) {
       const d = Math.hypot(o.x - b.x, o.z - b.z);
+      if (d < o.r + 60 && o.rocks.some((k) => b.y < k.r * 1.6 && Math.hypot(k.x - b.x, k.z - b.z) < k.r)) {
+        this.events.push(['h', b.id, 2, r1(b.x), r1(Math.max(0.5, b.y)), r1(b.z)]);
+        return true;
+      }
       if (d > o.r) continue;
       const edge = coast(o, Math.atan2(b.z - o.z, b.x - o.x));
       // Grov høydeprofil: strand ytterst, ås mot midten.
@@ -1498,13 +1614,17 @@ export class Game {
       }
     }
 
-    // Styr unna øyer som ligger i kursen.
+    // Styr unna øyer og skjær som ligger i kursen.
+    const ahead = [];
     for (const o of this.islands) {
+      if (Math.hypot(o.x - s.x, o.z - s.z) > islandBlockRadius(o) + 140) continue;
+      ahead.push([o, islandBlockRadius(o) + 16, 60], ...o.rocks.map((k) => [k, k.r + 9, 35]));
+    }
+    for (const [o, clear, look] of ahead) {
       const dx = o.x - s.x;
       const dz = o.z - s.z;
       const d = Math.hypot(dx, dz);
-      const clear = islandBlockRadius(o) + 16;
-      if (d > clear + 60) continue;
+      if (d > clear + look) continue;
       const rel = wrap(Math.atan2(dx, dz) - s.rot);
       const half = Math.asin(Math.min(1, clear / d));
       if (Math.abs(rel) < half + 0.15) {

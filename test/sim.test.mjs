@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
 import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
-import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, KEGS, OIL, makeIslands, shoreDist } from '../src/shared.js';
+import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -21,7 +21,7 @@ const openShop = () => Object.assign(new Game(), { inYard: () => true });
 {
   const g = new Game();
   const init = g.initMessage(0);
-  assert.equal(init.coins.length, 180);
+  assert.equal(init.coins.length, 185); // fem av dem er kistene i kanalen
   assert.equal(init.barrels.length, 80);
   assert.equal(init.bottles.length, 12);
   assert.equal(init.ships.length, 16);
@@ -637,7 +637,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   const g = new Game();
   g.ships.clear();
   g.islands.length = 0;
-  g.islands.push({ x: 0, z: 0, r: 40, seed: 1 });
+  g.islands.push({ rocks: [], x: 0, z: 0, r: 40, seed: 1 });
   g.wind = g.windTarget = 0;
   g.windHold = 1e9;
   const a = g.addPlayer('A');
@@ -942,7 +942,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
 // Øyene har ulik form, og skipene stopper ved den kystlinjen som tegnes: uansett retning, også i buktene.
 {
   const islands = makeIslands();
-  assert.equal(islands.length, 22);
+  assert.equal(islands.length, 26);
   assert.ok(new Set(islands.map((o) => o.shape)).size >= 5 && new Set(islands.map((o) => o.land)).size >= 5);
   let bays = 0;
   for (const isl of islands) {
@@ -952,8 +952,12 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
       g.barrels.clear();
       g.npcRespawns.length = 0;
       const a = g.addPlayer('A');
+      for (const o of g.islands) o.rocks = []; // her gjelder det bare stranda
+      g.posts = [];
       const ang = (i / 12) * Math.PI * 2;
       const from = isl.r + 25;
+      // Halvdelene av kanaløya nås ikke utenfra på den siden der den andre halvdelen ligger.
+      if (isl.side && Math.cos(ang) * isl.side < 0.4) continue;
       Object.assign(a, { x: isl.x + Math.cos(ang) * from, z: isl.z + Math.sin(ang) * from, rot: Math.atan2(-Math.cos(ang), -Math.sin(ang)), speed: 0, missionAt: 1e9 });
       g.setInput(a.id, 1, 0, false, false);
       run(g, 14);
@@ -1295,6 +1299,130 @@ for (let i = 0; i < STORY.length; i++) {
   const had = a.mission.have;
   g.progress(a, a.mission.k);
   assert.deepEqual([a.mission.have, a.task.have], [had + 1, 1]);
+}
+
+// Skjærene ligger i sjøen, klar av alle øyene, og kanalen kan seiles gjennom med den største skuta.
+{
+  const islands = makeIslands();
+  const rocks = islands.flatMap((o) => o.rocks);
+  assert.ok(rocks.length > 100 && islands.every((o) => o.rocks.length >= 3));
+  const depth = (x, z) => Math.min(...islands.map((o) => (Math.hypot(o.x - x, o.z - z) > o.r + 60 ? 60 : shoreDist(o, x, z).d)));
+  for (const k of rocks) assert.ok(depth(k.x, k.z) > k.r * 0.5, 'et skjær ligger på land');
+  for (const p of islands.flatMap((o) => o.loot || [])) assert.ok(depth(p.x, p.z) > 3 && rocks.every((k) => Math.hypot(k.x - p.x, k.z - p.z) > k.r + 1), 'kistene kan nås');
+  for (const p of islands.flatMap((o) => o.posts || [])) assert.ok(depth(p.x, p.z) < -3, 'vaktpostene står på land');
+  // Flommer sjøen fra nord til sør, med seks meter klaring til alt?
+  const open = (x, z) => depth(x, z) > 6 && rocks.every((k) => Math.hypot(k.x - x, k.z - z) > k.r + 6);
+  const seen = new Set();
+  const queue = [[0, -170]];
+  let through = false;
+  while (queue.length && !through) {
+    const [x, z] = queue.pop();
+    const key = `${x},${z}`;
+    if (seen.has(key) || Math.abs(x) > 40 || Math.abs(z) > 176 || !open(NARROWS.x + x, NARROWS.z + z)) continue;
+    seen.add(key);
+    through = z >= 170;
+    queue.push([x + 2, z], [x - 2, z], [x, z - 2], [x, z + 2]);
+  }
+  assert.ok(through, 'kanalen er sperret');
+}
+
+// Å gå på land eller på et skjær koster skrog, mest i stor fart og mest på skjær. Så kan man rygge seg løs.
+{
+  const crash = (speed, rock) => {
+    const g = new Game();
+    g.ships.clear();
+    g.posts = [];
+    const a = g.addPlayer('A');
+    a.missionAt = Infinity;
+    const isl = g.islands.find((o) => o.name === 'Sugarloaf');
+    const k = isl.rocks[0];
+    // Kom rett mot land fra øst, eller mot skjæret utenfra.
+    const to = rock ? k : { x: isl.x, z: isl.z };
+    const out = rock ? Math.atan2(k.z - isl.z, k.x - isl.x) : 0;
+    if (!rock) isl.rocks = [];
+    const from = rock ? k.r + 14 : isl.r + 16;
+    Object.assign(a, { x: to.x + Math.cos(out) * from, z: to.z + Math.sin(out) * from, speed });
+    a.rot = Math.atan2(to.x - a.x, to.z - a.z);
+    let ev = [];
+    for (let i = 0; i < 300 && !a.aground; i++) {
+      a.speed = speed;
+      ev = ev.concat(run(g, 0.05));
+    }
+    assert.equal(a.aground, 1);
+    const hits = ev.filter((e) => e[0] === 'w' && e[1] === a.id);
+    assert.equal(hits.length, 1);
+    const lost = a.st.maxHp - a.hp;
+    assert.equal(lost, hits[0][4]);
+    g.setInput(a.id, 1, 0, false, false);
+    run(g, 3);
+    assert.equal(a.st.maxHp - a.hp <= lost, true, 'å stå på grunn koster ikke mer');
+    g.setInput(a.id, -1, 0, false, false);
+    run(g, 6);
+    assert.equal(a.aground, 0, 'ryggen kommer man seg løs');
+    return lost;
+  };
+  const [slow, fast, rock] = [crash(5, false), crash(16, false), crash(16, true)];
+  assert.ok(slow >= 1 && fast > slow && rock > fast, `${slow} ${fast} ${rock}`);
+}
+
+// Tollvokterne skyter på spillere i kanalen, ikke på dem utenfor, og kan skytes ut en stund.
+{
+  const g = new Game();
+  g.ships.clear();
+  g.npcRespawns.length = 0;
+  const a = g.addPlayer('A');
+  a.missionAt = Infinity;
+  const stay = (x, z, sec) => {
+    let ev = [];
+    for (let t = 0; t < sec; t += 0.5) {
+      Object.assign(a, { x, z, speed: 0, rot: 0, hp: a.st.maxHp });
+      ev = ev.concat(run(g, 0.5));
+    }
+    return ev;
+  };
+  assert.equal(stay(NARROWS.x, NARROWS.z + 260, 10).some((e) => e[0] === 'b'), false);
+  const ev = stay(NARROWS.x, NARROWS.z - 14, 20);
+  assert.ok(ev.some((e) => e[0] === 'b' && e[1] <= -100), 'de skyter');
+  assert.ok(ev.some((e) => e[0] === 'h' && e[6] === a.id), 'og treffer');
+  assert.equal(g.stars(a), 0);
+  // En helt ny skute kan skyte ut en post med bredsiden.
+  const near = g.posts[4];
+  for (let t = 0; t < 30 && !near.downUntil; t += 0.5) {
+    g.setInput(a.id, 0, 0, true, true);
+    stay(near.x - 31, near.z, 0.5);
+  }
+  assert.ok(near.downUntil, 'vaktposten kan treffes fra kanalen');
+  near.downUntil = 0;
+  const post = g.posts[0];
+  const gold = a.gold;
+  for (let i = 0; i < 9 && !post.downUntil; i++) g.hitPost(post, { id: 0, owner: a.id, kind: 0, dmg: 10, x: 0, y: 1, z: 0 });
+  assert.equal(a.gold, gold + 15);
+  assert.deepEqual(g.initMessage(a.id).down, [0]);
+  Object.assign(a, { x: 0, z: 0 });
+  g.time = post.downUntil + 1;
+  g.events.length = 0;
+  g.updatePosts(0.05);
+  assert.deepEqual(g.events.find((e) => e[0] === 'p'), ['p', 0, 1]);
+  // Tapt last som ligger inne på en ny øy, drives ut på åpent hav, og ingen post går til kanaløya.
+  const step = STORY.findIndex((x) => x.cargo);
+  Object.assign(a.story, { i: step, lost: { x: 620, z: 480 } });
+  g.storyMission(a);
+  assert.equal(a.mission.lost, 1);
+  assert.ok(g.islands.every((o) => shoreDist(o, a.mission.x, a.mission.z).d > 0));
+  for (let i = 0; i < 200; i++) {
+    g.newTask(a);
+    assert.ok(!/Narrows/.test(a.task.name || ''));
+  }
+  // Kistene ligger i kanalen, og kommer tilbake en stund etter at de er tatt.
+  const chest = g.loot[0];
+  assert.equal(g.coins.get(chest.id).v, 120);
+  Object.assign(a, { x: chest.x, z: chest.z });
+  g.collectCoins();
+  g.updateLoot();
+  assert.equal(g.coins.has(chest.id), false);
+  g.time += 241;
+  g.updateLoot();
+  assert.ok(g.coins.has(chest.id));
 }
 
 console.log('ok');

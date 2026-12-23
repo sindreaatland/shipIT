@@ -6,7 +6,7 @@ import { coastTable } from '../shared.js';
 
 const G = 9.8;
 const STEEP = 0.55;
-const MAX_ISLANDS = 24;
+const MAX_ISLANDS = 28;
 
 // [retning x, retning z, bølgelengde, amplitude]
 const RAW = [

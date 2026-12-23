@@ -57,11 +57,20 @@ Vinden dreier sakte: rett mot vinden er farten 45 %, men 45 grader på den
 (bidevind, grønt i vindringen) går skipet fortest, 130 %. Skal du mot vinden, må du krysse. Skipene er tunge og
 skrenser i skarpe svinger. Første seiltrinn heiser toppseil, klyver og mesan, andre trinn resten. Skip som støter sammen tar skade, og den
 som renner baugen inn i den andre gir mest og tar minst. Skrogoppgraderinger gjør rambukken sterkere.
-Renner du inn i en øy, står skipet på grunn til du rygger løs.
+Renner du inn i en øy eller på et skjær, står skipet på grunn til du rygger løs, og skroget tar skade. Et skjær i full
+fart koster nesten en femdel av skroget, en strand en tidel. Jo saktere, jo mindre. Skjærene ligger rundt alle øyene
+og er små kryss på kartet.
 
-De 22 øyene har hver sin form og sitt landskap: granskog, høstskog, palmebukter, platåer, sandrev og
-en vulkan. De står i lista `ISLANDS` i `src/shared.js`. Serveren, 3D-øyene, brenningen og sjøkartet leser
+De 26 øyene har hver sin form og sitt landskap: granskog, høstskog, palmebukter, platåer, sandrev og
+vulkaner. De står i listene `ISLANDS` og `BIG_ISLANDS` i `src/shared.js`. Serveren, 3D-øyene, brenningen og sjøkartet leser
 samme kystlinje, så det går an å seile inn i buktene.
+
+Folk bor på øyene. De rusler langs stranda, fisker og danser rundt bål, og vinker når du seiler forbi. De er bare med i
+klienten (`src/client/folk.js`).
+
+**The Narrows** øst på kartet er en stor øy delt i to av en smal kanal. Der ligger fem kister med 120 gull, og en ny
+skylles inn fire minutter etter at den forrige ble tatt. Kanalen er full av skjær, og åtte vaktposter skyter på alle som
+kommer for nær. Skyter du ut en post, får du 15 gull, og vokterne er borte i halvannet minutt. Det gir ingen stjerner.
 
 ## Oppdrag og gulltransport
 
