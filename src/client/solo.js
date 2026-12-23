@@ -2,9 +2,9 @@
 // WebSocket-en mot serveren (send og readyState), så resten av klienten ikke merker forskjell.
 // Skipet lagres i nettleseren, så man kan fortsette med de samme oppgraderingene og den samme skatten.
 import { Game } from '../server/game.js';
-import { saveOf, savedLevels } from '../shared.js';
+import { SEASON, saveOf, savedLevels } from '../shared.js';
 
-const KEY = 'shipit-solo';
+const KEY = `shipit-solo-${SEASON}`; // den første sesongen ligger i `shipit-solo`
 const TICK = 0.05;
 
 // Rekkefølgen oppgraderingene hadde i lagringer fra før nøklene ble lagret sammen med nivåene.

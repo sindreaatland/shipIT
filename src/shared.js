@@ -6,6 +6,9 @@ export const BALL_VY = 10; // startfart oppover for kanonkuler
 export const CANNON_Y = 2.3; // høyde kanonene skyter fra
 export const SHIP_HALF_LEN = 6.5;
 export const MAX_PLAYERS = 24;
+// Sesongen framgangen lagres under. Økes tallet, begynner alle på nytt, både på serveren og alene i nettleseren.
+// Lagringene fra tidligere sesonger blir liggende urørt, så de kan hentes fram igjen.
+export const SEASON = 2;
 
 // Materialene de to øverste nivåene krever, i tillegg til gull. De flyter opp etter skip man senker, og ligger ved
 // skattene. `from` er hvor man finner dem.

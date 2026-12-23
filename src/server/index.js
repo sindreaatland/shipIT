@@ -2,10 +2,11 @@
 // og kringkaster øyeblikksbilder til alle tilkoblede spillere over WebSocket.
 import { DurableObject } from 'cloudflare:workers';
 import { Game } from './game.js';
-import { MAX_PLAYERS, saveOf, savedLevels } from '../shared.js';
+import { MAX_PLAYERS, SEASON, saveOf, savedLevels } from '../shared.js';
 
 const TICK_MS = 50;
 const SAVE_TICKS = 200; // hvor ofte framgangen lagres mens man spiller
+const TABLE = `players_${SEASON}`; // den første sesongen ligger i `players`
 const TAKEN = 4001; // lukkekode: samme spiller koblet til fra et annet sted
 
 export class GameRoom extends DurableObject {
@@ -18,11 +19,11 @@ export class GameRoom extends DurableObject {
     this.ticks = 0;
     // Framgangen til hver spiller. Nøkkelen er hemmelig, lages i nettleseren og sendes aldri til andre.
     this.sql = ctx.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS players (key TEXT PRIMARY KEY, data TEXT NOT NULL, seen INTEGER NOT NULL)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS ${TABLE} (key TEXT PRIMARY KEY, data TEXT NOT NULL, seen INTEGER NOT NULL)`);
   }
 
   load(key) {
-    const row = this.sql.exec('SELECT data FROM players WHERE key = ?', key).toArray()[0];
+    const row = this.sql.exec(`SELECT data FROM ${TABLE} WHERE key = ?`, key).toArray()[0];
     if (!row) return null;
     const s = JSON.parse(row.data);
     return { ...s, lv: savedLevels(s.keys, s.lv) };
@@ -34,7 +35,7 @@ export class GameRoom extends DurableObject {
     const data = JSON.stringify(saveOf(ship));
     if (data === c.saved) return;
     c.saved = data;
-    this.sql.exec('INSERT OR REPLACE INTO players (key, data, seen) VALUES (?, ?, ?)', c.key, data, Date.now());
+    this.sql.exec(`INSERT OR REPLACE INTO ${TABLE} (key, data, seen) VALUES (?, ?, ?)`, c.key, data, Date.now());
   }
 
   async fetch() {
