@@ -56,7 +56,7 @@ export function createRange({ setMeta, event, ships, say }) {
     // Skuta som prøves, slik den er valgt i verftet, også med deler som ikke er kjøpt ennå.
     use(look) {
       const swap = me.gun !== look.u;
-      Object.assign(me, { lv: [...look.l], gun: look.u, rig: look.r, wood: look.w, color: look.c });
+      Object.assign(me, { lv: [...look.l], gun: look.u, rig: look.r, wood: look.w, crew: look.cr, color: look.c });
       game.refit(me);
       me.hp = me.st.maxHp;
       if (swap) me.reloadL = 0;

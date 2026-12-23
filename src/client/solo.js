@@ -53,6 +53,7 @@ export function createSolo(name, deliver, resync) {
       else if (m.t === 'buy') game.buy(me.id, m.k | 0);
       else if (m.t === 'equip') game.equip(me.id, m.p, m.k | 0);
       else if (m.t === 'sail') game.sail(me.id, m.k | 0);
+      else if (m.t === 'crew') game.muster(me.id, m.k | 0);
       else if (m.t === 'pack') game.buyAmmo(me.id, m.k | 0);
       else if (m.t === 'load') game.loadAmmo(me.id, m.k | 0);
       else if (m.t === 'skip') game.dropTask(me.id);

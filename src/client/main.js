@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
+import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -82,6 +82,14 @@ const chestGeo = mergeGeometries([
 const chestTrimGeo = mergeGeometries(
   [-1, 0, 1].map((i) => new THREE.BoxGeometry(0.28, 2.55, 2.0).translate(i * 1.1, 1.25, 0)),
 );
+// Materialene, på en liten flåte: barrer av stål, ruller av silke og stokker av svart eik.
+const raftGeo = mergeGeometries([-1, 0, 1].map((i) => new THREE.BoxGeometry(3.4, 0.35, 0.8).translate(0, 0.2, i * 0.9)));
+const stacked = (make) => mergeGeometries([[-0.65, 0.75], [0.65, 0.75], [0, 1.6]].map(([z, y]) => make().translate(0, y, z)));
+const matModels = [
+  stacked(() => new THREE.CylinderGeometry(0.42, 0.68, 2.4, 4, 1).rotateY(Math.PI / 4).rotateZ(Math.PI / 2)),
+  stacked(() => new THREE.CylinderGeometry(0.6, 0.6, 2.7, 10).rotateZ(Math.PI / 2)),
+  stacked(() => new THREE.CylinderGeometry(0.55, 0.62, 3.6, 6).rotateZ(Math.PI / 2)),
+].map((geo, k) => [geo, toon({ color: MATERIALS[k].color, emissive: new THREE.Color(MATERIALS[k].color).multiplyScalar(0.25) })]);
 const ballGeo = new THREE.SphereGeometry(0.42, 10, 8);
 const ballMat = toon({ color: 0x15151a });
 // Hver kuletype ser ut som det den er: to kuler med kjetting, en glo, en sverm med hagl og en granat med lunte.
@@ -303,10 +311,10 @@ const viewDist = (s) => Math.min(115, 40 + cannonRange(s.stats) * 0.75);
 // man ser på, ikke det man har.
 function dress(s, m) {
   // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
-  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}/${m.r}/${m.w}`;
+  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}/${m.r}/${m.w}/${m.cr && onDuty(m.cr, m.l[SHIP])}`;
   if (key === s.viewKey) return;
   const old = s.view;
-  s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u, m.r, m.w); // «Better Half» ligner spillerens egen
+  s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u, m.r, m.w, m.cr); // «Better Half» ligner spillerens egen
   s.viewKey = key;
   s.view.root.visible = false;
   scene.add(s.view.root);
@@ -327,11 +335,11 @@ function setMeta(m) {
     };
     state.ships.set(m.i, s);
   }
-  const bought = s.meta && (m.l[SHIP] !== s.meta.l[SHIP] || m.l.some((v, i) => v > s.meta.l[i]) || Object.values(META).some(([now]) => m[now] !== s.meta[now]) || m.am?.some((v, i) => v > s.meta.am[i]));
+  const bought = s.meta && (m.l[SHIP] !== s.meta.l[SHIP] || m.l.some((v, i) => v > s.meta.l[i]) || Object.values(META).some(([now]) => m[now] !== s.meta[now]) || m.cr?.join() !== s.meta.cr?.join() || m.am?.some((v, i) => v > s.meta.am[i]));
   const isNew = !s.meta;
   s.meta = m;
   const reach = s.stats ? cannonRange(s.stats) : 0;
-  s.stats = shipStats(m.l, m.k, m.u, m.r, m.w);
+  s.stats = shipStats(m.l, m.k, m.u, m.r, m.w, m.cr);
   if (isNew && m.k === 'g' && state.joined) {
     feed('The gold transport has been sighted!');
     sfx.bell();
@@ -534,10 +542,14 @@ function updateShip(s, rt, t, dt) {
 
 // ---------- mynter, tønner, kuler ----------
 
-function addCoin(id, x, z, v) {
+function addCoin(id, x, z, v, m) {
   if (state.coins.has(id)) return;
   const group = new THREE.Group();
-  if (v >= 40) {
+  if (!v) {
+    const pile = new THREE.Mesh(...matModels[m]);
+    pile.castShadow = true;
+    group.add(new THREE.Mesh(raftGeo, woodMat), pile);
+  } else if (v >= 40) {
     const body = new THREE.Mesh(chestGeo, woodMat);
     const trim = new THREE.Mesh(chestTrimGeo, goldMat);
     body.castShadow = trim.castShadow = true;
@@ -551,12 +563,12 @@ function addCoin(id, x, z, v) {
   }
   const glow = new THREE.Sprite(glintMat);
   // Glimtet blinker over mynten, i utakt med de andre (se hovedløkka).
-  glow.scale.setScalar(v >= 40 ? 7 : v >= 15 ? 5.5 : 4.5);
-  glow.position.y = v >= 40 ? 2.8 : 2.1;
+  glow.scale.setScalar(!v || v >= 40 ? 7 : v >= 15 ? 5.5 : 4.5);
+  glow.position.y = !v || v >= 40 ? 2.8 : 2.1;
   group.add(glow);
   group.position.set(x, 0, z);
   scene.add(group);
-  state.coins.set(id, { x, z, v, group, glow, size: glow.scale.x, phase: (id * 1.7) % 6.28 });
+  state.coins.set(id, { x, z, v, m, group, glow, size: glow.scale.x, phase: (id * 1.7) % 6.28 });
 }
 
 function addBarrel(id, x, z) {
@@ -871,7 +883,7 @@ function missionTarget(me, m) {
   if (m.r) return m;
   if (m.k === 'hunt') return state.ships.get(m.ship);
   const kind = { merchant: 'm', navy: 'n' }[m.k];
-  const list = kind ? [...state.ships.values()].filter((s) => s.meta.k === kind && s.alive && s.sinking < 0) : m.k === 'barrels' ? [...state.barrels.values()] : [...state.coins.values()];
+  const list = kind ? [...state.ships.values()].filter((s) => s.meta.k === kind && s.alive && s.sinking < 0) : m.k === 'barrels' ? [...state.barrels.values()] : [...state.coins.values()].filter((c) => c.v);
   let best = null;
   let bestD = Infinity;
   for (const o of list) {
@@ -920,14 +932,14 @@ const myShip = () => state.ships.get(state.myId);
 function handleEvent(e, time, fresh) {
   switch (e[0]) {
     case 'c+':
-      addCoin(e[1], e[2], e[3], e[4]);
+      addCoin(...e.slice(1));
       break;
     case 'c-': {
       const c = state.coins.get(e[1]);
       if (!c) break;
       if (fresh) {
         fx.sparkle(c.x, 2, c.z);
-        flyCoins(c.x, 1.5, c.z, c.v >= 40 ? 7 : c.v >= 15 ? 3 : 1, e[2]);
+        if (c.v) flyCoins(c.x, 1.5, c.z, c.v >= 40 ? 7 : c.v >= 15 ? 3 : 1, e[2]);
         if (e[2] === state.myId) {
           const now = performance.now();
           state.streak = now - state.streakAt < 2500 ? state.streak + 1 : 0;
@@ -1146,6 +1158,12 @@ function handleEvent(e, time, fresh) {
       if (s) s.gone = true;
       break;
     }
+    case 'mt':
+      // Materialer kom om bord.
+      if (e[1] !== state.myId || !fresh) break;
+      feed(`+${e[3]} ${MATERIALS[e[2]].name}, for the finest upgrades`);
+      sfx.buy();
+      break;
     case 'q':
       if (e[1] !== state.myId) break;
       if (e[3] !== 2) setMission(e[2], !!e[3], fresh);
@@ -1406,7 +1424,7 @@ function releaseKey(code) {
   sendInput();
 }
 
-// Kjøp i verftet ('buy', 'equip', 'sail' og 'pack') og valg av kuler ('load').
+// Kjøp i verftet ('buy', 'equip', 'sail', 'crew' og 'pack') og valg av kuler ('load').
 function order(msg) {
   if (state.joined && ws.readyState === 1) ws.send(JSON.stringify(msg));
 }
@@ -1696,7 +1714,7 @@ const testMeta = () => ({ ...myShip().meta, ...mooring.shown });
 const yard = createYard({
   send: order,
   show(look) {
-    mooring.shown = { l: look.l, u: look.u, r: look.r, w: look.w };
+    mooring.shown = { l: look.l, u: look.u, r: look.r, w: look.w, cr: look.cr };
     dress(myShip(), testMeta());
     if (range) {
       range.use(testMeta());
@@ -2134,9 +2152,9 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
   for (const b of state.mines.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot * 2, dot * 2);
   map.fillStyle = '#e8604a';
   for (const o of state.oil) map.fillRect(Math.round(p(o.x)), Math.round(p(o.z)), dot, dot);
-  map.fillStyle = '#b8761a';
   for (const c of state.coins.values()) {
-    const r = (c.v >= 40 ? 2 : 1) * dot;
+    const r = (!c.v ? 3 : c.v >= 40 ? 2 : 1) * dot;
+    map.fillStyle = c.v ? '#b8761a' : `#${MATERIALS[c.m].color.toString(16).padStart(6, '0')}`;
     map.fillRect(Math.round(p(c.x)), Math.round(p(c.z)), r, r);
   }
   for (const [goal, color] of [[task, TASK_COLOR], [mission, '#ff5a3c']]) {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
 import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
-import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
+import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -508,7 +508,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   const save = JSON.parse(JSON.stringify(saveOf(a)));
   const back = openShop().addPlayer('A', { ...save, lv: savedLevels(save.keys, save.lv) });
   assert.deepEqual([back.gun, back.ammo, back.load, back.guns, back.st], [a.gun, a.ammo, a.load, a.guns, a.st]);
-  const none = { guns: [true, false, false, false, false], gun: 0, rigs: [true, false, false, false, false], rig: 0, woods: [true, false, false, false], wood: 0, ammo: [0, 0, 0, 0, 0], load: 0 };
+  const none = { guns: [true, false, false, false, false], gun: 0, rigs: [true, false, false, false, false], rig: 0, woods: [true, false, false, false], wood: 0, crew: [], mats: [0, 0, 0], ammo: [0, 0, 0, 0, 0], load: 0 };
   assert.deepEqual(savedArms(), none);
   assert.deepEqual(savedArms({ guns: 'mortar', gun: 'mortar', ammo: { chain: -4, fire: 'x' }, load: 'fire' }), none);
   assert.equal(savedArms({ ammo: { shell: 1e9 } }).ammo[SHELL], MAX_AMMO);
@@ -1479,6 +1479,133 @@ for (let i = 0; i < STORY.length; i++) {
   g.time += 241;
   g.updateLoot();
   assert.ok(g.coins.has(chest.id));
+}
+
+// De to øverste nivåene krever materialer: to og så fire. En korvett når aldri så høyt.
+{
+  const g = openShop();
+  const a = g.addPlayer('A');
+  a.gold = 1e6;
+  UPGRADES.forEach((up, i) => {
+    if (up.stock || i === SHIP) return assert.equal(matNeed(a.lv, i), 0);
+    for (let n = 0; n < 9; n++) g.buy(a.id, i);
+    assert.equal(a.lv[i], up.costs.length - 2, `${up.key}: korvetten trenger ingen materialer`);
+  });
+  g.sail(a.id, 2);
+  for (let n = 0; n < 9; n++) g.buy(a.id, 0);
+  assert.equal(a.lv[0], 3, 'uten eik stopper skroget på nivå tre');
+  const gold = a.gold;
+  a.mats[OAK] = 1;
+  g.buy(a.id, 0);
+  assert.deepEqual([a.lv[0], a.gold, a.mats[OAK]], [3, gold, 1], 'ett for lite koster ingenting');
+  a.mats = [9, 9, 7];
+  g.buy(a.id, 0);
+  g.buy(a.id, 0);
+  assert.deepEqual([a.lv[0], a.mats], [5, [9, 9, 1]]);
+  assert.equal(a.st.gilded, true);
+  g.buy(a.id, 1);
+  assert.deepEqual(a.mats, [9, 9, 1], 'de første nivåene koster bare gull');
+}
+
+// Materialene: silke fra handelsskip, stål fra marinen, og eik fra skattene.
+{
+  const g = new Game();
+  g.islands.length = 0;
+  g.npcRespawns.length = 0;
+  g.coins.clear();
+  g.spawnTimer = -1e9;
+  const a = g.addPlayer('A');
+  a.missionAt = 1e9;
+  const wreck = (kind, killer) => {
+    const s = g.spawnNpc(kind);
+    Object.assign(s, { x: 300, z: 300 });
+    g.coins.clear();
+    g.sink(s, killer);
+    return [...g.coins.values()].filter((c) => c.m !== undefined).map((c) => c.m);
+  };
+  for (const s of [...g.ships.values()]) if (s !== a) g.ships.delete(s.id);
+  assert.deepEqual([wreck('m', a.id), wreck('n', a.id), wreck('n', 0)], [[SILK], [STEEL], []], 'bare spillere får noe');
+  wreck('m', a.id);
+  const [c] = g.coins.values();
+  const init = g.initMessage(a.id).coins;
+  assert.deepEqual(init, [[c.id, 300, 300, 0, SILK]]);
+  const gold = a.gold;
+  Object.assign(a, { x: 300, z: 295 });
+  g.collectCoins();
+  assert.deepEqual([a.mats, a.gold, g.coins.size], [[0, 1, 0], gold, 0]);
+  assert.ok(g.snapshot().e.some((e) => e[0] === 'mt' && e[1] === a.id && e[2] === SILK && e[3] === 1));
+  // Det ingen henter, synker til slutt. Myntene blir liggende.
+  wreck('n', a.id);
+  g.spawnCoin(500, 500, 5);
+  g.time += 241;
+  g.spawnTimer = 1;
+  g.replenish(0);
+  assert.ok([...g.coins.values()].every((o) => o.m === undefined) && [...g.coins.values()].some((o) => o.x === 500));
+  // En skatt gir eik i tillegg til gullet, og det samme gjør kistene i kanalen.
+  a.task = { k: 'treasure', n: 1, have: 0, pay: 150 };
+  g.progress(a, 'treasure');
+  assert.equal(a.mats[OAK], 2);
+  assert.ok(new Game().initMessage(0).coins.filter((o) => o[3] === 120).every((o) => o[4] === OAK));
+  // Materialene mistes ikke når man synker, og de huskes.
+  g.sink(a, 0);
+  assert.deepEqual(a.mats, [0, 1, 2]);
+  assert.deepEqual(savedArms(JSON.parse(JSON.stringify(saveOf(a)))).mats, [0, 1, 2]);
+  assert.deepEqual(savedArms({ mats: { steel: -4, silk: 'x', oak: 2.7 }, crew: ['gunner', 'ghost', 'gunner', 7] }), { ...savedArms(), mats: [0, 0, 2], crew: [0] });
+}
+
+// Mannskapet: hyres én gang, og de som sist ble satt i arbeid, er på vakt i så mange køyer skuta har.
+{
+  const g = openShop();
+  const a = g.addPlayer('A');
+  const at = Object.fromEntries(CREW.map((o, k) => [o.key, k]));
+  g.muster(a.id, at.gunner);
+  assert.deepEqual(a.crew, [], 'ingen spesialist uten gull');
+  a.gold = 1e5;
+  const plain = a.st;
+  g.muster(a.id, at.gunner);
+  assert.equal(a.gold, 1e5 - CREW[at.gunner].cost);
+  assert.ok(Math.abs(a.st.reload / plain.reload - 0.88) < 1e-9 && a.st.chase.reload < plain.chase.reload);
+  g.muster(a.id, at.navigator);
+  assert.equal(a.st.reload, plain.reload, 'korvetten har én køye, så kanonéren går i land');
+  assert.ok(Math.abs(a.st.maxSpeed / plain.maxSpeed - 1.07) < 1e-9);
+  const gold = a.gold;
+  g.muster(a.id, at.gunner);
+  g.muster(a.id, at.gunner);
+  for (const k of [-1, 99, NaN]) g.muster(a.id, k);
+  assert.deepEqual([a.gold, onDuty(a.crew, 0)], [gold, [at.gunner]], 'den som er hyret, byttes gratis');
+  // Galeonen har plass til tre, og de som sto over i korvetten, er med igjen.
+  g.muster(a.id, at.carpenter);
+  g.muster(a.id, at.lookout);
+  g.sail(a.id, 2);
+  assert.deepEqual(onDuty(a.crew, 2), [at.gunner, at.carpenter, at.lookout]);
+  const bare = shipStats(a.lv);
+  assert.ok(a.st.regen > bare.regen && a.st.regenDelay < bare.regenDelay && a.st.reach > bare.reach);
+  assert.ok(Math.abs(cannonRange(a.st) / cannonRange(bare) - 1.1) < 1e-9);
+  assert.equal(a.st.maxSpeed, bare.maxSpeed);
+  assert.deepEqual(savedArms(JSON.parse(JSON.stringify(saveOf(a)))).crew, a.crew);
+  assert.deepEqual(SHIPS.map((o) => o.crew), [1, 2, 3, 1, 2, 2]);
+  g.inYard = () => false;
+  g.muster(a.id, at.master);
+  assert.ok(!a.crew.includes(at.master), 'mannskap hyres bare ved en øy');
+
+  // Utkikken får tak i det som flyter lengre unna.
+  g.coins.clear();
+  Object.assign(a, { x: 0, z: 0 });
+  g.spawnCoin(13, 0, 5);
+  g.collectCoins();
+  assert.equal(g.coins.size, 0);
+  // Kvartermesteren får en femtedel mer av alt, men ikke av gull som flyter etter en spiller.
+  g.inYard = () => true;
+  g.muster(a.id, at.master);
+  a.gold = 1000;
+  g.spawnCoin(0, 0, 50);
+  g.collectCoins();
+  assert.equal(a.gold, 1060);
+  g.sink(a, 0);
+  Object.assign(a, { dead: false });
+  for (const c of g.coins.values()) Object.assign(c, { x: a.x, z: a.z });
+  g.collectCoins();
+  assert.ok(Math.abs(a.gold - 1060) <= 8, `${a.gold}: ingen tjener på å synke`);
 }
 
 console.log('ok');

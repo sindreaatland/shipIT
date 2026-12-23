@@ -115,8 +115,8 @@ også med deler du ikke har kjøpt. Det koster ingenting.
 Verftet har sju oppgraderinger, to slags forråd, seks skuter, fem kanontyper, fem seiltyper, fire skrogtyper og fem
 slags kuler, alle definert i `src/shared.js`:
 
-- **Hull, Sails, Cannons, Calibre, Crew, Powder:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
-- **Carpenter:** skroget repareres tidligere og raskere etter et treff.
+- **Hull, Sails, Cannons, Calibre, Gun drill, Powder:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
+- **Repairs:** skroget repareres tidligere og raskere etter et treff.
 - **Powder keg (krutttønner):** kjøpes én og én, høyst fem om bord. De slippes bak hekken og smeller når et annet
   skip seiler på dem. Eieren kan seile over sine egne, og de kan skytes i lufta.
 - **Burning oil (brennende olje):** bare én om bord om gangen. Oljen renner ut bak skipet i fem sekunder og legger et
@@ -144,6 +144,33 @@ over. Tallene er uten oppgraderinger:
 
 Korvetten stopper to nivåer under maks. Kutter, fregatt og ketsj når ett nivå høyere, og klipper og galeon når helt opp.
 Historien krever en galeon eller en klipper i kapittel fem.
+
+### Materialer
+
+De to øverste nivåene av hver oppgradering koster materialer i tillegg til gull: to for det nest øverste, og fire for det
+øverste. Korvetten når aldri så høyt, så materialene er for de større skutene. Toppnivået gir beslag av gull som alle ser.
+
+| Materiale | Finnes | Brukes til |
+| --- | --- | --- |
+| Navy steel | Flyter opp etter marineskip og fiendene i historien | Cannons, Calibre, Powder |
+| Silk | Flyter opp etter handelsskip | Sails, Gun drill |
+| Black oak | To ved hver skatt, og én i hver kiste i The Narrows | Hull, Repairs |
+
+Det som flyter, er fritt fram for alle og synker etter fire minutter. Det du har om bord, mister du ikke når du synker.
+
+### Mannskapet
+
+Spesialistene hyres én gang i verftet og står på dekk der alle ser dem. Skuta har plass til én (Corvette, Cutter), to
+(Frigate, Bomb ketch, Clipper) eller tre (Galleon) på vakt. Er det fullt, går den som har vært lengst på vakt, i land, og
+byttet er gratis.
+
+| Spesialist | Pris | Virkning |
+| --- | --- | --- |
+| Gunner | 500 | Alle kanoner lader 12 % fortere |
+| Carpenter | 600 | Skroget repareres 35 % fortere, og reparasjonen kommer tidligere i gang |
+| Navigator | 700 | 7 % mer fart |
+| Lookout | 700 | 10 % lengre rekkevidde, og får tak i det som flyter lengre unna |
+| Quartermaster | 1500 | 20 % mer gull, men ikke av det som flyter etter en spiller eller kommer fra allierte |
 
 ### Seil og skrog
 

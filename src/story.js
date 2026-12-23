@@ -33,7 +33,7 @@ const CHAPTERS = [
     title: 'You appear to be dead',
     hook: 'Why would the navy arrest someone who has been dead for seven years?',
     steps: [
-      { k: 'coins', n: 10, pay: 60, who: 'fathom', text: 'Fish up 10 coins', say: 'Good morning, {navn}. You drowned seven years ago, and your case has now been processed. Congratulations on your new ship. Fish up the fee, and we’ll skip the reminder.' },
+      { k: 'coins', n: 10, pay: 60, who: 'fathom', text: 'Fish up 10 coins', say: 'Good morning, {navn}. You drowned seven years ago. I handle the Sea’s paperwork, and yours is finally done: you may live again. Here’s a ship. The fee is 10 coins, so start fishing.' },
       { k: 'go', to: 'Rum Cove', pay: 100, who: 'fathom', text: 'Sail to Rum Cove', say: 'Remember the agreement: if you sink, the Sea takes half. The signature is yours, even if you don’t recall it. Try Rum Cove, where people remember things they ought to have forgotten.' },
       { k: 'barrels', n: 5, pay: 120, who: 'lucky', text: 'Shoot 5 barrels', say: '{navn}?! But you’re dead, I paid out the insurance! Shoot some barrels for me. Ghosts always miss.' },
       { k: 'hunt', at: 'Rum Cove', ship: { name: 'Final Notice', lv: [], soft: 1.5 }, pay: 250, who: 'lucky', text: 'Sink the enemy ship “Final Notice” at Rum Cove', say: 'Alive, then. That’ll cost me. And here comes the “Final Notice” to arrest you, so I’ll go and stand somewhere else entirely.' },

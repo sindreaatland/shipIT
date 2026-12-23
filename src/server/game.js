@@ -16,6 +16,12 @@ import {
   OIL,
   OIL_TIME,
   PARTS,
+  CREW,
+  STEEL,
+  SILK,
+  OAK,
+  matNeed,
+  onDuty,
   AMMO,
   MAX_AMMO,
   MAX_TORN,
@@ -80,6 +86,9 @@ const POST_DOWN = 90;
 const POST_GOLD = 15;
 const POST_ID = -100; // vokternes kuler eies av POST_ID - nummeret
 const LOOT_GOLD = 120;
+const MAT_TIME = 240; // sekunder et materiale flyter før det synker
+const WRECK = { m: SILK, n: STEEL, b: STEEL }; // det som flyter opp når en spiller senker skipet
+const TREASURE_OAK = 2;
 const LOOT_TIME = 240; // sekunder før en ny kiste skylles inn i kanalen
 const GOLD_FIRST = 75; // sekunder før den første gulltransporten legger ut
 const GOLD_CHESTS = 30; // kister som flyter opp når den synker
@@ -128,6 +137,9 @@ const hullDist = (s, x, z) => {
   return Math.hypot(x - s.x - fx * along, z - s.z - fz * along);
 };
 
+// En mynt, kiste eller et materiale slik klienten får det.
+const coinData = (c) => [c.id, c.x, c.z, c.v, ...(c.m === undefined ? [] : [c.m])];
+
 export class Game {
   constructor() {
     this.islands = makeIslands();
@@ -174,7 +186,7 @@ export class Game {
       if (this.coins.has(p.id)) p.at = this.time + LOOT_TIME;
       else if (this.time >= p.at) {
         p.id = this.nextId;
-        this.spawnCoin(p.x, p.z, LOOT_GOLD);
+        this.spawnCoin(p.x, p.z, LOOT_GOLD, OAK);
       }
     }
   }
@@ -208,7 +220,8 @@ export class Game {
     return best;
   }
 
-  spawnCoin(x, z, value) {
+  // `mat` er materialet som ligger i kista, eller som flyter alene når `value` er 0.
+  spawnCoin(x, z, value, mat) {
     if (x === undefined) {
       const p = this.freeSpot(8);
       x = p.x;
@@ -216,9 +229,10 @@ export class Game {
       const r = Math.random();
       value = r < 0.68 ? 5 : r < 0.93 ? 15 : 50;
     }
-    const c = { id: this.nextId++, x: r1(x), z: r1(z), v: value };
+    const c = { id: this.nextId++, x: r1(x), z: r1(z), v: value, m: mat, until: value ? Infinity : this.time + MAT_TIME };
     this.coins.set(c.id, c);
-    this.events.push(['c+', c.id, c.x, c.z, c.v]);
+    this.events.push(['c+', ...coinData(c)]);
+    return c;
   }
 
   spawnBottle() {
@@ -474,7 +488,7 @@ export class Game {
   }
 
   refit(s) {
-    s.st = shipStats(s.lv, 'p', s.gun, s.rig, s.wood);
+    s.st = shipStats(s.lv, 'p', s.gun, s.rig, s.wood, s.crew);
   }
 
   buy(id, idx) {
@@ -482,8 +496,10 @@ export class Game {
     const up = UPGRADES[idx];
     if (!s || s.kind !== 'p' || s.dead || !up || !this.inYard(s)) return;
     const cost = up.costs[s.lv[idx]];
-    if (cost === undefined || s.gold < cost || s.lv[idx] >= levelCap(s.lv, idx)) return;
+    const need = matNeed(s.lv, idx);
+    if (cost === undefined || s.gold < cost || s.lv[idx] >= levelCap(s.lv, idx) || (need && s.mats[up.mat] < need)) return;
     s.gold -= cost;
+    if (need) s.mats[up.mat] -= need;
     s.lv[idx]++;
     const oldMax = s.st.maxHp;
     this.refit(s);
@@ -505,6 +521,18 @@ export class Game {
     }
     s[now] = k;
     this.rebuild(s, part === 'gun');
+  }
+
+  // Setter spesialist `k` i arbeid, og hyrer hen først om det trengs. Er køyene fulle, går den som har vært lengst på vakt.
+  muster(id, k) {
+    const s = this.ships.get(id);
+    if (!s || s.kind !== 'p' || s.dead || !CREW[k] || !this.inYard(s) || onDuty(s.crew, s.lv[SHIP]).includes(k)) return;
+    if (!s.crew.includes(k)) {
+      if (s.gold < CREW[k].cost) return;
+      s.gold -= CREW[k].cost;
+    }
+    s.crew = [...s.crew.filter((o) => o !== k), k];
+    this.rebuild(s, false);
   }
 
   // Går om bord i skute `k`, og kjøper den først om den ikke er kjøpt.
@@ -583,11 +611,19 @@ export class Game {
     this.events.push(['gv', a.id, b.id, sum]);
   }
 
-  addGold(s, amount) {
+  // `plain` er gull kvartermesteren ikke får mer ut av, så ingen kan tjene på å miste sitt eget.
+  addGold(s, amount, plain) {
+    if (!plain) amount = Math.round(amount * s.st.gold);
     s.gold += amount;
     s.score += amount;
     s.dirty = true;
     this.events.push(['$', s.id, amount]);
+  }
+
+  addMat(s, k, n) {
+    s.mats[k] += n;
+    s.dirty = true;
+    this.events.push(['mt', s.id, k, n]);
   }
 
   // ---------- oppdrag ----------
@@ -740,6 +776,7 @@ export class Game {
       this.callOff(s);
     }
     if (m.pay) this.addGold(s, m.pay);
+    if (m.k === 'treasure' && !m.lost) this.addMat(s, OAK, TREASURE_OAK);
     s.dirty = true;
   }
 
@@ -750,7 +787,7 @@ export class Game {
     if (!m || s.dead || m.done || m.k !== 'choice') return;
     const o = storyStep(m).options[n];
     if (!o || s.gold + (o.gold || 0) < 0) return;
-    if (o.gold > 0) this.addGold(s, o.gold);
+    if (o.gold > 0) this.addGold(s, o.gold, true);
     else s.gold += o.gold || 0;
     s.story.picks = [...s.story.picks, o.flag];
     if (o.repair) Object.assign(s, { hp: s.st.maxHp, torn: 0, stun: 0, fire: 0 });
@@ -769,7 +806,7 @@ export class Game {
       }
       if (s.task && !s.task.done) continue;
       for (const b of this.bottles.values()) {
-        if ((b.x - s.x) ** 2 + (b.z - s.z) ** 2 > 81) continue;
+        if ((b.x - s.x) ** 2 + (b.z - s.z) ** 2 > (s.st.reach + 1) ** 2) continue;
         this.bottles.delete(b.id);
         this.events.push(['f-', b.id, s.id]);
         this.newTask(s);
@@ -803,6 +840,8 @@ export class Game {
     if (s.kind === 'p') {
       Object.assign(m, { u: s.gun, us: s.guns.map(Number), r: s.rig, rs: s.rigs.map(Number), w: s.wood, ws: s.woods.map(Number), am: s.ammo, ld: s.load });
       m.f = s.fleet;
+      m.cr = s.crew;
+      m.mt = s.mats;
       m.t = trophies(s.story);
       m.h = this.stars(s);
       m.hd = Number(s.hidden);
@@ -819,7 +858,7 @@ export class Game {
       time: this.time,
       wind: this.wind,
       ships: [...this.ships.values()].map((s) => this.meta(s)),
-      coins: [...this.coins.values()].map((c) => [c.id, c.x, c.z, c.v]),
+      coins: [...this.coins.values()].map(coinData),
       barrels: [...this.barrels.values()].map((b) => [b.id, b.x, b.z]),
       bottles: [...this.bottles.values()].map((b) => [b.id, b.x, b.z]),
       mines: [...this.mines.values()].map((m) => [m.id, m.x, m.z, m.owner]),
@@ -1422,7 +1461,7 @@ export class Game {
       const parts = Math.min(8, Math.ceil(lost / 25));
       for (let i = 0; i < parts; i++) {
         const a = (i / parts) * Math.PI * 2;
-        this.spawnCoin(s.x + Math.sin(a) * 9, s.z + Math.cos(a) * 9, Math.round(lost / parts));
+        this.spawnCoin(s.x + Math.sin(a) * 9, s.z + Math.cos(a) * 9, Math.round(lost / parts)).plain = true;
       }
       // Lasta i historien blir liggende der skipet sank, og må hentes med det nye skipet.
       const m = s.mission;
@@ -1458,6 +1497,7 @@ export class Game {
       }
       if (killer && killer.kind === 'p') {
         this.addGold(killer, this.bounty(s, killer));
+        if (WRECK[s.kind] !== undefined) this.spawnCoin(s.x, s.z, 0, WRECK[s.kind]);
         this.progress(killer, s.kind === 'm' ? 'merchant' : s.kind === 'n' ? 'navy' : '');
       }
     }
@@ -1485,10 +1525,12 @@ export class Game {
       for (const c of this.coins.values()) {
         const dx = c.x - s.x;
         const dz = c.z - s.z;
-        if (dx * dx + dz * dz < 64) {
+        if (dx * dx + dz * dz < s.st.reach ** 2) {
           this.coins.delete(c.id);
           this.events.push(['c-', c.id, s.id]);
-          this.addGold(s, c.v);
+          if (c.m !== undefined) this.addMat(s, c.m, 1);
+          if (!c.v) continue;
+          this.addGold(s, c.v, c.plain);
           this.progress(s, 'coins');
         }
       }
@@ -1499,6 +1541,11 @@ export class Game {
     this.spawnTimer += dt;
     if (this.spawnTimer >= 1) {
       this.spawnTimer = 0;
+      for (const c of this.coins.values()) {
+        if (this.time < c.until) continue;
+        this.coins.delete(c.id);
+        this.events.push(['c-', c.id, 0]);
+      }
       if (this.coins.size < COIN_TARGET) this.spawnCoin();
       if (this.barrels.size < BARREL_TARGET) this.spawnBarrel();
       if (this.bottles.size < BOTTLE_TARGET) this.spawnBottle();

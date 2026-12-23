@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hasTrophy } from '../story.js';
-import { cannonOffset, gunOffset, shipStats, MAX_GUNS_PER_DECK, SHIP, mulberry32 } from '../shared.js';
+import { cannonOffset, gunOffset, shipStats, MAX_GUNS_PER_DECK, SHIP, mulberry32, UPGRADES, CREW, onDuty } from '../shared.js';
 
 const LEN = 16;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -714,19 +714,38 @@ const MAT = {
   nest: toon({ color: 0xc87a3e, side: THREE.DoubleSide }),
   rope: new THREE.LineBasicMaterial({ color: 0x2b1f38 }),
   glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc860).multiplyScalar(2.4) }),
+  crew: toon({ color: 0xffffff, vertexColors: true }),
   silver: toon({ color: 0xd5dee6, emissive: 0x20262e, side: THREE.DoubleSide }),
   sea: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x35e0c0).multiplyScalar(1.7) }),
 };
 
+// En sjømann i kasser, med skjorte i fargen til yrket sitt. Gullhatt når kanonøvelsene er på toppnivå.
+function sailor(shirt, golden) {
+  const parts = [
+    [0x2b3a5a, 0.34, 0.75, 0.4, -0.22, 0.38, 0], [0x2b3a5a, 0.34, 0.75, 0.4, 0.22, 0.38, 0],
+    [shirt, 0.92, 0.85, 0.55, 0, 1.17, 0], [shirt, 0.26, 0.8, 0.32, -0.6, 1.18, 0.06], [shirt, 0.26, 0.8, 0.32, 0.6, 1.18, 0.06],
+    [0xe0ac84, 0.6, 0.56, 0.56, 0, 1.88, 0], [golden ? 0xffc23a : 0x2b1f38, 1.05, 0.15, 1.05, 0, 2.2, 0], [golden ? 0xffc23a : 0x2b1f38, 0.58, 0.3, 0.58, 0, 2.4, 0],
+  ];
+  return mergeGeometries(parts.map(([hex, w, h, d, x, y, z]) => {
+    const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+    const c = new THREE.Color(hex);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+    return g;
+  }));
+}
+
 // `won` er pynten fra historien, se trophies() i src/story.js.
 // `gun`, `rig` og `wood` er typen kanoner i bredsiden, seil og skrog.
-export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) {
+export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, crew = []) {
   const skin = kind === 'p' ? WOODS[wood] : kind; // utseendet på skroget
   const style = STYLE[skin] || STYLE.p;
   const cut = RIGS[rig];
   const trim = kind === 'p' ? color : style.trim;
   const st = shipStats(lv, kind);
   F = FORMS[lv[SHIP] || 0];
+  // Oppgraderinger på toppnivået gir beslag av gull, hver på sitt sted.
+  const best = (key) => UPGRADES.some((up, i) => up.key === key && lv[i] >= up.costs.length);
+  const gold = [];
   const upper = Math.min(st.cannons, MAX_GUNS_PER_DECK);
   const lower = st.cannons - upper;
   // Hvert seilnivå gir høyere master og tydelig bredere rær og seil.
@@ -834,13 +853,13 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   const hatchZ = 2.0;
   dark.push(new THREE.BoxGeometry(1.9, 0.22, 2.1).translate(0, deckAt(hatchZ) + 0.11, hatchZ));
   dark.push(new THREE.CylinderGeometry(0.34, 0.42, 0.75, 10).translate(0, deckAt(-2.0) + 0.37, -1.9));
-  dark.push(new THREE.CylinderGeometry(0.5, 0.5, 0.12, 10).translate(0, deckAt(-2.0) + 0.8, -1.9));
+  (best('reload') ? gold : dark).push(new THREE.CylinderGeometry(0.5, 0.5, 0.12, 10).translate(0, deckAt(-2.0) + 0.8, -1.9));
   const wheelZ = -6.5;
   const wheelY = deckAt(wheelZ) + 1.0;
   dark.push(new THREE.BoxGeometry(0.3, 1.0, 0.3).translate(0, deckAt(wheelZ) + 0.5, wheelZ - 0.25));
   const spokes = [new THREE.TorusGeometry(0.55, 0.05, 6, 18)];
   for (let i = 0; i < 4; i++) spokes.push(new THREE.BoxGeometry(1.4, 0.06, 0.06).rotateZ((i * Math.PI) / 4));
-  const wheel = add(mergeGeometries(spokes), MAT.dark);
+  const wheel = add(mergeGeometries(spokes), best('repair') ? MAT.gold : MAT.dark);
   wheel.position.set(0, wheelY, wheelZ);
   add(mergeGeometries(dark.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.dark);
 
@@ -929,6 +948,14 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
       }
     });
     if (yards.length) pivot.add(add(mergeGeometries(yards), MAT.spar));
+    if (best('sails')) {
+      // Knopper på rånokkene, og en ring under merset.
+      gold.push(new THREE.CylinderGeometry(0.66, 0.5, 0.3, 12).translate(0, fighting - 0.2, m.z + 0.1));
+      if (yards.length) {
+        const knobs = m.sails.flatMap(([, y1, wTop]) => [-1, 1].map((sx) => new THREE.SphereGeometry(0.24, 8, 6).translate(sx * (wTop / 2 + 0.5), base + y1, 0.14)));
+        pivot.add(add(mergeGeometries(knobs), MAT.gold));
+      }
+    }
     // Vant med vevlinger opp til merset, og bardun fra toppen
     for (const sx of [-1, 1]) {
       const foot = [-1.7, -1.15, -0.6, -0.05].map((dz) => {
@@ -1039,7 +1066,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   };
 
   // ----- forgylling og lys: gallionsfigur, akterlanterner -----
-  const gold = [new THREE.SphereGeometry(0.2, 8, 6).scale(0.8, 1.5, 1.1).translate(0, railY(1) - 0.75, zOf(1) + rake(1, 0.8) + 0.12)];
+  gold.push(new THREE.SphereGeometry(0.2, 8, 6).scale(0.8, 1.5, 1.1).translate(0, railY(1) - 0.75, zOf(1) + rake(1, 0.8) + 0.12));
   const glow = [];
   for (const [x, k] of [[-1.35, 1.1], [0, 1.9], [1.35, 1.1]]) {
     const put = (g, y) => g.scale(k, k, k).translate(x * F.beam, sternTop + y * k, sternZ - 0.1);
@@ -1071,7 +1098,6 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
       gold.push(new THREE.BoxGeometry(0.1, 0.14, 2.6).translate(sx * (hullX(t, railY(t)) + 0.04), railY(t) - 0.3, zOf(t) + 0.9));
     }
   }
-  add(mergeGeometries(gold.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.gold);
   add(mergeGeometries(glow.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.glow, false);
 
   // Lasten på gulltransporten: hauger av gull midtskips og på akterdekket.
@@ -1097,6 +1123,8 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
         const x = 1.25 * Math.min(1.1, F.beam);
         guns.push(new THREE.BoxGeometry(1.3, 0.35, 1.2).translate(sx * x, y + 0.18, z));
         guns.push(spar([sx * (x - 0.1), y + 0.3, z], [sx * (x + 0.45), y + 1.45, z], 0.42, 0.52, 9));
+        if (best('power')) gold.push(spar([sx * (x + 0.34), y + 1.22, z], [sx * (x + 0.44), y + 1.43, z], 0.57, 0.59, 9));
+        if (best('range')) gold.push(spar([sx * (x + 0.1), y + 0.72, z], [sx * (x + 0.18), y + 0.88, z], 0.52, 0.53, 9));
       }
       continue;
     }
@@ -1105,7 +1133,10 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
       const x = hullX(tOf(z), 1.6);
       const end = x + 0.6 * long;
       guns.push(spar([sx * (x - 0.85), 1.6, z], [sx * end, 1.6, z], 0.24 * thick, 0.16 * thick, 8));
-      guns.push(new THREE.CylinderGeometry(0.2 * thick, 0.2 * thick, 0.1, 8).rotateZ(Math.PI / 2).translate(sx * (end - 0.02), 1.6, z));
+      const ring = (list, r, w, at, y) => list.push(new THREE.CylinderGeometry(r * thick, r * thick, w, 8).rotateZ(Math.PI / 2).translate(sx * at, y, z));
+      ring(best('power') ? gold : guns, best('power') ? 0.27 : 0.2, best('power') ? 0.2 : 0.1, end - 0.02, 1.6);
+      if (best('range')) ring(gold, 0.28, 0.14, x + 0.12, 1.6);
+      if (best('cannons')) gold.push(new THREE.BoxGeometry(0.1, 0.12, 1.1).translate(sx * (x + 0.05), 2.06, z));
       guns.push(new THREE.BoxGeometry(0.9, 0.36, 0.62).translate(sx * (x - 0.95), 1.36, z));
     }
     for (let i = 0; i < lower; i++) {
@@ -1125,6 +1156,23 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
     guns.push(new THREE.BoxGeometry(0.62, 0.36, 0.9).translate(0, deckAt(-6.2) + 0.3, -6.1));
   }
   add(mergeGeometries(guns.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.iron);
+
+  add(mergeGeometries(gold.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.gold);
+
+  // ----- mannskapet på vakt: hver har sin plass på dekk, og utkikken står i storemasta -----
+  const lookout = masts.find((m) => m.main);
+  const POSTS = {
+    gunner: [-1.25 * F.beam, 3.4], carpenter: [1.25 * F.beam, 0.9], navigator: [0, wheelZ - 0.75], master: [1.2 * F.beam, -5.7],
+    lookout: [0, lookout.z + 0.1, deckAt(lookout.z) + lookout.h * 0.5 + 0.07],
+  };
+  const hands = onDuty(crew, lv[SHIP] || 0).map((k) => {
+    const { key, color: shirt } = CREW[k];
+    const [x, z, y = deckAt(z)] = POSTS[key];
+    const mesh = add(sailor(shirt, best('reload')), MAT.crew);
+    mesh.position.set(x, y, z);
+    mesh.userData.y = y;
+    return mesh;
+  });
 
   // ----- rambukk fra stevnen: vokser med skroget og får mer beslag for hvert skrognivå -----
   if (st.ramLv > 0) {
@@ -1266,6 +1314,11 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
       });
       rudder.rotation.y = -steer * 0.6;
       wheel.rotation.z = -steer * 5;
+      // Mannskapet vipper litt på føttene og ser seg om.
+      hands.forEach((o, i) => {
+        o.position.y = o.userData.y + Math.abs(Math.sin(t * 2.6 + i * 1.7)) * 0.09;
+        o.rotation.y = Math.sin(t * 0.5 + i * 2.1) * 1.1;
+      });
       sails.forEach((o, i) => {
         // Trinn 1 bærer toppseil, klyver og mesan. Resten kommer på når det settes full føring.
         const up = level > (o.step === 1 ? 0.2 : 0.52);

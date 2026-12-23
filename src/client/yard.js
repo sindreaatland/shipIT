@@ -1,31 +1,31 @@
 // Verftet på skjermen: faner for delene av skuta, kort å velge mellom, og hva valget gjør med tallene før man
 // kjøper. Skuta selv, kameraet og prøveskytingen styres fra main.js.
-import { UPGRADES, PARTS, AMMO, MAX_AMMO, SHIP, SHIPS, KEGS, OIL, levelCap, changeShip, shipStats, cannonRange } from '../shared.js';
+import { UPGRADES, MATERIALS, matNeed, CREW, onDuty, PARTS, AMMO, MAX_AMMO, SHIP, SHIPS, KEGS, OIL, levelCap, changeShip, shipStats, cannonRange } from '../shared.js';
 
 const $ = (id) => document.getElementById(id);
 const up = (key) => ({ up: UPGRADES.findIndex((u) => u.key === key) });
 const types = (part) => PARTS[part].list.map((_, k) => ({ part, k }));
 
 const TABS = [
-  { key: 'ship', name: 'Ship', groups: [['Ships', SHIPS.map((_, ship) => ({ ship })).sort((a, b) => SHIPS[a.ship].cost - SHIPS[b.ship].cost)]] },
+  { key: 'ship', name: 'Ship', groups: [['Each ship has her own upgrades', SHIPS.map((_, ship) => ({ ship })).sort((a, b) => SHIPS[a.ship].cost - SHIPS[b.ship].cost)]] },
   { key: 'gun', name: 'Cannons', groups: [['Pick one', types('gun')], ['Improve', [up('cannons'), up('power'), up('range')]]] },
   { key: 'rig', name: 'Sails', groups: [['Pick one', types('rig')], ['Improve', [up('sails')]]] },
   { key: 'wood', name: 'Hull', groups: [['Pick one', types('wood')], ['Improve', [up('hull')]]] },
-  { key: 'crew', name: 'Crew', groups: [['Improve', [up('reload'), up('repair')]]] },
+  { key: 'crew', name: 'Crew', groups: [[(m) => `On duty: ${onDuty(m.cr, m.l[SHIP]).length} of ${SHIPS[m.l[SHIP]].crew}`, CREW.map((_, crew) => ({ crew }))], ['Improve', [up('reload'), up('repair')]]] },
   { key: 'hold', name: 'Hold', groups: [['Ammunition', AMMO.map((_, ammo) => ({ ammo })).slice(1)], ['Astern', [{ up: KEGS }, { up: OIL }]]] },
 ];
 
 // Navnet på delene i beskjeden om skipet fra serveren: typen i bruk, og hvilke som er kjøpt.
 export const META = { gun: ['u', 'us'], rig: ['r', 'rs'], wood: ['w', 'ws'] };
-export const lookStats = (o) => shipStats(o.l, 'p', o.u, o.r, o.w);
+export const lookStats = (o) => shipStats(o.l, 'p', o.u, o.r, o.w, o.cr);
 
 const STATS = [
   ['Hull', 720, 0, '', (s) => s.maxHp],
-  ['Speed', 42, 1, ' knots', (s) => s.maxSpeed],
-  ['Turning', 1.6, 2, '', (s) => s.turn],
-  ['Damage', 380, 0, ' a second', (s) => (s.shots * s.damage) / s.reload],
-  ['Range', 230, 0, ' m', (s) => cannonRange(s)],
-  ['Repairs', 21, 1, ' a second', (s) => s.regen],
+  ['Speed', 46, 1, ' knots', (s) => s.maxSpeed],
+  ['Turning', 2, 2, '', (s) => s.turn],
+  ['Damage', 500, 0, ' a second', (s) => (s.shots * s.damage) / s.reload],
+  ['Range', 180, 0, ' m', (s) => cannonRange(s)],
+  ['Repairs', 37, 1, ' a second', (s) => s.regen],
 ];
 
 // Alt som skal stå om et valg: navn, tekst, merkelappen på kortet, knappen, og hvordan skuta blir med det.
@@ -44,13 +44,25 @@ function describe(it, m) {
     const full = m.am[it.ammo] + a.pack > MAX_AMMO;
     return { name: a.name, desc: `${a.desc}. ${m.am[it.ammo]} on board`, tag: a.cost, act: full ? { label: 'The hold is full' } : price(a.cost, `Buy ${a.pack}`), look: m, send: { t: 'pack', k: it.ammo } };
   }
+  if ('crew' in it) {
+    const { name, desc, cost } = CREW[it.crew];
+    const duty = onDuty(m.cr, m.l[SHIP]);
+    const on = duty.includes(it.crew);
+    const hired = m.cr.includes(it.crew);
+    // Er køyene fulle, må den som har vært lengst på vakt, i land.
+    const out = !on && duty.length >= SHIPS[m.l[SHIP]].crew ? CREW[duty[0]].name.toLowerCase() : '';
+    return {
+      name, on, desc: out ? `${desc}. Takes over from the ${out}` : desc, tag: on ? 'On duty' : hired ? 'Ashore' : cost, sale: !hired,
+      look: on ? m : { ...m, cr: [...m.cr.filter((k) => k !== it.crew), it.crew] }, send: { t: 'crew', k: it.crew },
+      act: on ? { label: 'On duty' } : hired ? { label: 'Put on duty', can: true } : price(cost, 'Hire'),
+    };
+  }
   if ('ship' in it) {
     const { name, desc, cost } = SHIPS[it.ship];
     const on = m.l[SHIP] === it.ship;
     const had = m.f[it.ship];
     return {
-      name, on, look: on ? m : { ...m, l: changeShip(m.l, it.ship, had) }, send: { t: 'sail', k: it.ship }, sale: !on && !had,
-      desc: on || had ? desc : `${desc}. Her upgrades start from zero`,
+      name, desc, on, look: on ? m : { ...m, l: changeShip(m.l, it.ship, had) }, send: { t: 'sail', k: it.ship }, sale: !on && !had,
       tag: on ? 'Sailing' : had ? 'Owned' : cost,
       act: on ? { label: 'Sailing' } : had ? { label: 'Sail her', can: true } : price(cost, 'Buy'),
     };
@@ -61,8 +73,14 @@ function describe(it, m) {
   const cost = u.costs[lv];
   const next = { ...m, l: m.l.map((v, i) => v + (i === it.up ? 1 : 0)) };
   if (u.stock) return { name: u.name, desc: `${u.desc}. ${lv} of ${cap} on board`, tag: cost ?? 'Full', act: cost === undefined ? { label: 'No room for more' } : price(cost, 'Buy one'), look: m, send: { t: 'buy', k: it.up } };
+  const need = lv < cap ? matNeed(m.l, it.up) : 0;
+  const mat = MATERIALS[u.mat];
   const act = cost === undefined ? { label: 'Top level' } : lv >= cap ? { label: 'Needs a bigger ship' } : price(cost, `Level ${lv + 1}`);
-  return { name: u.name, desc: u.desc, pips: [lv, cap, u.costs.length], tag: cost === undefined ? 'Max' : lv >= cap ? 'Bigger ship' : cost, act, look: lv < cap ? next : m, send: { t: 'buy', k: it.up }, sale: true };
+  if (act.can && need) {
+    if (m.mt[u.mat] < need) Object.assign(act, { can: false, label: `Needs ${need} ${mat.name}. You have ${m.mt[u.mat]}` });
+    else act.label += ` + ${need} ${mat.key}`;
+  }
+  return { name: u.name, desc: need > m.mt[u.mat] ? `${u.desc}. ${mat.from}` : u.desc, pips: [lv, cap, u.costs.length], tag: cost === undefined ? 'Max' : lv >= cap ? 'Bigger ship' : need ? `${cost} + ${need} ${mat.key}` : cost, act, look: lv < cap ? next : m, send: { t: 'buy', k: it.up }, sale: true };
 }
 
 // Har spilleren råd til noe som gjør skuta bedre? Forråd og kuler teller ikke.
@@ -78,6 +96,7 @@ export function createYard({ send, show, turn }) {
   let tab = TABS[1];
   let pick = null;
   let cards = [];
+  let heads = []; // overskriftene som følger med på hva man har
 
   const tabs = TABS.map((o) => {
     const b = document.createElement('button');
@@ -94,11 +113,21 @@ export function createYard({ send, show, turn }) {
     return el;
   });
 
+  const mats = MATERIALS.map((o) => {
+    const el = document.createElement('span');
+    el.style.setProperty('--mat', `#${o.color.toString(16).padStart(6, '0')}`);
+    el.title = o.from;
+    $('yardmats').append(el);
+    return el;
+  });
+
   function open(key) {
     tab = TABS.find((o) => o.key === key);
     cards = [];
+    heads = [];
     $('yardcards').replaceChildren(...tab.groups.flatMap(([title, items]) => {
-      const h = Object.assign(document.createElement('h3'), { textContent: title });
+      const h = Object.assign(document.createElement('h3'), { textContent: typeof title === 'function' ? title(meta) : title });
+      if (typeof title === 'function') heads.push([h, title]);
       return [h, ...items.map((it) => {
         const el = document.createElement('button');
         el.type = 'button';
@@ -139,7 +168,9 @@ export function createYard({ send, show, turn }) {
       }
     }
     const d = describe(pick, meta);
+    for (const [h, title] of heads) h.textContent = title(meta);
     $('yardgold').textContent = `${meta.g} gold`;
+    MATERIALS.forEach((o, i) => (mats[i].textContent = `${meta.mt[i]} ${o.name}`));
     $('yardname').textContent = d.name;
     $('yarddesc').textContent = d.desc;
     $('yarddo').textContent = d.act.label;

@@ -195,6 +195,8 @@
   #yard button { color: var(--text); cursor: pointer; background: #1b3a52; border: 2px solid var(--edge); border-radius: 0; }
   #yard button:focus-visible { outline: 2px solid #fff0b0; outline-offset: 1px; }
   #yardclose, #rangeclose { padding: 3px 10px; }
+  #yardmats { display: flex; gap: 4px 16px; margin-top: 4px; font-size: 17px; line-height: 1.1; }
+  #yardmats span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--mat); border: 2px solid #f3ead2; vertical-align: -1px; }
   #yardtabs { display: flex; gap: 4px; margin: 10px 0 4px; }
   #yard #yardtabs button { position: relative; flex: 1 1 auto; padding: 5px 4px; }
   #yard [aria-pressed="true"] { border-color: var(--gold); }
@@ -613,6 +615,7 @@
     </div>
     <div id="yardpanel" class="panel">
       <header><div><h2>Shipyard</h2><small id="yardplace"></small></div><span id="yardgold"></span><button id="yardclose" type="button">Set sail</button></header>
+      <div id="yardmats"></div>
       <div id="yardtabs"></div>
       <div id="yardcards"></div>
       <div id="yardinfo"><b id="yardname"></b><p id="yarddesc"></p><div id="yardstats"></div><button id="yarddo" type="button"></button></div>
@@ -666,9 +669,10 @@
     <span>Sails</span><span>Raise and lower the sails. Lower once more to go astern</span>
     <span>Fire</span><span>Broadside to the side the button is on. With mortars, hold to aim</span>
     <span>Drop</span><span>Powder keg astern. Hold to pour burning oil</span>
-    <span>Shipyard</span><span>Sail close to an island, and the button appears. Rebuild your ship and test her guns there</span>
+    <span>Shipyard</span><span>Sail close to an island, and the button appears. Rebuild your ship, hire a crew and test her guns there</span>
     <span>Bottles</span><span>Sail over a message in a bottle for a quest</span>
     <span>Rocks</span><span>Rocks and beaches tear the hull. Slow down near land, and back off if you run aground</span>
+    <span>Materials</span><span>The two finest levels of an upgrade need them. Navy wrecks leave steel, merchant wrecks silk, and black oak lies with treasures</span>
     <span>Stars</span><span>How badly the navy wants you. Damage and shots near navy ships earn stars. Keep away and hold your fire to lose them</span>
     <span>Map</span><span>Tap the map to see the whole sea</span>
     <span>Camera</span><span>Drag to look around, pinch to zoom</span>
@@ -681,8 +685,9 @@
     <span><kbd>R</kbd> <kbd>F</kbd></span><span>Chase guns ahead and astern (from 4 and 7 cannons per side)</span>
     <span><kbd>G</kbd></span><span>Drop a powder keg astern. Hold to pour burning oil (sold in the shipyard)</span>
     <span><kbd>1</kbd>–<kbd>5</kbd></span><span>Choose your shot: round, chain, fire, grape or shell</span>
-    <span><kbd>B</kbd></span><span>Open the shipyard when you are close to an island. Rebuild your ship and test her guns there</span>
+    <span><kbd>B</kbd></span><span>Open the shipyard when you are close to an island. Rebuild your ship, hire a crew and test her guns there</span>
     <span>Rocks</span><span>Rocks and beaches tear the hull. Slow down near land, and back off if you run aground</span>
+    <span>Materials</span><span>The two finest levels of an upgrade need them. Navy wrecks leave steel, merchant wrecks silk, and black oak lies with treasures</span>
     <span>Stars</span><span>How badly the navy wants you. Damage and shots near navy ships earn stars. Keep away and hold your fire to lose them</span>
     <span><kbd>Tab</kbd></span><span>Hold for the big map</span>
     <span><kbd>T</kbd></span><span>Choose which player the arrow points to</span>
