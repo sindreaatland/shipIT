@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIP_CLASSES, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
+import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -327,7 +327,7 @@ function setMeta(m) {
     };
     state.ships.set(m.i, s);
   }
-  const bought = s.meta && (m.l.some((v, i) => v > s.meta.l[i]) || Object.values(META).some(([now]) => m[now] !== s.meta[now]) || m.am?.some((v, i) => v > s.meta.am[i]));
+  const bought = s.meta && (m.l[SHIP] !== s.meta.l[SHIP] || m.l.some((v, i) => v > s.meta.l[i]) || Object.values(META).some(([now]) => m[now] !== s.meta[now]) || m.am?.some((v, i) => v > s.meta.am[i]));
   const isNew = !s.meta;
   s.meta = m;
   const reach = s.stats ? cannonRange(s.stats) : 0;
@@ -1406,7 +1406,7 @@ function releaseKey(code) {
   sendInput();
 }
 
-// Kjøp i verftet ('buy', 'equip' og 'pack') og valg av kuler ('load').
+// Kjøp i verftet ('buy', 'equip', 'sail' og 'pack') og valg av kuler ('load').
 function order(msg) {
   if (state.joined && ws.readyState === 1) ws.send(JSON.stringify(msg));
 }
@@ -1564,7 +1564,7 @@ function showSave() {
   $('newship').textContent = 'New ship';
   delete $('newship').dataset.sure;
   if (!save) return;
-  const ups = save.lv.reduce((a, b) => a + b, 0);
+  const ups = save.lv.reduce((a, b, i) => a + (i === SHIP ? 0 : b), 0);
   $('savedtext').textContent = `Your ship is ready: ${save.gold} gold and ${ups} ${ups === 1 ? 'upgrade' : 'upgrades'}.`;
 }
 showSave();
@@ -1980,7 +1980,7 @@ function updateHud(now) {
   $('hp').firstElementChild.style.width = `${frac * 100}%`;
   $('hp').classList.toggle('low', frac < 0.35);
   $('hp').classList.toggle('burn', !!me.burning);
-  $('hptext').textContent = `${me.burning ? 'Fire!' : me.torn >= 0.1 ? 'Torn sails' : me.stun >= 0.1 ? 'Crew hurt' : SHIP_CLASSES[me.stats.cls]} ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
+  $('hptext').textContent = `${me.burning ? 'Fire!' : me.torn >= 0.1 ? 'Torn sails' : me.stun >= 0.1 ? 'Crew hurt' : SHIPS[me.meta.l[SHIP]].name} ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
   ['left', 'right', 'bow', 'aft', 'mine'].forEach((id, i) => {
     const k = clamp(1 - (state.reload[i] - now) / state.reloadTime[i], 0, 1);
     if (k >= 1 && !$(id).classList.contains('ready') && state.reload[i]) sfx.loaded(i === 0 ? 1 : i === 1 ? -1 : 0);

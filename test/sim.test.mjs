@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
 import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
-import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
+import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -85,40 +85,80 @@ const openShop = () => Object.assign(new Game(), { inYard: () => true });
   assert.equal(d.st.bow, 2);
 }
 
-// En korvett tåler ikke de høyeste nivåene: de krever større skute. Den nullstiller oppgraderingene,
-// men er fra første stund bedre enn den forrige skuta var fullt oppgradert.
+// En korvett tåler ikke de høyeste nivåene: de krever en skute av høyere klasse. Hver skute har sine egne
+// oppgraderinger, som begynner på null, og fregatten er fra første stund bedre enn en fullt oppgradert korvett.
 {
   const g = openShop();
   const a = g.addPlayer('A');
+  const at = (key) => SHIPS.findIndex((o) => o.key === key);
+  const fill = () => UPGRADES.forEach((up, i) => {
+    for (let n = 0; n < 10; n++) g.buy(a.id, i);
+  });
+  g.sail(a.id, at('cutter'));
+  assert.equal(a.lv[SHIP], 0, 'ingen skute uten gull');
   a.gold = 1e6;
-  for (let i = 0; i < 10; i++) g.buy(a.id, 0);
+  fill();
   assert.equal(a.lv[0], levelCap(a.lv, 0));
   assert.equal(a.lv[0], UPGRADES[0].costs.length - 2);
-  const better = (now, old) => {
-    for (const k of ['size', 'maxHp', 'maxSpeed', 'ram', 'damage', 'ballSpeed', 'regen']) assert.ok(now[k] > old[k], `${k}: ${now[k]} mot ${old[k]}`);
-    for (const k of ['reload', 'regenDelay']) assert.ok(now[k] < old[k], `${k}: ${now[k]} mot ${old[k]}`);
-    assert.ok(now.cannons >= old.cannons && now.bow >= old.bow && now.stern >= old.stern, 'minst like mange kanoner');
-  };
-  for (let cls = 1; cls <= 2; cls++) {
-    UPGRADES.forEach((up, i) => {
-      if (i !== SHIP) for (let n = 0; n < 10; n++) g.buy(a.id, i);
-    });
-    const before = a.st;
-    const hurt = before.maxHp - a.hp;
-    g.buy(a.id, SHIP);
-    assert.equal(a.st.cls, cls);
-    UPGRADES.forEach((up, i) => assert.equal(a.lv[i], i === SHIP ? cls : up.stock ? up.costs.length : 0, `${up.key} etter skutebytte`));
-    better(a.st, before);
-    assert.equal(a.st.maxHp - a.hp, hurt, 'skaden følger med over i den nye skuta');
-  }
-  a.lv = a.lv.map(() => 0);
-  a.st = shipStats(a.lv);
-  g.buy(a.id, SHIP);
-  g.buy(a.id, SHIP);
-  for (let i = 0; i < 10; i++) g.buy(a.id, 0);
-  for (let i = 0; i < 10; i++) g.buy(a.id, SHIP);
-  assert.equal(a.lv[0], UPGRADES[0].costs.length);
-  assert.equal(a.lv[SHIP], 2);
+  assert.equal(a.lv[SHIP], 0, 'skuter kjøpes ikke som oppgraderinger');
+  const corvette = [...a.lv];
+  const before = a.st;
+  a.hp = a.st.maxHp / 2;
+  a.gold = 1e6;
+  g.sail(a.id, at('frigate'));
+  assert.equal(a.gold, 1e6 - SHIPS[at('frigate')].cost);
+  for (const k of ['size', 'maxHp', 'maxSpeed', 'ram', 'damage', 'ballSpeed', 'regen']) assert.ok(a.st[k] > before[k], `${k}: ${a.st[k]} mot ${before[k]}`);
+  for (const k of ['reload', 'regenDelay']) assert.ok(a.st[k] < before[k], `${k}: ${a.st[k]} mot ${before[k]}`);
+  assert.ok(a.st.cannons >= before.cannons && a.st.bow >= before.bow, 'minst like mange kanoner');
+  assert.ok(Math.abs(a.hp - a.st.maxHp / 2) < 1, 'like skadet som før');
+  assert.ok(a.reloadL > 0, 'kanonene må lades');
+  UPGRADES.forEach((up, i) => assert.equal(a.lv[i], i === SHIP ? at('frigate') : up.stock ? up.costs.length : 0, `${up.key} etter skutebytte`));
+
+  // Tilbake til korvetten koster ingenting, og oppgraderingene er der ennå. Forrådet følger med.
+  g.buy(a.id, 1);
+  a.lv[KEGS] = 2;
+  const gold = a.gold;
+  g.sail(a.id, 0);
+  assert.equal(a.gold, gold);
+  assert.deepEqual(a.lv, corvette.map((v, i) => (i === KEGS ? 2 : v)));
+  g.sail(a.id, at('frigate'));
+  assert.equal(a.lv[1], 1);
+  assert.equal(a.gold, gold);
+
+  // Flåten huskes, også gjennom JSON.
+  g.sail(a.id, at('clipper'));
+  const saved = JSON.parse(JSON.stringify(saveOf(a)));
+  const b = new Game().addPlayer('A', { ...saved, lv: savedLevels(saved.keys, saved.lv) });
+  assert.deepEqual(b.lv, a.lv);
+  assert.deepEqual(b.fleet.map((lv) => !!lv), SHIPS.map((o) => ['corvette', 'frigate', 'clipper'].includes(o.key)));
+  assert.equal(b.fleet[0][0], corvette[0]);
+  assert.equal(b.fleet[1][1], 1);
+  // Skip lagret før man kunne eie flere, har dem opp til og med sitt eget. Tull i lagringen vaskes bort.
+  const old = new Game().addPlayer('B', { lv: UPGRADES.map((_, i) => (i === SHIP ? 2 : 0)) });
+  assert.deepEqual(old.fleet.map((lv) => !!lv), [true, true, true, false, false, false]);
+  const junk = new Game().addPlayer('C', { lv: [], fleet: { cutter: [99, 'x', -4], clipper: 'nei', ghost: [1] } });
+  assert.deepEqual(junk.fleet.map((lv) => !!lv), [true, false, false, true, false, false]);
+  assert.deepEqual(junk.fleet[3].slice(0, 3), [UPGRADES[0].costs.length - 1, 0, 0]);
+  // Langt fra land går det ikke an å bytte.
+  g.inYard = () => false;
+  g.sail(a.id, 0);
+  assert.equal(a.lv[SHIP], at('clipper'));
+}
+
+// Hver skute er god til sitt.
+{
+  const st = Object.fromEntries(SHIPS.map((o, k) => [o.key, shipStats(UPGRADES.map((_, i) => (i === SHIP ? k : 0)))]));
+  const mortar = (k) => shipStats(UPGRADES.map((_, i) => (i === SHIP ? k : 0)), 'p', GUNS.findIndex((o) => o.lob)).reload;
+  const best = (get) => Object.keys(st).sort((a, b) => get(st[b]) - get(st[a]))[0];
+  assert.equal(best((o) => o.maxHp), 'galleon');
+  assert.equal(best((o) => o.cannons), 'galleon');
+  assert.equal(best((o) => o.maxSpeed), 'clipper');
+  assert.equal(best((o) => o.upwind), 'clipper');
+  assert.equal(best((o) => o.turn), 'cutter');
+  assert.equal(best((o) => -o.turn), 'galleon');
+  assert.ok(st.cutter.maxSpeed > st.frigate.maxSpeed && st.cutter.maxHp < st.frigate.maxHp);
+  assert.equal(mortar(4) * 2, mortar(1), 'bombeketsjen lader mortere dobbelt så fort');
+  assert.equal(st.ketch.reload, st.frigate.reload, 'men ikke vanlige kanoner');
 }
 
 // Tømmermann: skroget repareres tidligere og raskere.
@@ -271,7 +311,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   assert.equal(st[MORTAR].shots, 1);
   assert.deepEqual(st[MORTAR].chase, sea.chase, 'jaktkanonene er de samme uansett');
   // Større skute: oppgraderingene nullstilles, men kanonene blir med.
-  g.buy(a.id, SHIP);
+  g.sail(a.id, 1);
   assert.equal(a.gun, MORTAR);
   assert.ok(a.guns.every(Boolean) && a.st.lob);
   for (const k of [-1, 9, NaN]) g.equip(a.id, 'gun', k);
@@ -695,7 +735,17 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   const easier = g.navyLevels();
   assert.equal(easier[SHIP], 1);
   const st = shipStats(easier);
-  assert.ok(st.maxHp < a.st.maxHp && st.damage < a.st.damage && st.cannons < a.st.cannons && st.maxSpeed < a.st.maxSpeed);
+  assert.ok(st.maxHp < a.st.maxHp && st.damage < a.st.damage && st.cannons < a.st.cannons);
+  // En tung galeon er tregere enn fregattene, men marinen holder igjen, så den kan seiles fra.
+  g.npcRespawns.length = 0;
+  const hunter = g.spawnNpc('n');
+  assert.ok(hunter.st.maxSpeed > a.st.maxSpeed * 0.95);
+  for (const s of [...g.ships.values()]) if (s !== a && s !== hunter) g.ships.delete(s.id);
+  Object.assign(a, { x: 0, z: 0 });
+  Object.assign(hunter, { x: 0, z: -100, rot: 0 });
+  g.damage(hunter, 1, a.id);
+  g.think(hunter);
+  assert.ok(hunter.input.th * hunter.st.maxSpeed <= a.st.maxSpeed && hunter.input.th > 0);
 }
 
 // Stjernene: skade gir flere, og flere stjerner henter marineskip lengre unna. De slukner når man holder seg unna.
@@ -911,7 +961,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   const gold = [...g.ships.values()].find(isGold);
   assert.ok(gold, 'den legger ut etter litt over et minutt');
   assert.ok([...g.ships.values()].some((s) => s.kind === 'n' && s.ai.escort === gold.id), 'marinen følger den');
-  assert.ok(gold.st.maxHp > 4 * shipStats([5, 0, 0, 0, 0, 0, 0, 0, 0, 2]).maxHp);
+  assert.ok(gold.st.maxHp > 3.5 * shipStats([5, 0, 0, 0, 0, 0, 0, 0, 0, 2]).maxHp);
   g.islands.length = 0;
   for (const s of [...g.ships.values()]) if (s !== gold) g.ships.delete(s.id);
   g.coins.clear();
@@ -1129,7 +1179,8 @@ for (const answer of [0, 1]) {
     } else if (m.k === 'hunt') {
       const boss = g.ships.get(m.ship);
       assert.equal(boss.name, step.ship.name);
-      if (step.ship.mirror) assert.deepEqual([boss.st.cls, boss.color], [2, a.color], 'en galeon lik din egen');
+      if (step.ship.mirror) assert.deepEqual([boss.st.cls, boss.color], [2, a.color], 'en skute lik din egen');
+      if (step.ship.mirror) assert.equal(boss.lv[SHIP], a.lv[SHIP]);
       // Den går løs på spilleren den venter på, men lar andre være i fred.
       const other = g.addPlayer('B', { lv: [], gold: 0, score: 5000 });
       Object.assign(other, { x: boss.x + 40, z: boss.z });
@@ -1146,8 +1197,13 @@ for (const answer of [0, 1]) {
     } else if (m.k === 'galleon') {
       g.updateMissions();
       assert.equal(a.story.i, i, 'korvetten duger ikke');
-      a.lv[SHIP] = 2;
-      a.st = shipStats(a.lv);
+      // Den ene kjøper galeon og den andre klipper. Begge duger.
+      const k = SHIPS.findIndex((o) => o.key === ['galleon', 'clipper'][answer]);
+      a.gold += SHIPS[k].cost;
+      g.inYard = () => true;
+      g.sail(a.id, k);
+      delete g.inYard;
+      assert.equal(a.st.cls, 2);
       g.updateMissions();
     } else {
       for (let k = 0; k < m.n; k++) g.progress(a, m.k);

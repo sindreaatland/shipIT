@@ -84,8 +84,9 @@ export class GameRoom extends DurableObject {
     } else if (c.id && m.t === 'buy') {
       this.game.buy(c.id, m.k | 0);
       this.save(c);
-    } else if (c.id && (m.t === 'equip' || m.t === 'pack')) {
+    } else if (c.id && (m.t === 'equip' || m.t === 'pack' || m.t === 'sail')) {
       if (m.t === 'equip') this.game.equip(c.id, m.p, m.k | 0);
+      else if (m.t === 'sail') this.game.sail(c.id, m.k | 0);
       else this.game.buyAmmo(c.id, m.k | 0);
       this.save(c);
     } else if (c.id && m.t === 'load') {

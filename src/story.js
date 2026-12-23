@@ -3,7 +3,7 @@
 // begynner. Uten `say` er steget stille, og siste replikk står ved lag.
 //
 // Slags steg: barrels, coins, merchant (tell opp `n`), go (seil til øya `to`), treasure (hent noe ved et kryss
-// nær øya `at`), hunt (senk skipet i `ship`, som venter ved øya `at`) og galleon (skaff en galeon). {navn} blir
+// nær øya `at`), hunt (senk skipet i `ship`, som venter ved øya `at`) og galleon (skaff en galeon eller klipper). {navn} blir
 // spillerens navn.
 //
 // Det som kan skje underveis:
@@ -97,8 +97,8 @@ const CHAPTERS = [
   {
     title: 'All of you',
     steps: [
-      { k: 'merchant', n: 6, pay: 1200, who: 'fathom', text: 'Sink 6 merchant ships carrying supplies to the Admiral', say: 'The Sea has spotted the error: two people on one contract. The case will be settled where it began, and for that you must bring a galleon. The Admiral is hoarding cannonballs for the meeting, which was not on the agenda.' },
-      { k: 'galleon', pay: 0, who: 'fathom', text: 'Buy a galleon in the shipyard' },
+      { k: 'merchant', n: 6, pay: 1200, who: 'fathom', text: 'Sink 6 merchant ships carrying supplies to the Admiral', say: 'The Sea has spotted the error: two people on one contract. The case will be settled where it began, and for that you must bring a galleon or a clipper. The Admiral is hoarding cannonballs for the meeting, which was not on the agenda.' },
+      { k: 'galleon', pay: 0, who: 'fathom', text: 'Buy a galleon or a clipper in the shipyard' },
       { k: 'go', to: 'Storm Rock', pay: 500, haste: 500, hunted: 4, who: 'betty', text: 'Sail to Storm Rock', say: 'Storm Rock, seven years to the day. Last time you went down alone for my sake, {navn}. This time you’ve got a first mate.' },
       {
         k: 'hunt', at: 'Storm Rock', ship: { name: 'Better Half', mirror: true, soft: 1.2 }, pay: 2000, who: 'unmasked', text: 'Sink the enemy ship “Better Half” at Storm Rock', say: 'I remember everything, {navn}, and remembering for two is heavy. {lines} Show me what I lost.',

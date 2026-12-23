@@ -20,7 +20,7 @@ export const UPGRADES = [
   // Forråd (`stock`): nivået er hvor mange man har om bord. De kjøpes én og én og brukes opp.
   { key: 'kegs', name: 'Powder keg', desc: 'A mine dropped astern', costs: [40, 40, 40, 40, 40], stock: true },
   { key: 'oil', name: 'Burning oil', desc: 'Flames in your wake', costs: [200], stock: true },
-  { key: 'ship', name: 'Bigger ship', desc: 'Better, but starts from zero', costs: [1000, 2500] },
+  { key: 'ship', costs: [] }, // ikke et nivå, men nummeret i SHIPS på skuta man seiler
 ];
 export const KEGS = UPGRADES.findIndex((up) => up.key === 'kegs');
 export const OIL = UPGRADES.findIndex((up) => up.key === 'oil');
@@ -96,38 +96,64 @@ export const saveOf = (ship) => ({
   keys: UPGRADES.map((up) => up.key), lv: ship.lv, gold: ship.gold, score: ship.score, story: ship.story,
   pals: [...ship.pals].filter((uid) => uid[0] !== '#'),
   ...Object.fromEntries(Object.values(PARTS).flatMap(({ list, now, own }) => [[own, list.filter((_, i) => i && ship[own][i]).map((o) => o.key)], [now, list[ship[now]].key]])),
+  fleet: Object.fromEntries(SHIPS.map(({ key }, k) => [key, k === ship.lv[SHIP] ? ship.lv : ship.fleet[k]]).filter(([, lv]) => lv)),
   ammo: Object.fromEntries(AMMO.map((a, i) => [a.key, ship.ammo[i]]).filter(([, n]) => n)), load: AMMO[ship.load].key,
 });
 export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up.key)] || 0);
 
-// Skipsklassen er den siste «oppgraderingen». En ny skute begynner med alle oppgraderinger på null, men
-// er fra første stund litt bedre enn den forrige var fullt oppgradert, og kan oppgraderes ett nivå høyere.
+// Skutene. Den siste plassen i nivåene er nummeret på den man seiler. Hver skute har sine egne oppgraderinger,
+// som begynner på null, og de man har kjøpt, kan byttes fritt i verftet. `cls` er klassen: hver klasse starter
+// litt over der den forrige slutter, og kan oppgraderes ett nivå høyere. `hp`, `speed` og `turn` er ganget med det
+// klassen gir, `guns` er kanoner per side før noen er kjøpt, og `lob` ladetiden for mortere. Nye skuter legges
+// til sist, og de tre første er én fra hver klasse i rekkefølge, for det regner marinen med.
 export const SHIP = UPGRADES.length - 1;
-export const SHIP_CLASSES = ['Corvette', 'Frigate', 'Galleon'];
+export const SHIPS = [
+  { key: 'corvette', name: 'Corvette', desc: 'Where everyone starts. A little of everything', cost: 0, cls: 0, size: 1, guns: 2 },
+  { key: 'frigate', name: 'Frigate', desc: 'Solid all-rounder with chase guns', cost: 2500, cls: 1, size: 1.15, guns: 5 },
+  { key: 'galleon', name: 'Galleon', desc: 'Two gun decks. Heavy, slow and frightening', cost: 9000, cls: 2, size: 1.3, guns: 8, hp: 1.2, speed: 0.85, turn: 0.75 },
+  { key: 'cutter', name: 'Cutter', desc: 'Tiny and quick. Turns on a coin, few guns', cost: 1500, cls: 1, size: 0.9, guns: 3, hp: 0.65, speed: 1.15, turn: 1.4 },
+  { key: 'ketch', name: 'Bomb ketch', desc: 'Slow, but mortars load twice as fast', cost: 2800, cls: 1, size: 1.1, guns: 4, hp: 0.95, speed: 0.85, turn: 0.85, lob: 0.5 },
+  { key: 'clipper', name: 'Clipper', desc: 'The fastest thing afloat, even against the wind', cost: 7000, cls: 2, size: 1.25, guns: 5, hp: 0.65, speed: 1.12, turn: 1.1, upwind: 0.4 },
+];
+export const TOP_CLASS = 2;
 export const OIL_TIME = 5; // sekunder oljen renner ut, og sekunder hver flekk brenner
 export const MAX_GUNS_PER_DECK = 6;
 // Så mange nivåer er klassen verdt i seg selv: ett mer enn den forrige klassen kunne kjøpe.
 export const CLASS_START = [0, 4, 9];
-export const CLASS_GUNS = [2, 5, 8]; // kanoner per side før noen er kjøpt
 
 // Høyeste nivå skipet kan ha av oppgradering i med den klassen det har nå.
 export function levelCap(lv, i) {
   const max = UPGRADES[i].costs.length;
-  return i === SHIP || UPGRADES[i].stock ? max : Math.max(0, max - (SHIP_CLASSES.length - 1) + (lv[SHIP] || 0));
+  return i === SHIP || UPGRADES[i].stock ? max : Math.max(0, max - TOP_CLASS + SHIPS[lv[SHIP] || 0].cls);
 }
 
-// Nivåene etter kjøpet av en større skute: alt nullstilles, bare forrådet om bord blir med over.
-export function nextShip(lv) {
-  return UPGRADES.map((up, i) => (i === SHIP ? (lv[i] || 0) + 1 : up.stock ? lv[i] || 0 : 0));
+// Nivåene om bord i skute `k` for den som nå har `lv`. `had` er oppgraderingene den hadde sist, om den er kjøpt
+// før. Bare forrådet blir med over.
+export function changeShip(lv, k, had) {
+  return UPGRADES.map((up, i) => (i === SHIP ? k : up.stock ? lv[i] || 0 : had?.[i] || 0));
 }
 
-// Gulltransporten («g») er en egen, enorm skute: treg, men med fem ganger så sterkt skrog som en galeon.
+// Skutene i en lagring: nivåene for hver som er kjøpt, ellers null. Skip lagret før man kunne eie flere, har dem
+// opp til og med den man seilte.
+export function savedFleet(saved, now) {
+  const keys = Array.isArray(saved?.keys) ? saved.keys : UPGRADES.map((up) => up.key);
+  return SHIPS.map(({ key }, k) => {
+    const had = saved?.fleet?.[key];
+    if (!Array.isArray(had)) return k === 0 || (!saved?.fleet && now <= TOP_CLASS && k < now) ? changeShip([], k) : null;
+    const lv = changeShip([], k, savedLevels(keys, had));
+    return lv.map((v, i) => (i === SHIP ? k : Math.min(levelCap(lv, i), Math.max(0, Math.floor(Number(v) || 0)))));
+  });
+}
+
+// Gulltransporten («g») er en egen, enorm skute: treg, men med fem ganger så sterkt skrog som andre i klassen.
 export function shipStats(levels, kind = 'p', gun = 0, rig = 0, wood = 0) {
   const heavy = kind === 'g';
   const lv = UPGRADES.map((_, i) => levels[i] || 0);
-  const cls = Math.min(lv[SHIP], SHIP_CLASSES.length - 1);
+  const ship = SHIPS[lv[SHIP]] || SHIPS[0];
+  const cls = ship.cls;
+  const build = heavy ? {} : ship;
   const e = (i) => lv[i] + CLASS_START[cls]; // nivået medregnet det skuta er verdt i seg selv
-  const cannons = CLASS_GUNS[cls] + lv[2];
+  const cannons = ship.guns + lv[2];
   // Det aller siste skrognivået gir en lang, forgylt rambukk som rammer mye hardere.
   const gilded = lv[0] >= UPGRADES[0].costs.length;
   const type = GUNS[gun];
@@ -137,11 +163,11 @@ export function shipStats(levels, kind = 'p', gun = 0, rig = 0, wood = 0) {
   const chase = { damage: Math.round(10 + 1.3 * e(3)), reload: 2.6 * Math.pow(0.945, e(4)), ballSpeed: 60 + 2.9 * e(5) };
   return {
     cls,
-    size: heavy ? 1.6 : 1 + 0.15 * cls, // modellen og skroget i kollisjoner skaleres med klassen
-    maxHp: Math.round((100 + 25 * e(0)) * (heavy ? 5 : 1) * (hull.hp || 1)),
-    maxSpeed: (heavy ? 11 : 16 + 0.9 * e(1)) * (sails.speed || 1) * (hull.speed || 1),
-    turn: (heavy ? 0.45 : (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls)) * (sails.turn || 1) * (hull.turn || 1),
-    upwind: sails.upwind || 0,
+    size: heavy ? 1.6 : ship.size, // modellen og skroget i kollisjoner
+    maxHp: Math.round((100 + 25 * e(0)) * (heavy ? 5 : 1) * (build.hp || 1) * (hull.hp || 1)),
+    maxSpeed: (heavy ? 11 : 16 + 0.9 * e(1)) * (build.speed || 1) * (sails.speed || 1) * (hull.speed || 1),
+    turn: (heavy ? 0.45 : (0.85 + 0.028 * e(1)) * (1 - 0.05 * cls)) * (build.turn || 1) * (sails.turn || 1) * (hull.turn || 1),
+    upwind: 1 - (1 - (sails.upwind || 0)) * (1 - (build.upwind || 0)),
     tear: sails.tear || 1,
     sight: sails.sight || 1,
     burn: hull.burn || 1,
@@ -155,7 +181,7 @@ export function shipStats(levels, kind = 'p', gun = 0, rig = 0, wood = 0) {
     ramLv: e(0), // hvor stor rambukken er
     gilded,
     damage: chase.damage * type.dmg,
-    reload: chase.reload * type.reload,
+    reload: chase.reload * type.reload * (type.lob ? build.lob || 1 : 1),
     ballSpeed: chase.ballSpeed * type.range,
     regenDelay: 6 - 0.28 * e(6), // sekunder uten treff før skroget begynner å repareres
     regen: 5 + 1.07 * e(6), // skrog per sekund

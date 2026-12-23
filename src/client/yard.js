@@ -1,13 +1,13 @@
 // Verftet på skjermen: faner for delene av skuta, kort å velge mellom, og hva valget gjør med tallene før man
 // kjøper. Skuta selv, kameraet og prøveskytingen styres fra main.js.
-import { UPGRADES, PARTS, AMMO, MAX_AMMO, SHIP, SHIP_CLASSES, KEGS, OIL, levelCap, nextShip, shipStats, cannonRange } from '../shared.js';
+import { UPGRADES, PARTS, AMMO, MAX_AMMO, SHIP, SHIPS, KEGS, OIL, levelCap, changeShip, shipStats, cannonRange } from '../shared.js';
 
 const $ = (id) => document.getElementById(id);
 const up = (key) => ({ up: UPGRADES.findIndex((u) => u.key === key) });
 const types = (part) => PARTS[part].list.map((_, k) => ({ part, k }));
 
 const TABS = [
-  { key: 'ship', name: 'Ship', groups: [['Ships', SHIP_CLASSES.map((_, cls) => ({ cls }))]] },
+  { key: 'ship', name: 'Ship', groups: [['Ships', SHIPS.map((_, ship) => ({ ship })).sort((a, b) => SHIPS[a.ship].cost - SHIPS[b.ship].cost)]] },
   { key: 'gun', name: 'Cannons', groups: [['Pick one', types('gun')], ['Improve', [up('cannons'), up('power'), up('range')]]] },
   { key: 'rig', name: 'Sails', groups: [['Pick one', types('rig')], ['Improve', [up('sails')]]] },
   { key: 'wood', name: 'Hull', groups: [['Pick one', types('wood')], ['Improve', [up('hull')]]] },
@@ -15,15 +15,13 @@ const TABS = [
   { key: 'hold', name: 'Hold', groups: [['Ammunition', AMMO.map((_, ammo) => ({ ammo })).slice(1)], ['Astern', [{ up: KEGS }, { up: OIL }]]] },
 ];
 
-const SHIP_TEXT = ['Where everyone starts', 'Three masts and more cannons', 'Two gun decks, and frightening'];
-
 // Navnet på delene i beskjeden om skipet fra serveren: typen i bruk, og hvilke som er kjøpt.
 export const META = { gun: ['u', 'us'], rig: ['r', 'rs'], wood: ['w', 'ws'] };
 export const lookStats = (o) => shipStats(o.l, 'p', o.u, o.r, o.w);
 
 const STATS = [
-  ['Hull', 600, 0, '', (s) => s.maxHp],
-  ['Speed', 34, 1, ' knots', (s) => s.maxSpeed],
+  ['Hull', 720, 0, '', (s) => s.maxHp],
+  ['Speed', 42, 1, ' knots', (s) => s.maxSpeed],
   ['Turning', 1.6, 2, '', (s) => s.turn],
   ['Damage', 380, 0, ' a second', (s) => (s.shots * s.damage) / s.reload],
   ['Range', 230, 0, ' m', (s) => cannonRange(s)],
@@ -46,15 +44,15 @@ function describe(it, m) {
     const full = m.am[it.ammo] + a.pack > MAX_AMMO;
     return { name: a.name, desc: `${a.desc}. ${m.am[it.ammo]} on board`, tag: a.cost, act: full ? { label: 'The hold is full' } : price(a.cost, `Buy ${a.pack}`), look: m, send: { t: 'pack', k: it.ammo } };
   }
-  if ('cls' in it) {
-    const have = m.l[SHIP];
-    const cost = UPGRADES[SHIP].costs[it.cls - 1];
-    const l = it.cls === have ? m.l : UPGRADES.map((u, i) => (i === SHIP ? it.cls : nextShip(m.l)[i]));
-    const act = it.cls === have ? { label: 'Sailing' } : it.cls < have ? { label: 'You have outgrown her' } : it.cls > have + 1 ? { label: `Sail a ${SHIP_CLASSES[it.cls - 1].toLowerCase()} first` } : price(cost, 'Buy');
+  if ('ship' in it) {
+    const { name, desc, cost } = SHIPS[it.ship];
+    const on = m.l[SHIP] === it.ship;
+    const had = m.f[it.ship];
     return {
-      name: SHIP_CLASSES[it.cls], on: it.cls === have, act, sale: true, look: { ...m, l }, send: { t: 'buy', k: SHIP },
-      desc: it.cls > have ? `${SHIP_TEXT[it.cls]}. Better from day one, but her upgrades start from zero` : SHIP_TEXT[it.cls],
-      tag: it.cls === have ? 'Sailing' : it.cls < have ? '' : cost,
+      name, on, look: on ? m : { ...m, l: changeShip(m.l, it.ship, had) }, send: { t: 'sail', k: it.ship }, sale: !on && !had,
+      desc: on || had ? desc : `${desc}. Her upgrades start from zero`,
+      tag: on ? 'Sailing' : had ? 'Owned' : cost,
+      act: on ? { label: 'Sailing' } : had ? { label: 'Sail her', can: true } : price(cost, 'Buy'),
     };
   }
   const u = UPGRADES[it.up];

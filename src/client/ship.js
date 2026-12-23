@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hasTrophy } from '../story.js';
-import { cannonOffset, gunOffset, shipStats, mulberry32, MAX_GUNS_PER_DECK } from '../shared.js';
+import { cannonOffset, gunOffset, shipStats, MAX_GUNS_PER_DECK, SHIP, mulberry32 } from '../shared.js';
 
 const LEN = 16;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -19,26 +19,64 @@ const sstep = (a, b, x) => {
 // t går fra 0 (akter) til 1 (baug); h går fra 0 (kjøl) til 1 (rekke).
 
 const Q_END = 0.3075; // akterdekket slutter her
-const QUARTER_RAIL = 2.5; // så høyt rager akterkastellet over resten av rekka
 const F_START = 0.8075; // bakken (dekket i baugen) starter her
+
+// Hva som skiller skutene, i samme rekkefølge som SHIPS. `beam` er bredden, `castle` og `fore` hvor høyt akterkastellet
+// og bakken rager over rekka, `rake` hvor mye stevnen heller, og `fine` hvor butt baugen er. Seilene er
+// [underkant, overkant, bredde oppe, bredde nede] målt fra dekket ved masten.
+const FULL_RIG = [
+  { z: 4.4, h: 15.0, sails: [[2.4, 6.7, 7.6, 8.4], [7.1, 10.9, 5.6, 7.2], [11.3, 13.8, 4.0, 5.2]] },
+  { z: -0.3, h: 17.5, sails: [[2.4, 7.5, 8.6, 9.6], [7.9, 12.4, 6.4, 8.2], [12.8, 15.9, 4.6, 6.0]], main: true },
+  { z: -5.0, h: 12.5, sails: [[6.3, 9.7, 4.2, 5.6]], mizzen: true },
+];
+const SPANKER = { low: 1.7, boom: 4.5, high: 5.6, peak: 7.5, gaff: 3.5 }; // gaffelseilet bak den akterste masten
+const FORM = { beam: 1, castle: 2.5, fore: 0.75, rake: 1.3, fine: 2.4, masts: FULL_RIG, spanker: SPANKER, blind: true };
+const FORMS = [
+  // Korvetten har lavere rigg, uten bramseil og blindseil.
+  { ...FORM, masts: FULL_RIG.map((m) => ({ ...m, h: m.h * 0.8, sails: m.sails.slice(0, 2) })), blind: false },
+  FORM,
+  { ...FORM, beam: 1.1, castle: 2.9, fore: 1.1 },
+  // Kutteren er smal og lav, med én høy mast og et svært gaffelseil.
+  {
+    ...FORM, beam: 0.8, castle: 1.05, fore: 0.62, rake: 1.7, fine: 1.9, blind: false,
+    masts: [{ z: 1.1, h: 17.5, sails: [[11.6, 15.4, 4.4, 6.6]], main: true }],
+    spanker: { low: 2.9, boom: 7.6, high: 9.6, peak: 12.6, gaff: 4.8 },
+  },
+  // Bombeketsjen er bred og har ingen fokkemast, så morterne får fritt skuddfelt forut.
+  {
+    ...FORM, beam: 1.12, castle: 1.7, fore: 0.62, blind: false,
+    masts: [{ z: 0.6, h: 16.5, sails: [[2.4, 7.4, 9.4, 10.4], [7.8, 11.9, 6.8, 8.8], [12.3, 15.0, 4.6, 6.2]], main: true }, { ...FULL_RIG[2], h: 12 }],
+  },
+  // Klipperen er lang og smal med lavt dekk, skarp stevn og fire seil i høyden.
+  {
+    ...FORM, beam: 0.8, castle: 0.95, fore: 0.62, rake: 2.6, fine: 1.7, blind: false,
+    masts: [
+      { z: 4.4, h: 17.5, sails: [[2.4, 6.4, 7.4, 8.2], [6.8, 10.2, 6.2, 7.2], [10.6, 13.3, 5.0, 6.0], [13.7, 15.8, 3.8, 4.8]] },
+      { z: -0.3, h: 20, sails: [[2.4, 7.2, 8.2, 9.0], [7.6, 11.4, 6.8, 8.0], [11.8, 15.0, 5.4, 6.6], [15.4, 18.0, 4.0, 5.2]], main: true },
+      { z: -5.0, h: 16, sails: [[5.8, 9.0, 5.2, 6.2], [9.4, 12.0, 4.2, 5.0], [12.4, 14.4, 3.2, 4.0]], mizzen: true },
+    ],
+  },
+];
+let F = FORM; // formen til skipet som bygges nå
+
 const zOf = (t) => -LEN / 2 + LEN * t;
 const tOf = (z) => (z + LEN / 2) / LEN;
 
 const beam = (t) =>
-  Math.max(0.04, t < 0.4 ? lerp(2.15, 3.0, sstep(0, 0.4, t)) : 3.0 * Math.pow(1 - Math.pow((t - 0.4) / 0.6, 2.4), 0.85));
+  Math.max(0.04, F.beam * (t < 0.4 ? lerp(2.15, 3.0, sstep(0, 0.4, t)) : 3.0 * Math.pow(1 - Math.pow((t - 0.4) / 0.6, F.fine), 0.85)));
 const keelY = (t) => -1.5 + 2.2 * Math.pow(Math.max(0, (t - 0.8) / 0.2), 2) + 0.9 * Math.pow(Math.max(0, (0.12 - t) / 0.12), 2);
 const sheer = (t) => 2.0 + (t > 0.45 ? 0.9 * ((t - 0.45) / 0.55) ** 2 : 0.5 * ((0.45 - t) / 0.45) ** 2);
-const railY = (t) => sheer(t) + QUARTER_RAIL * (1 - sstep(0.3, 0.315, t)) + 0.75 * sstep(0.8, 0.815, t);
+const railY = (t) => sheer(t) + F.castle * (1 - sstep(0.3, 0.315, t)) + F.fore * sstep(0.8, 0.815, t);
 const DECK = {
-  quarter: (t) => sheer(t) + 1.75,
+  quarter: (t) => sheer(t) + F.castle - 0.75,
   waist: (t) => sheer(t) - 0.85,
-  fore: (t) => sheer(t) + 0.15,
+  fore: (t) => sheer(t) + F.fore - 0.6,
 };
 const deckY = (t) => (t < Q_END ? DECK.quarter(t) : t > F_START ? DECK.fore(t) : DECK.waist(t));
 // Tverrsnitt: rund bunn opp til største bredde, deretter heller sidene litt innover mot rekka.
 const side = (h) => (h < 0.45 ? Math.pow(Math.sin((h / 0.45) * (Math.PI / 2)), 0.7) : 1 - 0.1 * Math.pow((h - 0.45) / 0.55, 1.5));
 // Stevnen heller framover og akterspeilet bakover med høyden.
-const rake = (t, h) => 1.3 * sstep(0.78, 1, t) * (h - 0.25) - 0.9 * (1 - sstep(0, 0.18, t)) * h;
+const rake = (t, h) => F.rake * sstep(0.78, 1, t) * (h - 0.25) - 0.9 * (1 - sstep(0, 0.18, t)) * h;
 const hOf = (t, y) => (y - keelY(t)) / (railY(t) - keelY(t));
 // Skrogets halve bredde utvendig i høyden y.
 const hullX = (t, y) => beam(t) * side(clamp(hOf(t, y), 0, 1));
@@ -300,7 +338,7 @@ const RIGS = [
 // `cannons` er portene i det fargede beltet, `lower` portene på dekket under (bare de største skipene).
 function hullTexture(kind, trim, cannons, lower) {
   const st = STYLE[kind];
-  return canvasTexture(`hull${kind}${trim}${cannons}/${lower}`, 512, 256, (ctx, W, H) => {
+  return canvasTexture(`hull${kind}${trim}${cannons}/${lower}/${F.castle}/${F.fore}`, 512, 256, (ctx, W, H) => {
     const py = (y) => H * (1 - vOf(y));
     const band = (y0, y1, color) => {
       ctx.fillStyle = color;
@@ -680,13 +718,6 @@ const MAT = {
   sea: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x35e0c0).multiplyScalar(1.7) }),
 };
 
-// [underkant, overkant, bredde oppe, bredde nede] målt fra dekket ved masten
-const MASTS = [
-  { z: 4.4, h: 15.0, sails: [[2.4, 6.7, 7.6, 8.4], [7.1, 10.9, 5.6, 7.2], [11.3, 13.8, 4.0, 5.2]] },
-  { z: -0.3, h: 17.5, sails: [[2.4, 7.5, 8.6, 9.6], [7.9, 12.4, 6.4, 8.2], [12.8, 15.9, 4.6, 6.0]] },
-  { z: -5.0, h: 12.5, sails: [[6.3, 9.7, 4.2, 5.6]] },
-];
-
 // `won` er pynten fra historien, se trophies() i src/story.js.
 // `gun`, `rig` og `wood` er typen kanoner i bredsiden, seil og skrog.
 export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) {
@@ -695,17 +726,17 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   const cut = RIGS[rig];
   const trim = kind === 'p' ? color : style.trim;
   const st = shipStats(lv, kind);
+  F = FORMS[lv[SHIP] || 0];
   const upper = Math.min(st.cannons, MAX_GUNS_PER_DECK);
   const lower = st.cannons - upper;
   // Hvert seilnivå gir høyere master og tydelig bredere rær og seil.
   const sailLv = lv[1] || 0;
   const wide = (0.88 + 0.1 * sailLv) * (cut.wide || 1);
   const tall = (0.94 + 0.055 * sailLv) * (cut.tall || 1);
-  // Korvetten har lavere rigg uten bramseil. Fregatten og galeonen har full rigg.
-  const masts = MASTS.map((m) => ({
-    z: m.z,
-    h: m.h * tall * (st.cls ? 1 : 0.8),
-    sails: m.sails.slice(0, st.cls ? 3 : 2).map(([y0, y1, wTop, wBot]) => [y0 * tall, y1 * tall, wTop * wide, wBot * wide]),
+  const masts = F.masts.map((m) => ({
+    ...m,
+    h: m.h * tall,
+    sails: m.sails.map(([y0, y1, wTop, wBot]) => [y0 * tall, y1 * tall, wTop * wide, wBot * wide]),
   }));
   const root = new THREE.Group(); // posisjon og kurs
   root.scale.setScalar(st.size);
@@ -772,18 +803,20 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   // Roret henger i akterstevnen og dreier med svingen.
   const rudder = add(new THREE.BoxGeometry(0.2, 2.6, 1.1).translate(0, 0, -0.5), MAT.dark);
   rudder.position.set(0, 0.1, zOf(0) + 0.12);
+  const stairs = 1.75 * Math.min(1, F.beam); // så langt ut fra midten står trappene
   for (const [t, level, dir] of [[Q_END, DECK.quarter, 1], [F_START, DECK.fore, -1]]) {
     // Rekkverk langs kanten av det hevede dekket, med åpning der trappene kommer opp.
     const y = level(t);
     const half = hullX(t, y) - 0.3;
     const z = zOf(t) - dir * 0.08;
     for (let x = -half; x <= half + 0.01; x += half / 5) {
-      if (dir === 1 && Math.abs(Math.abs(x) - 1.75) < 0.42) continue;
+      if (dir === 1 && Math.abs(Math.abs(x) - stairs) < 0.42) continue;
       dark.push(new THREE.BoxGeometry(0.09, 0.7, 0.09).translate(x, y + 0.35, z));
     }
     if (dir === 1) {
-      dark.push(new THREE.BoxGeometry(2.6, 0.09, 0.14).translate(0, y + 0.72, z));
-      for (const sx of [-1, 1]) dark.push(new THREE.BoxGeometry(half - 2.15, 0.09, 0.14).translate(sx * (2.17 + (half - 2.15) / 2), y + 0.72, z));
+      dark.push(new THREE.BoxGeometry((stairs - 0.45) * 2, 0.09, 0.14).translate(0, y + 0.72, z));
+      const end = Math.max(0.05, half - stairs - 0.4);
+      for (const sx of [-1, 1]) dark.push(new THREE.BoxGeometry(end, 0.09, 0.14).translate(sx * (stairs + 0.42 + end / 2), y + 0.72, z));
     } else {
       dark.push(new THREE.BoxGeometry(half * 2, 0.09, 0.14).translate(0, y + 0.72, z));
     }
@@ -792,10 +825,10 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   const climb = DECK.quarter(Q_END) - waist;
   for (const sx of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
-      dark.push(new THREE.BoxGeometry(0.8, 0.1, 0.3).translate(sx * 1.75, waist + (climb / 7) * (i + 0.9), zOf(Q_END) + 1.6 - i * 0.24));
+      dark.push(new THREE.BoxGeometry(0.8, 0.1, 0.3).translate(sx * stairs, waist + (climb / 7) * (i + 0.9), zOf(Q_END) + 1.6 - i * 0.24));
     }
     for (const dx of [-0.42, 0.42]) {
-      dark.push(spar([sx * 1.75 + dx, waist + 0.1, zOf(Q_END) + 1.75], [sx * 1.75 + dx, waist + climb, zOf(Q_END) + 0.05], 0.05));
+      dark.push(spar([sx * stairs + dx, waist + 0.1, zOf(Q_END) + 1.75], [sx * stairs + dx, waist + climb, zOf(Q_END) + 0.05], 0.05));
     }
   }
   const hatchZ = 2.0;
@@ -821,7 +854,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   grid.push(new THREE.BoxGeometry(0.7, 0.6, 0.7).rotateY(0.4).translate(-1.75, deckAt(-0.2) + 0.3, -0.25));
   grid.push(new THREE.BoxGeometry(0.6, 0.5, 0.6).translate(-1.6, deckAt(0.9) + 1.05, 0.95));
   for (const [x, z] of [[1.7, 3.1], [1.15, 3.55], [1.8, 3.95]]) {
-    grid.push(new THREE.CylinderGeometry(0.36, 0.36, 0.85, 10).translate(x, deckAt(z) + 0.43, z));
+    grid.push(new THREE.CylinderGeometry(0.36, 0.36, 0.85, 10).translate(x * Math.min(1, F.beam), deckAt(z) + 0.43, z));
   }
   add(mergeGeometries(grid), MAT.crate);
 
@@ -851,7 +884,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   const main = hasTrophy(won, 4) ? own(sailMaterial(sailTexture(cloth, kind, true))) : marked; // storseilet
   const heads = []; // mastetopper, til stag og flagg
   const nests = []; // utkikkstønner
-  masts.forEach((m, mi) => {
+  masts.forEach((m) => {
     const base = deckAt(m.z);
     const top = base + m.h;
     const fighting = base + m.h * 0.5;
@@ -866,7 +899,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
     tilt.add(pivot);
     turning.push(pivot);
     const yards = [];
-    if (cut.lateen && mi < 2) {
+    if (cut.lateen && !m.mizzen) {
       // Latinerseil: én stor trekant på en skrå rå langs skipet, som svinger ut til le som mesanen.
       const foot = [0, base + 2.2, 3.1 * wide];
       const peak = [0, top - 0.2, -2.6 * wide];
@@ -876,19 +909,19 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
       slant.rotation.x = Math.atan2(peak[2] - foot[2], peak[1] - foot[1]);
       // Skjøtehjørnet ligger rett bak masten, regnet om til råas eget koordinatsystem.
       const clew = new THREE.Vector3(0, 0.3, -3.4 * wide - foot[2]).applyAxisAngle(new THREE.Vector3(1, 0, 0), -slant.rotation.x);
-      const mesh = add(triSail([0, 0.2, 0], [0, long, 0], [0, clew.y, clew.z], 0.9 * wide), mi === 1 ? main : plain);
+      const mesh = add(triSail([0, 0.2, 0], [0, long, 0], [0, clew.y, clew.z], 0.9 * wide), m.main ? main : plain);
       slant.add(add(spar([0, -0.7, 0], [0, long + 0.5, 0], 0.13, 0.07, 6), MAT.spar), mesh);
       pivot.add(slant);
-      hoist(mesh, mi === 1 ? 2 : 1, (k, fill) => mesh.scale.set(fill * k, 1, Math.max(0.06, k)));
+      hoist(mesh, m.main && masts.length > 1 ? 2 : 1, (k, fill) => mesh.scale.set(fill * k, 1, Math.max(0.06, k)));
     }
     m.sails.forEach(([y0, y1, wTop, wBot], i) => {
       if (cut.lateen) return;
       const zs = m.z + 0.42;
       yards.push(spar([-wTop / 2 - 0.45, base + y1, 0.14], [wTop / 2 + 0.45, base + y1, 0.14], 0.085, 0.085, 6));
-      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), mi === 1 && i === 0 ? main : (mi === 1 && i < 2) || mi === 2 ? marked : plain);
+      const mesh = add(squareSail(wTop, wBot, y1 - y0 - 0.15, (1.7 - i * 0.25) * wide), m.main && i === 0 ? main : (m.main && i < 2) || m.mizzen ? marked : plain);
       mesh.position.set(0, base + (y0 + y1) / 2 - 0.08, zs - m.z - 0.2);
       pivot.add(mesh);
-      hoistSquare(mesh, i === 1 || mi === 2 ? 1 : 2, y1 - y0 - 0.15);
+      hoistSquare(mesh, i === 1 || m.mizzen ? 1 : 2, y1 - y0 - 0.15);
       // Braser fra rånokkene ned mot rekka
       for (const sx of [-1, 1]) {
         const zr = m.z - 2.4;
@@ -920,32 +953,37 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   const sprit1 = [0, 6.4, 13.2];
   const onSprit = (z) => lerp(sprit0[1], sprit1[1], (z - sprit0[2]) / (sprit1[2] - sprit0[2]));
   spars.push(spar(sprit0, sprit1, 0.2, 0.08, 8));
-  const [foreHead, mainHead, mizzenHead] = heads;
-  const foreTopY = deckAt(masts[0].z) + masts[0].h * 0.5;
+  // Kutteren har bare én mast, som da er både den fremste, den største og den akterste.
+  const mainAt = masts.findIndex((m) => m.main);
+  const [foreHead, mainHead, mizzenHead] = [heads[0], heads[mainAt], heads.at(-1)];
+  const foreZ = masts[0].z;
+  const foreTopY = deckAt(foreZ) + masts[0].h * 0.5;
   rope(foreHead, sprit1);
-  rope([0, foreTopY, 4.5], [0, onSprit(10.8), 10.8]);
-  rope(mainHead, [0, foreTopY, 4.5]);
-  rope(mizzenHead, [0, deckAt(masts[1].z) + masts[1].h * 0.5, -0.2]);
+  rope([0, foreTopY, foreZ + 0.1], [0, onSprit(10.8), 10.8]);
+  masts.slice(1).forEach((m, i) => rope(heads[i + 1], [0, deckAt(masts[i].z) + masts[i].h * 0.5, masts[i].z + 0.1]));
   rope(sprit1, [0, 0.9, zOf(0.97)]); // vaterstag
 
-  // Mesan: gaffelseil bak mesanmasten
-  const mz = masts[2].z;
+  // Mesan: gaffelseil bak den akterste masten
+  const gaffed = !(cut.lateen && masts.length === 1); // et latinerseil tar plassen på kutteren
+  const mz = masts.at(-1).z;
   const mBase = deckAt(mz);
-  const boom0 = [0, mBase + 1.7, mz - 0.3];
-  const boom1 = [0, mBase + 2.0, mz - 4.5 * wide];
-  const gaff0 = [0, mBase + 5.6 * tall, mz - 0.3];
-  const gaff1 = [0, mBase + 7.5 * tall, mz - 3.5 * wide];
+  const boom0 = [0, mBase + F.spanker.low, mz - 0.3];
+  const boom1 = [0, mBase + F.spanker.low + 0.3, mz - F.spanker.boom * wide];
+  const gaff0 = [0, mBase + F.spanker.high * tall, mz - 0.3];
+  const gaff1 = [0, mBase + F.spanker.peak * tall, mz - F.spanker.gaff * wide];
   // Bommen svinger ut til le side og slår over når vinden kommer fra den andre kanten.
   const aft = new THREE.Group();
   aft.position.set(...boom0);
   tilt.add(aft);
   const fromBoom = (p) => p.map((v, i) => v - boom0[i]);
-  aft.add(add(mergeGeometries([spar([0, 0, 0], fromBoom(boom1), 0.1, 0.07, 6), spar(fromBoom(gaff0), fromBoom(gaff1), 0.09, 0.06, 6)]), MAT.spar));
-  const spanker = add(quadSail(boom0, boom1, gaff0, gaff1, 0.5).translate(-boom0[0], -boom0[1], -boom0[2]), plain);
-  aft.add(spanker);
-  hoist(spanker, 1, (k) => spanker.scale.set(k, 1, Math.max(0.05, k))); // trekkes ut fra masten
-  // Fregatten og galeonen fører blindseil på en rå under baugsprydet.
-  if (st.cls) {
+  if (gaffed) aft.add(add(mergeGeometries([spar([0, 0, 0], fromBoom(boom1), 0.1, 0.07, 6), spar(fromBoom(gaff0), fromBoom(gaff1), 0.09, 0.06, 6)]), MAT.spar));
+  if (gaffed) {
+    const spanker = add(quadSail(boom0, boom1, gaff0, gaff1, 0.5).translate(-boom0[0], -boom0[1], -boom0[2]), masts.length === 1 ? marked : plain);
+    aft.add(spanker);
+    hoist(spanker, 1, (k) => spanker.scale.set(k, 1, Math.max(0.05, k))); // trekkes ut fra masten
+  }
+  // Blindseil på en rå under baugsprydet
+  if (F.blind) {
     const w = 4.6 * wide;
     const blindY = onSprit(10.2) - 0.15;
     spars.push(spar([-w / 2 - 0.3, blindY, 10.2], [w / 2 + 0.3, blindY, 10.2], 0.08, 0.08, 6));
@@ -963,8 +1001,8 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
     mesh.position.set(...foot);
     hoist(mesh, step, (k) => mesh.scale.setScalar(Math.max(0.04, k)));
   };
-  jib([0, onSprit(12.9), 12.9], [0, foreHead[1] - 1.2, foreHead[2] + 0.15], [0.3, 4.3, 7.4], 0.7, 1);
-  jib([0, onSprit(10.6), 10.6], [0, foreTopY + 0.6, 4.75], [0.3, 4.0, 5.9], 0.6, 2);
+  jib([0, onSprit(12.9), 12.9], [0, foreHead[1] - 1.2, foreHead[2] + 0.15], [0.3, 4.3, lerp(foreZ, 12.9, 0.35)], 0.7, 1);
+  jib([0, onSprit(10.6), 10.6], [0, foreTopY + 0.6, foreZ + 0.35], [0.3, 4.0, lerp(foreZ, 10.6, 0.24)], 0.6, 2);
 
   const ropeGeo = new THREE.BufferGeometry();
   ropeGeo.setAttribute('position', new THREE.Float32BufferAttribute(ropes, 3));
@@ -993,8 +1031,10 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
       const r = aft.rotation.y;
       return [z * Math.sin(r), boom0[1] + y, boom0[2] + z * Math.cos(r)];
     };
-    line(swung(gaff1), mizzenHead);
-    line(swung(boom1), [0, sternTop + 0.2, sternZ]);
+    if (gaffed) {
+      line(swung(gaff1), mizzenHead);
+      line(swung(boom1), [0, sternTop + 0.2, sternZ]);
+    }
     loosePos.needsUpdate = true;
   };
 
@@ -1002,14 +1042,14 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   const gold = [new THREE.SphereGeometry(0.2, 8, 6).scale(0.8, 1.5, 1.1).translate(0, railY(1) - 0.75, zOf(1) + rake(1, 0.8) + 0.12)];
   const glow = [];
   for (const [x, k] of [[-1.35, 1.1], [0, 1.9], [1.35, 1.1]]) {
-    const put = (g, y) => g.scale(k, k, k).translate(x, sternTop + y * k, sternZ - 0.1);
+    const put = (g, y) => g.scale(k, k, k).translate(x * F.beam, sternTop + y * k, sternZ - 0.1);
     gold.push(put(new THREE.CylinderGeometry(0.05, 0.05, 0.6, 5), 0.36));
     gold.push(put(new THREE.ConeGeometry(0.27, 0.26, 6), 1.13));
     glow.push(put(new THREE.CylinderGeometry(0.2, 0.15, 0.4, 6), 0.82));
   }
-  // Karnapper med vinduer på hver side av akterkastellet
+  // Karnapper med vinduer på hver side av akterkastellet, der det er høyt nok
   const bays = [];
-  for (const sx of [-1, 1]) {
+  for (const sx of F.castle > 2 ? [-1, 1] : []) {
     const z = -6.3;
     const x = sx * (hullX(tOf(z), 3) + 0.12);
     bays.push(new THREE.BoxGeometry(0.75, 1.1, 1.9).translate(x, 3, z));
@@ -1017,7 +1057,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
     bays.push(new THREE.CylinderGeometry(0.5, 0.1, 0.6, 4).rotateY(Math.PI / 4).scale(0.9, 1, 2.2).translate(x, 2.15, z));
     for (const dz of [-0.6, 0, 0.6]) glow.push(new THREE.BoxGeometry(0.06, 0.62, 0.38).translate(x + sx * 0.38, 3.05, z + dz));
   }
-  add(mergeGeometries(bays.map((g) => g.toNonIndexed())), MAT.crate);
+  if (bays.length) add(mergeGeometries(bays.map((g) => g.toNonIndexed())), MAT.crate);
   for (const h of heads) gold.push(new THREE.SphereGeometry(0.17, 8, 6).translate(h[0], h[1] + 0.1, h[2])); // masteknapper
   if (st.cls) {
     // Større skuter har forgylt list rundt hekken og en skikkelig gallionsfigur under baugsprydet.
@@ -1025,7 +1065,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
     gold.push(spar([0, railY(1) - 1.1, zOf(1) + rake(1, 0.7)], [0, railY(1) - 0.35, zOf(1) + rake(1, 0.8) + 1.0], 0.26, 0.12, 8));
     gold.push(new THREE.SphereGeometry(0.24, 8, 6).translate(0, railY(1) - 0.2, zOf(1) + rake(1, 0.8) + 1.15));
   }
-  if (st.cls > 1) {
+  if (F.castle > 2 && st.cls > 1) {
     for (const sx of [-1, 1]) {
       const t = 0.06;
       gold.push(new THREE.BoxGeometry(0.1, 0.14, 2.6).translate(sx * (hullX(t, railY(t)) + 0.04), railY(t) - 0.3, zOf(t) + 0.9));
@@ -1054,7 +1094,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
       for (let i = 0; i < st.shots; i++) {
         const z = gunOffset(i, st.shots) * (st.shots > 1 ? 1.15 : 1);
         const y = deckAt(z);
-        const x = 1.25;
+        const x = 1.25 * Math.min(1.1, F.beam);
         guns.push(new THREE.BoxGeometry(1.3, 0.35, 1.2).translate(sx * x, y + 0.18, z));
         guns.push(spar([sx * (x - 0.1), y + 0.3, z], [sx * (x + 0.45), y + 1.45, z], 0.42, 0.52, 9));
       }
@@ -1165,7 +1205,8 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0) 
   if (hasTrophy(won, 0)) {
     // Flagget med dødsstempelet, under gaffelen.
     const stamped = add(flagGeo(4, 2.5, 16), waving({ map: deceasedTexture() }, 4), false);
-    stamped.position.set(0, gaff1[1] + 0.9, gaff1[2] - 0.1);
+    if (gaffed) stamped.position.set(0, gaff1[1] + 0.9, gaff1[2] - 0.1);
+    else stamped.position.set(0, staffTop[1] + 1.2, staffTop[2]);
     flags.push(stamped);
   }
   if (hasTrophy(won, 1)) {

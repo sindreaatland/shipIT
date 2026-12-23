@@ -7,9 +7,11 @@ import {
   SHIP_HALF_LEN,
   UPGRADES,
   SHIP,
-  SHIP_CLASSES,
+  SHIPS,
+  TOP_CLASS,
+  changeShip,
+  savedFleet,
   CLASS_START,
-  CLASS_GUNS,
   KEGS,
   OIL,
   OIL_TIME,
@@ -24,7 +26,6 @@ import {
   PLAYER_COLORS,
   MISSIONS,
   levelCap,
-  nextShip,
   gunOffset,
   shipStats,
   windFactor,
@@ -84,7 +85,7 @@ const GOLD_FIRST = 75; // sekunder før den første gulltransporten legger ut
 const GOLD_CHESTS = 30; // kister som flyter opp når den synker
 const STORY_START = 5; // sekunder før historien begynner
 const STORY_PAUSE = 2.5; // sekunder mellom stegene
-const GALLEON = 2; // skipsklassen historien krever til slutt
+const GALLEON = SHIPS.findIndex((o) => o.key === 'galleon');
 const CHASE_AFTER = 120; // så langt må man ha seilt før forfølgerne dukker opp
 const CHASE_SIGHT = 700;
 const CHASE_SOFT = 1.6; // forfølgerne tåler så mye mindre enn andre skip med samme utstyr
@@ -341,7 +342,7 @@ export class Game {
       const cls = CLASS_START.findLastIndex((v) => v <= least);
       lv[SHIP] = cls;
       for (let i = 0; i < COMBAT; i++) {
-        const need = i === 2 ? Math.floor(top.st.cannons * NAVY_FOLLOW) - CLASS_GUNS[cls] : want[i] - CLASS_START[cls];
+        const need = i === 2 ? Math.floor(top.st.cannons * NAVY_FOLLOW) - SHIPS[cls].guns : want[i] - CLASS_START[cls];
         lv[i] = Math.max(0, Math.min(levelCap(lv, i), need));
       }
     }
@@ -354,7 +355,7 @@ export class Game {
     for (const s of this.ships.values()) {
       if (s.kind !== 'n' || s.dead) continue;
       if (s.lv[SHIP] < goal[SHIP]) {
-        s.lv = nextShip(s.lv);
+        s.lv = changeShip(s.lv, s.lv[SHIP] + 1);
       } else {
         const behind = goal.map((v, i) => (s.lv[i] < v ? i : -1)).filter((i) => i >= 0);
         if (!behind.length) continue;
@@ -416,15 +417,16 @@ export class Game {
   addPlayer(name, saved, uid) {
     const color = PLAYER_COLORS[this.colorIdx++ % PLAYER_COLORS.length];
     const whole = (v) => Math.max(0, Math.floor(Number(v) || 0));
-    const lv = UPGRADES.map((up, i) => Math.min(up.costs.length, whole(saved?.lv?.[i])));
+    const lv = UPGRADES.map((up, i) => Math.min(i === SHIP ? SHIPS.length - 1 : up.costs.length, whole(saved?.lv?.[i])));
     // Skip lagret før skipsklassene fantes kan ha høyere nivåer enn en korvett tåler. De får klassen
     // som skal til, så ingen mister noe de har kjøpt.
-    const top = SHIP_CLASSES.length - 1;
     UPGRADES.forEach((up, i) => {
-      if (i !== SHIP && !up.stock) lv[SHIP] = Math.max(lv[SHIP], lv[i] - (up.costs.length - top));
+      const cls = lv[i] - (up.costs.length - TOP_CLASS);
+      if (i !== SHIP && !up.stock && cls > SHIPS[lv[SHIP]].cls) lv[SHIP] = cls;
     });
     const s = this.makeShip('p', name, lv, color, this.safeSpot());
-    Object.assign(s, savedArms(saved));
+    Object.assign(s, savedArms(saved), { fleet: savedFleet(saved, lv[SHIP]) });
+    s.fleet[lv[SHIP]] = s.lv;
     this.refit(s);
     s.hp = s.st.maxHp;
     s.gold = whole(saved?.gold);
@@ -482,9 +484,7 @@ export class Game {
     const cost = up.costs[s.lv[idx]];
     if (cost === undefined || s.gold < cost || s.lv[idx] >= levelCap(s.lv, idx)) return;
     s.gold -= cost;
-    // En større skute begynner med blanke ark: alle oppgraderingene nullstilles.
-    if (idx === SHIP) s.lv = nextShip(s.lv);
-    else s.lv[idx]++;
+    s.lv[idx]++;
     const oldMax = s.st.maxHp;
     this.refit(s);
     s.hp += s.st.maxHp - oldMax;
@@ -504,11 +504,29 @@ export class Game {
       s[own][k] = true;
     }
     s[now] = k;
+    this.rebuild(s, part === 'gun');
+  }
+
+  // Går om bord i skute `k`, og kjøper den først om den ikke er kjøpt.
+  sail(id, k) {
+    const s = this.ships.get(id);
+    if (!s || s.kind !== 'p' || s.dead || !SHIPS[k] || k === s.lv[SHIP] || !this.inYard(s)) return;
+    if (!s.fleet[k]) {
+      if (s.gold < SHIPS[k].cost) return;
+      s.gold -= SHIPS[k].cost;
+    }
+    s.fleet[s.lv[SHIP]] = s.lv;
+    s.lv = s.fleet[k] = changeShip(s.lv, k, s.fleet[k]);
+    this.rebuild(s, true);
+  }
+
+  // Skuta er like skadet som før, så verken skrog eller skute kan byttes for å reparere.
+  rebuild(s, guns) {
     const oldMax = s.st.maxHp;
     this.refit(s);
-    s.hp *= s.st.maxHp / oldMax; // like skadet som før, så skroget ikke kan byttes for å reparere
+    s.hp *= s.st.maxHp / oldMax;
     s.dirty = true;
-    if (part !== 'gun') return;
+    if (!guns) return;
     s.reloadL = s.reloadR = s.st.reload; // nye kanoner må lades
     this.events.push(['rl', s.id, r2(s.st.reload)]);
   }
@@ -630,11 +648,16 @@ export class Game {
     this.events.push(['t', s.id, m]);
   }
 
+  // Galeonen eller klipperen som historien krever til slutt. Det holder å eie en.
+  hasBigShip(s) {
+    return s.st.cls === TOP_CLASS || s.fleet.some((lv, k) => lv && SHIPS[k].cls === TOP_CLASS);
+  }
+
   // Historien fortsetter der den var til den er ferdig.
   nextMission(s) {
     this.callOff(s);
     s.hunted = 0;
-    if (STORY[s.story.i]?.k === 'galleon' && s.st.cls >= GALLEON) s.story.i++;
+    if (STORY[s.story.i]?.k === 'galleon' && this.hasBigShip(s)) s.story.i++;
     const ended = s.story.i >= STORY.length;
     if (ended) Object.assign(s, { mission: null, missionAt: Infinity });
     else this.storyMission(s);
@@ -656,8 +679,8 @@ export class Game {
     } else if (step.k === 'hunt') {
       const p = this.spotNear(step.at);
       const { name, lv, soft, mirror } = step.ship;
-      // Speilbildet er en galeon i spillerens farge, som følger utviklingen til skuta.
-      const like = UPGRADES.map((_, n) => (n < COMBAT ? Math.floor(s.lv[n] * 0.7) : n === SHIP ? GALLEON : 0));
+      // Speilbildet er lik skuta i spillerens farge og følger utviklingen til den, men er minst en galeon.
+      const like = UPGRADES.map((_, n) => (n < COMBAT ? Math.floor(s.lv[n] * 0.7) : n === SHIP ? (s.st.cls === TOP_CLASS ? s.lv[SHIP] : GALLEON) : 0));
       m.ship = this.makeFoe(s, name, mirror ? like : lv, p, { home: p, soft }, mirror ? s.color : 0).id;
     }
     s.leg = m.r ? Math.hypot(m.x - s.x, m.z - s.z) : 0;
@@ -739,7 +762,7 @@ export class Game {
     for (const s of this.ships.values()) {
       if (s.kind !== 'p' || s.dead) continue;
       if ((!s.mission || s.mission.done) && this.time >= s.missionAt) this.nextMission(s);
-      if (s.st.cls >= GALLEON) this.progress(s, 'galleon');
+      if (this.hasBigShip(s)) this.progress(s, 'galleon');
       this.updateChase(s);
       for (const m of [s.mission, s.task]) {
         if (m?.r && !m.done && Math.hypot(m.x - s.x, m.z - s.z) < m.r) this.advance(s, m);
@@ -779,6 +802,7 @@ export class Game {
     const m = { i: s.id, k: s.kind, n: s.name, c: s.color, l: s.lv, g: s.gold, s: s.score };
     if (s.kind === 'p') {
       Object.assign(m, { u: s.gun, us: s.guns.map(Number), r: s.rig, rs: s.rigs.map(Number), w: s.wood, ws: s.woods.map(Number), am: s.ammo, ld: s.load });
+      m.f = s.fleet;
       m.t = trophies(s.story);
       m.h = this.stars(s);
       m.hd = Number(s.hidden);
@@ -1571,7 +1595,9 @@ export class Game {
         if (Math.abs(rel) < aim) inp.ff = true;
         if (Math.abs(rel) > Math.PI - aim) inp.fb = true;
       }
-      th *= Math.min(1, fit.maxSpeed / s.st.maxSpeed);
+      // Mot en tung og treg skute holder marinen igjen like mye, så den kan seiles fra.
+      const heavy = s.kind === 'n' ? Math.min(1, SHIPS[target.lv[SHIP]].speed || 1) : 1;
+      th *= Math.min(1, (fit.maxSpeed * heavy) / s.st.maxSpeed);
     } else if (s.kind === 'n') {
       ai.flee = false;
       // Uten noen å jakte på eskorterer marinen et handelsskip som ingen andre passer på.

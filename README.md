@@ -101,7 +101,7 @@ Ser marinen deg, tar det litt over tre ganger så lang tid. Blir du senket, er a
 stjerner uansett. Fiendene i historien teller ikke som ugagn.
 
 Marinen ruster seg opp etter den sterkeste piraten på havet, men slåss med hver spiller som om den var
-rustet for akkurat hen: skade, skrog, fart og rekkevidde tilpasses den den angriper.
+rustet for akkurat hen: skade, skrog, fart og rekkevidde tilpasses den den angriper. Mot en tung skute holder den igjen på farten.
 
 ## Verftet
 
@@ -112,7 +112,7 @@ det du får og mister, før du kjøper med ett klikk. Kulene om bord kan byttes 
 «Test your guns» er en skytebane med de ekte reglene. Der kan du prøve kanoner, kuler og sikting på et mål i valgt avstand,
 også med deler du ikke har kjøpt. Det koster ingenting.
 
-Verftet har sju oppgraderinger, to slags forråd, tre skipsklasser, fem kanontyper, fem seiltyper, fire skrogtyper og fem
+Verftet har sju oppgraderinger, to slags forråd, seks skuter, fem kanontyper, fem seiltyper, fire skrogtyper og fem
 slags kuler, alle definert i `src/shared.js`:
 
 - **Hull, Sails, Cannons, Calibre, Crew, Powder:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
@@ -123,12 +123,27 @@ slags kuler, alle definert i `src/shared.js`:
   brennende spor, halvannen skipsbredde bredt. Hver bit brenner i fem sekunder, og skip som ligger i
   flammene mister skrog til de er ute av dem. Én olje koster som fem tønner og gjør omtrent like mye
   skade på ett skip som følger etter, men den tar alle som seiler i sølet.
-- **Bigger ship:** korvett → fregatt → galeon. En ny skute nullstiller alle oppgraderingene (forrådet av
-  tønner og olje blir med over), men er fra første stund litt bedre på alt enn den forrige var fullt
-  oppgradert, og lar oppgraderingene gå ett nivå høyere. En korvett stopper to nivåer under maks.
 - **Sails** synes: hvert nivå gir høyere master og bredere seil.
 - **Hull** synes også: rambukken i baugen blir lengre og får mer beslag for hvert nivå. Det aller siste
-  nivået, som bare galeonen når, gir en lang forgylt rambukk som rammer mye hardere.
+  nivået, som bare galeonen og klipperen når, gir en lang forgylt rambukk som rammer mye hardere.
+
+### Skutene
+
+Du velger fritt hvilken skute du vil spare til. Skuter du har kjøpt, beholder du, og du bytter gratis mellom dem i verftet.
+Hver skute har sine egne oppgraderinger, som begynner på null. Tønner, olje, kanontyper, seil, skrog og kuler følger med
+over. Tallene er uten oppgraderinger:
+
+| Skute | Pris | Liv | Knop | Sving | Kanoner per side | Særpreg |
+| --- | --- | --- | --- | --- | --- | --- |
+| Corvette | 0 | 100 | 16 | 0,85 | 2 | Den alle begynner med |
+| Cutter | 1500 | 130 | 22,5 | 1,28 | 3 | Liten og svinger best |
+| Frigate | 2500 | 200 | 19,6 | 0,91 | 5 | God til det meste |
+| Bomb ketch | 2800 | 190 | 16,7 | 0,78 | 4 | Lader mortere dobbelt så fort |
+| Clipper | 7000 | 211 | 27 | 1,09 | 5 | Raskest, også mot vinden |
+| Galleon | 9000 | 390 | 20,5 | 0,74 | 8 | Mest skrog og flest kanoner, men tung |
+
+Korvetten stopper to nivåer under maks. Kutter, fregatt og ketsj når ett nivå høyere, og klipper og galeon når helt opp.
+Historien krever en galeon eller en klipper i kapittel fem.
 
 ### Seil og skrog
 
