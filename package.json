@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Half to the Sea – 3D multiplayer piratspill på Cloudflare Workers + Durable Objects",
   "scripts": {
-    "build": "esbuild src/client/main.js --bundle --minify --format=esm --target=es2022 --outfile=public/game.js",
-    "dev": "wrangler dev --var CHEATS:1",
+    "build": "esbuild src/client/main.js --bundle --minify --format=esm --target=es2022 --define:__CHEATS__=${CHEATS:-false} --outfile=public/game.js",
+    "dev": "CHEATS=true wrangler dev --var CHEATS:1",
     "deploy": "wrangler deploy",
     "test": "node test/sim.test.mjs"
   },

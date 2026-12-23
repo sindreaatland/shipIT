@@ -15,6 +15,7 @@ import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
 import { createSolo, loadSave, clearSave } from './solo.js';
+import { createCheats } from './cheats.js';
 import { drawLogo } from './logo.js';
 import { createYard, canImprove, META } from './yard.js';
 import { createFolk } from './folk.js';
@@ -1356,8 +1357,6 @@ function onMessage(msg) {
     $('status').textContent = 'The sea is full right now. Try again in a moment.';
   } else if (msg.t === 'init') {
     state.myId = msg.id;
-    cheats = !!msg.cheats;
-    if (!cheats) openCheats(false);
     state.timeOffset = msg.time - now;
     state.wind = state.windTarget = msg.wind;
     for (const m of msg.ships) setMeta(m);
@@ -1377,7 +1376,7 @@ function onMessage(msg) {
     $('start').hidden = true;
     $('hud').hidden = false;
     updateShop();
-  } else if (msg.t === 'cheat') {
+  } else if (__CHEATS__ && msg.t === 'cheat') {
     cheatLine(msg.text);
   } else if (msg.t === 's') {
     // Den minst forsinkede pakken de siste to sekundene gir det beste anslaget på serverklokka. Sakker den
@@ -1581,39 +1580,10 @@ function loadAmmo(k) {
   else order({ t: 'load', k });
 }
 
-// Terminalen for juksekoder. Den virker bare alene og på en lokal server, og åpnes med tasten til venstre for 1.
-// Mac og PC er uenige om hva den tasten heter på tastatur med en ekstra tast ved Z.
-const CHEAT_KEYS = ['Backquote', 'IntlBackslash'];
-let cheats = false;
-function openCheats(open) {
-  $('cheats').hidden = !open;
-  if (open) $('cheat').focus();
-  else $('cheat').blur();
-}
-function cheatLine(text) {
-  const p = document.createElement('p');
-  p.textContent = text;
-  $('cheatlog').append(p);
-  while ($('cheatlog').children.length > 8) $('cheatlog').firstChild.remove();
-}
-$('cheat').addEventListener('keydown', (e) => {
-  e.stopPropagation(); // det som skrives, skal ikke styre skipet
-  if (e.code === 'Escape' || CHEAT_KEYS.includes(e.code)) {
-    e.preventDefault();
-    openCheats(false);
-  } else if (e.key === 'Enter' && $('cheat').value.trim()) {
-    cheatLine(`> ${$('cheat').value}`);
-    order({ t: 'cheat', c: $('cheat').value });
-    $('cheat').value = '';
-  }
-});
+// `__CHEATS__` settes når klienten bygges. Er den av, blir ingenting av dette med.
+const cheatLine = __CHEATS__ && createCheats(() => state.joined, (c) => order({ t: 'cheat', c }));
 
 addEventListener('keydown', (e) => {
-  if (state.joined && cheats && CHEAT_KEYS.includes(e.code)) {
-    e.preventDefault();
-    openCheats(true);
-    return;
-  }
   if (state.joined && !yardOpen && e.code === 'Tab') e.preventDefault(); // Tab holder det store kartet åpent i stedet for å flytte fokus
   if (!state.joined || e.repeat || e.metaKey || e.ctrlKey) return;
   if (yardOpen) {

@@ -1,6 +1,7 @@
 // Røyktest av simuleringen: kjøres med `npm test`.
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
+import { cheat } from '../src/server/cheats.js';
 import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
 import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, GEAR, canBoard, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
 
@@ -1755,13 +1756,13 @@ const geared = (kind) => {
   const g = new Game();
   const a = g.addPlayer('A');
   const [gold, score] = [a.gold, a.score];
-  assert.equal(g.cheat(a.id, ' GOLD 5000 '), '+5000 gold');
-  g.cheat(a.id, 'gold');
-  g.cheat(a.id, 'mats 20');
+  assert.equal(cheat(g, a.id, ' GetGoldCoin 5000 '), '+5000 gold');
+  cheat(g, a.id, 'getgoldcoin');
+  cheat(g, a.id, 'mats 20');
   assert.deepEqual([a.gold - gold, a.score, a.mats], [15000, score, [20, 20, 20]]);
-  for (const line of ['gold -5', 'gold 1e9', 'gold x', 'mats 0', 'constructor', '', undefined, {}]) g.cheat(a.id, line);
+  for (const line of ['gold 5000', 'getgoldcoin -5', 'getgoldcoin 1e9', 'getgoldcoin x', 'mats 0', 'constructor', '', undefined, {}]) cheat(g, a.id, line);
   assert.deepEqual([a.gold - gold, a.mats], [15000, [20, 20, 20]]);
-  assert.equal(g.cheat(999, 'gold'), '');
+  assert.equal(cheat(g, 999, 'getgoldcoin'), '');
 }
 
 console.log('ok');

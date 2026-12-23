@@ -2,6 +2,7 @@
 // WebSocket-en mot serveren (send og readyState), så resten av klienten ikke merker forskjell.
 // Skipet lagres i nettleseren, så man kan fortsette med de samme oppgraderingene og den samme skatten.
 import { Game } from '../server/game.js';
+import { cheat } from '../server/cheats.js';
 import { SEASON, saveOf, savedLevels } from '../shared.js';
 
 const KEY = `shipit-solo-${SEASON}`; // den første sesongen ligger i `shipit-solo`
@@ -45,7 +46,7 @@ export function createSolo(name, deliver, resync) {
   return {
     readyState: 1,
     start() {
-      deliver({ ...game.initMessage(me.id), cheats: true });
+      deliver(game.initMessage(me.id));
     },
     send(data) {
       const m = JSON.parse(data);
@@ -58,7 +59,7 @@ export function createSolo(name, deliver, resync) {
       else if (m.t === 'load') game.loadAmmo(me.id, m.k | 0);
       else if (m.t === 'skip') game.dropTask(me.id);
       else if (m.t === 'pick') game.choose(me.id, m.o | 0);
-      else if (m.t === 'cheat') deliver({ t: 'cheat', text: game.cheat(me.id, m.c) });
+      else if (__CHEATS__ && m.t === 'cheat') deliver({ t: 'cheat', text: cheat(game, me.id, m.c) });
     },
     // Kalles hvert bilde: kjører simuleringen i faste steg fram til nå.
     update(now) {

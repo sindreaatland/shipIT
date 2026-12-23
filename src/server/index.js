@@ -2,6 +2,7 @@
 // og kringkaster øyeblikksbilder til alle tilkoblede spillere over WebSocket.
 import { DurableObject } from 'cloudflare:workers';
 import { Game } from './game.js';
+import { cheat } from './cheats.js';
 import { MAX_PLAYERS, SEASON, saveOf, savedLevels } from '../shared.js';
 
 const TICK_MS = 50;
@@ -76,7 +77,7 @@ export class GameRoom extends DurableObject {
       c.id = ship.id;
       c.key = key;
       c.saved = JSON.stringify(saveOf(ship)); // et helt nytt skip lagres først når det har noe å huske
-      c.ws.send(JSON.stringify({ ...this.game.initMessage(c.id), cheats: this.cheats }));
+      c.ws.send(JSON.stringify(this.game.initMessage(c.id)));
       if (!this.timer) {
         this.last = Date.now();
         this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -101,7 +102,7 @@ export class GameRoom extends DurableObject {
       else this.game.giveGold(c.id, m.o, m.g);
       for (const o of this.clients) this.save(o); // gjelder to spillere, og begge skal huske det
     } else if (c.id && m.t === 'cheat' && this.cheats) {
-      c.ws.send(JSON.stringify({ t: 'cheat', text: this.game.cheat(c.id, m.c) }));
+      c.ws.send(JSON.stringify({ t: 'cheat', text: cheat(this.game, c.id, m.c) }));
       this.save(c);
     } else if (c.id && m.t === 'pick') {
       this.game.choose(c.id, m.o | 0);

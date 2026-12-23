@@ -26,13 +26,13 @@ npm run dev
 
 ### Juksekoder
 
-Tasten til venstre for 1 åpner en terminal der du kan skrive koder for å prøve ulike oppsett. Den virker når du spiller
-alene, og i flerspiller på en server startet med `npm run dev`. Flagget `CHEATS` slår den på, og `npm run deploy` setter det
-ikke. Det du får, lagres med skipet.
+Tasten til venstre for 1 åpner en terminal der du kan skrive koder for å prøve ulike oppsett. Den finnes bare
+når spillet er startet med `npm run dev`, både alene og i flerspiller. `npm run deploy` bygger klienten uten den, og
+serveren på Cloudflare svarer ikke på kodene. Det du får, lagres med skipet.
 
 | Kode | Virkning |
 | --- | --- |
-| `gold 5000` | Gull (10 000 uten tall) |
+| `getgoldcoin 5000` | Gull (10 000 uten tall) |
 | `mats 20` | Så mange av hvert materiale (50 uten tall) |
 
 ## Publisere til Cloudflare
