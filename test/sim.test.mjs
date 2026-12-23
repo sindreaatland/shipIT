@@ -516,7 +516,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   for (const s of ships) assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.rot));
 }
 
-// Marinen lar ferske pirater være, men angriper ettersøkte og dem som skyter først.
+// Marinen lar alle være, også de rike, men angriper dem som har stjerner.
 {
   const g = new Game();
   g.islands.length = 0;
@@ -528,11 +528,12 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
     navy.forEach((n, i) => Object.assign(n, { x: 40, z: i * 30 - 30, rot: 0 }));
   };
   park();
+  a.score = a.gold = 1e5;
   let fired = run(g, 5).some((e) => e[0] === 'b');
-  assert.equal(fired, false, 'marinen skyter ikke på en fersk pirat');
-  a.score = 200;
+  assert.equal(fired, false, 'marinen skyter ikke på den som er fredelig, uansett hvor rik');
   for (let i = 0; i < 20 && !fired; i++) {
     park();
+    g.crime(a, 0);
     fired = run(g, 0.5).some((e) => e[0] === 'b');
   }
   assert.ok(fired, 'marinen skyter på en ettersøkt pirat');
@@ -561,7 +562,6 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   assert.ok(close * Math.SQRT1_2 > head * 1.8, 'kryssing er raskeste vei mot vinden');
 }
 
-console.log('ok');
 
 // Å renne baugen inn i siden på et annet skip skader begge, mest den som blir truffet, og et
 // sterkere skrog gjør rambukken hardere og mer hardfør.
@@ -659,7 +659,7 @@ console.log('ok');
   assert.ok(a.speed > 3 && a.rot !== stuck.rot, 'deretter seiler og svinger det som før');
 }
 
-// Marinen ruster opp i takt med den sterkeste ettersøkte piraten, men ligger alltid litt bak.
+// Marinen ruster opp i takt med den sterkeste erfarne piraten, men ligger alltid litt bak.
 {
   const g = new Game();
   g.islands.length = 0;
@@ -668,7 +668,7 @@ console.log('ok');
   const a = g.addPlayer('A', { lv: [5, 5, 4, 5, 5, 5, 0, 0, 0, 2], gold: 0, score: 0 });
   Object.assign(a, { x: 5000, z: 5000 }); // langt unna, så ingen slåss
   run(g, 30);
-  assert.equal(navy[0].st.damage, 14, 'en pirat som ikke er ettersøkt ruster ikke opp marinen');
+  assert.equal(navy[0].st.damage, 14, 'en fersk pirat ruster ikke opp marinen');
   a.score = 1000;
   const goal = g.navyLevels();
   assert.deepEqual(goal.slice(0, 6), [1, 1, 1, 1, 1, 1]);
@@ -698,28 +698,85 @@ console.log('ok');
   assert.ok(st.maxHp < a.st.maxHp && st.damage < a.st.damage && st.cannons < a.st.cannons && st.maxSpeed < a.st.maxSpeed);
 }
 
-// Et handelsskip under angrep slår alarm, og marinen i nærheten går etter angriperen.
+// Stjernene: skade gir flere, og flere stjerner henter marineskip lengre unna. De slukner når man holder seg unna.
 {
   const g = new Game();
   g.islands.length = 0;
-  const [near, far] = [...g.ships.values()].filter((s) => s.kind === 'n');
-  const merchant = [...g.ships.values()].find((s) => s.kind === 'm');
+  g.npcRespawns.length = 0;
+  const [near, far, ...rest] = [...g.ships.values()].filter((s) => s.kind === 'n');
+  const [merchant, second, ...others] = [...g.ships.values()].filter((s) => s.kind === 'm');
+  for (const s of [...rest, ...others]) g.ships.delete(s.id);
   const a = g.addPlayer('A');
-  Object.assign(merchant, { x: 0, z: 0 });
-  Object.assign(a, { x: 30, z: 0 });
-  Object.assign(near, { x: 300, z: 0, rot: 0 });
-  Object.assign(far, { x: 0, z: 900, rot: 0 });
+  const place = () => {
+    // Handelsskipene ligger på motsatt kant, så marinens eskorte ikke forveksles med jakt.
+    Object.assign(merchant, { x: 800, z: 800 });
+    Object.assign(second, { x: 850, z: 800 });
+    Object.assign(a, { x: 30, z: 0, rot: 0, speed: 0, hp: a.st.maxHp });
+    Object.assign(near, { x: 230, z: 0, rot: 0 });
+    Object.assign(far, { x: 0, z: 390, rot: 0 });
+  };
+  // Et marineskip som alt peker mot spilleren, holder roret i ro bare når det er hen det er på vei til.
+  const chases = (n) => {
+    n.rot = Math.atan2(a.x - n.x, a.z - n.z);
+    g.think(n);
+    return Math.abs(n.input.tu) < 0.01;
+  };
+  place();
+  assert.equal(g.stars(a), 0);
   g.damage(merchant, 10, a.id);
-  assert.equal(near.ai.aggro, a.id, 'marineskip innen hørevidde får vite hvem som angrep');
-  assert.notEqual(far.ai.aggro, a.id, 'de som er for langt unna, hører ingenting');
-  const before = Math.hypot(near.x - a.x, near.z - a.z);
-  run(g, 8);
-  assert.ok(Math.hypot(near.x - a.x, near.z - a.z) < before - 40, 'og seiler mot angriperen');
-  // Etter en stund uten nye angrep gir den opp jakten på en pirat som ikke er ettersøkt.
-  Object.assign(near, { x: 300, z: 0 });
-  Object.assign(a, { x: 30, z: 0, hp: a.st.maxHp });
-  near.ai.aggroUntil = g.time - 1;
-  assert.equal(run(g, 4).some((e) => e[0] === 'b' && e[1] === near.id), false);
+  assert.equal(g.stars(a), 1, 'et treff gir én stjerne');
+  assert.equal(chases(near), false, 'marineskipet er for langt unna for én stjerne');
+  g.damage(merchant, 1e4, a.id);
+  assert.equal(g.stars(a), 2, 'et senket handelsskip gir to');
+  assert.deepEqual([chases(near), chases(far)], [true, false]);
+  g.damage(second, 1e4, a.id);
+  assert.deepEqual([g.stars(a), chases(far)], [3, true], 'med tre stjerner kommer også de lengre unna');
+  assert.equal(g.meta(a).h, 3);
+  // Ute av syne slukner de én etter én, og saktere når marinen ser deg.
+  g.ships.delete(far.id);
+  const wait = (sec, d) => {
+    for (let t = 0; t < sec; t += 0.5) {
+      Object.assign(a, { x: 0, z: 0, hp: a.st.maxHp });
+      Object.assign(near, { x: d, z: 0 });
+      g.updateWanted(a, 0.5);
+    }
+    return g.stars(a);
+  };
+  assert.equal(wait(12, 100), 3);
+  assert.equal(a.hidden, false);
+  a.cool = 0;
+  assert.equal(wait(12, 400), 2);
+  assert.equal(a.hidden, true);
+  assert.equal(wait(24, 400), 0);
+  assert.equal(a.hidden, false);
+  // Skudd nær et marineskip gir en stjerne, uansett hva man skyter på. Skudd langt unna gjør ikke.
+  const shoot = (d) => {
+    Object.assign(near, { x: d, z: 0 });
+    g.fire(a, -1);
+    g.balls.length = 0;
+    return g.stars(a);
+  };
+  assert.deepEqual([shoot(300), shoot(100)], [0, 1]);
+  // Blir man dultet borti eller skyter fiendene i historien, teller det ikke.
+  g.forget(a);
+  g.damage(near, 5, a.id, false);
+  const foe = g.makeFoe(a, 'Fiende', [], { x: 40, z: 0 }, {});
+  g.damage(foe, 20, a.id);
+  assert.equal(g.stars(a), 0);
+  // Den som er senket, begynner på null, også på en tur der historien ga stjerner.
+  g.crime(a, 5);
+  a.hunted = 4;
+  assert.equal(g.stars(a), 4);
+  g.crime(a, 5);
+  assert.equal(g.stars(a), 5);
+  g.damage(a, 1e5, near.id);
+  assert.equal(g.stars(a), 0);
+  run(g, 7);
+  assert.ok(!a.dead);
+  Object.assign(a, { x: 0, z: 0, speed: 0, hp: a.st.maxHp });
+  Object.assign(near, { x: 40, z: 0, rot: 0 });
+  g.leave(foe.id);
+  assert.equal(run(g, 5).some((e) => e[0] === 'b' && e[1] === near.id), false, 'marinen lar det nye skipet være');
 }
 
 // Marinen sikter foran et mål i fart, og trekker seg unna når den er hardt skadd.
@@ -730,7 +787,6 @@ console.log('ok');
   const [n, ...rest] = [...g.ships.values()];
   for (const s of rest) g.ships.delete(s.id);
   const a = g.addPlayer('A');
-  a.score = 500;
   g.wind = g.windTarget = 0;
   g.windHold = 1e9;
   // Piraten seiler rett fram i full fart 35 unna, rett ut fra marinens babord side.
@@ -738,6 +794,7 @@ console.log('ok');
   for (let i = 0; i < 12; i++) {
     Object.assign(n, { x: 0, z: 0, rot: 0, speed: 0, reloadL: 0, hp: n.st.maxHp });
     Object.assign(a, { x: 35, z: -8, rot: 0, speed: 16, hp: a.st.maxHp });
+    g.crime(a, 1);
     g.setInput(a.id, 1, 0, false, false);
     hits += run(g, 1.5).filter((e) => e[0] === 'h' && e[6] === a.id).length;
   }
@@ -1133,7 +1190,7 @@ for (const answer of [0, 1]) {
   Object.assign(a, { x: 0, z: 400 });
   g.think(n);
   assert.ok(n.input.th < 1);
-  a.hunted = 550;
+  a.hunted = 4;
   g.think(n);
   assert.ok(n.input.th > 0.9 || g.fitFor(a).maxSpeed / n.st.maxSpeed === n.input.th, 'jakten er i gang');
 }
@@ -1239,3 +1296,5 @@ for (let i = 0; i < STORY.length; i++) {
   g.progress(a, a.mission.k);
   assert.deepEqual([a.mission.have, a.task.have], [had + 1, 1]);
 }
+
+console.log('ok');

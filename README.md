@@ -80,6 +80,17 @@ Gulltransporten legger ut etter litt over ett minutt og kommer tilbake fire minu
 senket. Den er treg, men har enormt skrog, full bredside og følge av marinen. Den angriper bare den som
 skyter på den. Senkes den, flyter 30 kister opp rundt vraket, og de er fritt fram for alle.
 
+Marinen lar deg være i fred til du gjør ugagn. Skader du andre skip, eller skyter nær et marineskip, får du stjerner
+(én til fem). De regnes av skaden: et senket handelsskip gir to. Jo flere stjerner, jo lengre unna kommer marineskipene fra:
+
+| Stjerner | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- |
+| Kommer fra | 160 m | 260 m | 400 m | 600 m | 900 m |
+
+Uten nye skudd slukner en stjerne hvert tolvte sekund når ingen marineskip er nærmere enn 130 meter. Da blinker stjernene.
+Ser marinen deg, tar det litt over tre ganger så lang tid. Blir du senket, er alt glemt. Noen seilturer i historien gir
+stjerner uansett. Fiendene i historien teller ikke som ugagn.
+
 Marinen ruster seg opp etter den sterkeste piraten på havet, men slåss med hver spiller som om den var
 rustet for akkurat hen: skade, skrog, fart og rekkevidde tilpasses den den angriper.
 

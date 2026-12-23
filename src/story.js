@@ -9,7 +9,7 @@
 // Det som kan skje underveis:
 //   haste   så mye ekstra får man for å bli ferdig i tide
 //   chase   skip som ligger på lur: `ships` er navnene, og `who` sier `say` når de dukker opp
-//   hunted  så langt unna ser marinen spilleren, ettersøkt eller ikke
+//   hunted  så mange stjerner har spilleren på turen, uansett hvor fredelig hen er
 //   fog     tåke rundt skipet
 //   cargo   det man har om bord. Blir man senket, ligger det igjen der, og må hentes før turen går videre
 //
@@ -64,7 +64,7 @@ const CHAPTERS = [
     title: 'The half mask',
     hook: 'The mask floats up among the wreckage. Who was wearing it?',
     steps: [
-      { k: 'go', to: 'Pillar Bay', pay: 300, hunted: 300, who: 'betty', text: 'Sail to Pillar Bay', say: 'The page just says: “Take half.” Half of what, {navn}? The Admiral tore it out and is giving a speech in Pillar Bay, so we’re going there to ask.' },
+      { k: 'go', to: 'Pillar Bay', pay: 300, hunted: 2, who: 'betty', text: 'Sail to Pillar Bay', say: 'The page just says: “Take half.” Half of what, {navn}? The Admiral tore it out and is giving a speech in Pillar Bay, so we’re going there to ask.' },
       { k: 'barrels', n: 12, pay: 400, who: 'admiral', text: 'Shoot 12 barrels', say: '{navn}. You still take your turns too wide. And you hum when you’re scared, just like now. I’ve put out some barrels, since you never could leave them alone.', chase: { ships: ['Second Reminder', 'Red Tape'], who: 'admiral', say: 'The barrels were bait, and it worked.' } },
       { k: 'treasure', at: 'Smuggler’s Hole', pay: 300, haste: 300, fog: true, who: 'lucky', text: 'Retrieve the policy at the cross near Smuggler’s Hole', say: 'Curious business! The Admiral has life insurance with me, and it’s signed {navn}. In your handwriting! Fetch the policy before somebody else does.' },
       { k: 'hunt', at: 'Black Stack', ship: { name: 'Right Hand', lv: [1, 1, 0, 1, 1, 1, 0, 0, 0, 1] }, pay: 800, who: 'betty', text: 'Sink the enemy ship “Right Hand” at Black Stack', say: 'Enough riddles. The Admiral’s guard ship, the “Right Hand”, is at Black Stack. Sink it, and that mask is coming off if I have to use the hammer.' },
@@ -80,7 +80,7 @@ const CHAPTERS = [
           who: 'unmasked', text: 'A truce?', say: 'Yes, it’s your face. The Sea takes half, {navn}. Did you never ask what it took the first time? I got the memory, you got the charm, and now I propose a truce.',
           options: [{ flag: 'truce', label: 'Take the hand', gold: 2000 }, { flag: 'slap', label: 'Slap it away' }],
         },
-        alt: { slap: { hunted: 550 } },
+        alt: { slap: { hunted: 4 } },
       },
       { k: 'treasure', at: 'Grave Islet', pay: 300, fog: true, who: 'fathom', text: 'Retrieve the contract at the cross near Grave Islet', say: 'I’m afraid I can’t say why you signed. But our archive is the seabed, and I am now looking the other way. Bring a handkerchief, {navn}.' },
       { k: 'go', to: 'Anchor Isle', pay: 200, who: 'fathom', text: 'Bring the contract to Betty on Anchor Isle', cargo: 'Retrieve the contract where you went down', alt: { honest: { pay: 1200 } } }, // sparepengene til Betty
@@ -99,7 +99,7 @@ const CHAPTERS = [
     steps: [
       { k: 'merchant', n: 6, pay: 1200, who: 'fathom', text: 'Sink 6 merchant ships carrying supplies to the Admiral', say: 'The Sea has spotted the error: two people on one contract. The case will be settled where it began, and for that you must bring a galleon. The Admiral is hoarding cannonballs for the meeting, which was not on the agenda.' },
       { k: 'galleon', pay: 0, who: 'fathom', text: 'Buy a galleon in the shipyard' },
-      { k: 'go', to: 'Storm Rock', pay: 500, haste: 500, hunted: 550, who: 'betty', text: 'Sail to Storm Rock', say: 'Storm Rock, seven years to the day. Last time you went down alone for my sake, {navn}. This time you’ve got a first mate.' },
+      { k: 'go', to: 'Storm Rock', pay: 500, haste: 500, hunted: 4, who: 'betty', text: 'Sail to Storm Rock', say: 'Storm Rock, seven years to the day. Last time you went down alone for my sake, {navn}. This time you’ve got a first mate.' },
       {
         k: 'hunt', at: 'Storm Rock', ship: { name: 'Better Half', mirror: true, soft: 1.2 }, pay: 2000, who: 'unmasked', text: 'Sink the enemy ship “Better Half” at Storm Rock', say: 'I remember everything, {navn}, and remembering for two is heavy. {lines} Show me what I lost.',
         lines: {

@@ -1618,6 +1618,7 @@ function updateShop() {
   const me = myShip();
   if (!me) return;
   $('goldv').textContent = me.meta.g;
+  showStars(me);
   const can = canImprove(me.meta);
   // Verftet ligger ikke framme på sjøen, så det sies fra når det er noe å hente der.
   if (can && !canAfford && !berth) feed('You can afford something new. Sail close to any island');
@@ -1627,6 +1628,23 @@ function updateShop() {
   if (yardOpen) yard.update(me.meta);
 }
 let canAfford = false;
+
+// Hvor ettersøkt du er, fra null til fem stjerner. De blinker når marinen har mistet deg av syne.
+let starsNow = 0;
+for (let i = 0; i < 5; i++) $('stars').append(document.createElement('i'));
+function showStars(me) {
+  const n = me.meta.h;
+  $('stars').classList.toggle('hidden', !!me.meta.hd);
+  if (n === starsNow) return;
+  if (n > starsNow) {
+    sfx.wanted(n);
+    if (!starsNow) feed('Wanted! The navy is after you');
+  } else if (!n && me.alive) feed('The navy has lost interest in you');
+  starsNow = n;
+  document.body.classList.toggle('wanted', n > 0);
+  $('stars').setAttribute('aria-label', `Wanted: ${n} of 5 stars`);
+  [...$('stars').children].forEach((el, i) => el.classList.toggle('on', i < n));
+}
 
 // Små skjermer og berøringsskjermer får et tettere oppsett.
 const smallScreen = matchMedia('(max-width: 1000px), (max-height: 720px)');

@@ -240,6 +240,11 @@ export const sfx = {
     });
     for (let i = 0; i < 9; i++) tone({ at: 0.7 + i * 0.06, dur: 0.3, vol: 0.05, type: 'triangle', f0: rand(1800, 3400), wet: 0.4 });
   },
+  // En ny stjerne: skipsklokka slår alarm, ett slag for hver stjerne.
+  wanted(n) {
+    if (!ready()) return;
+    for (let i = 0; i < n; i++) for (const [h, a] of [[1, 0.12], [2.4, 0.06], [4.1, 0.03]]) tone({ at: i * 0.14, dur: 0.6, vol: a, type: 'triangle', f0: 740 * h, wet: 0.3 });
+  },
   // Oppgradering: to hammerslag fra verftet og en liten fanfare.
   buy() {
     if (!ready()) return;

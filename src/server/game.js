@@ -42,7 +42,7 @@ const COIN_TARGET = 180;
 const BARREL_TARGET = 80;
 const RESPAWN_TIME = 5;
 const NPC_RESPAWN_TIME = 20;
-const WANTED_SCORE = 150;
+const SEASONED_SCORE = 150; // så mye må en pirat ha tjent før marinen ruster seg opp etter hen
 const NPC_TYPES = {
   m: { name: 'Merchant ship', lv: [2, 0, 0, 0, 0, 0], reward: 120, count: 11 },
   // En korvett til å begynne med. Den ruster opp og bytter til større skute i takt med piratene.
@@ -52,13 +52,21 @@ const NPC_TYPES = {
   // Navngitte fiender i historien. De venter på én bestemt spiller og bryr seg ikke om andre som er i fred.
   b: { name: '', lv: [], reward: 100, count: 0 },
 };
-// Marinen følger utviklingen til den sterkeste ettersøkte piraten med tre firedeler av styrken hens.
+// Marinen følger utviklingen til den sterkeste erfarne piraten med tre firedeler av styrken hens.
 // Hvert marineskip rustes opp ett nivå om gangen, så den aldri er helt i mål.
 const NAVY_FOLLOW = 0.75;
 const NAVY_REFIT = 8; // sekunder mellom hver opprusting
-const NAVY_SIGHT = 220; // så langt unna oppdager marinen en ettersøkt pirat
-const NAVY_ALARM = 450; // så langt unna hører den et handelsskip i nød, og så langt forfølger den
-const NAVY_GRUDGE = 60; // sekunder den husker hvem som angrep
+// Marinen lar alle være i fred til de gjør ugagn. Skaden en spiller gjør, måles i hele skip, og gir fra én til fem
+// stjerner. Jo flere stjerner, jo lengre unna kommer marineskipene fra.
+const STARS = [0.01, 0.95, 1.9, 3.4, 5.4];
+const NAVY_REACH = [0, 160, 260, 400, 600, 900];
+const NAVY_HEAR = 120; // skudd så nær et marineskip gir en stjerne, uansett hva man skyter på
+const NAVY_LOST = 130; // er alle marineskip lengre unna enn dette, leter de
+const STAR_TIME = 12; // sekunder uten ugagn før en stjerne slukner mens marinen leter. Tar lengre tid når den ser deg
+const GOLD_HARM = 3; // gulltransporten teller som så mange skip
+const FOE_SIGHT = 220; // så langt unna oppdager fiendene i historien spilleren
+const HELP_RANGE = 450; // så langt unna søker et handelsskip hjelp, og så langt forfølger et skip den som skjøt på det
+const GRUDGE = 60; // sekunder et skip husker hvem som angrep
 const COMBAT = 6; // de seks første oppgraderingene (skrog … krutt) er dem marinen ruster opp
 const GOLD_FIRST = 75; // sekunder før den første gulltransporten legger ut
 const GOLD_CHESTS = 30; // kister som flyter opp når den synker
@@ -244,7 +252,10 @@ export class Game {
       foes: [], // fiendene i historien som er ute etter spilleren
       leg: 0, // avstanden til målet da seilturen begynte
       met: '', // turen forfølgerne sist dukket opp på
-      hunted: 0, // så langt unna ser marinen spilleren uansett hvor ettersøkt hen er
+      hunted: 0, // så mange stjerner gir historien spilleren uansett
+      heat: 0, // ugagnen som gir stjerner
+      cool: 0, // hvor lenge spilleren har holdt seg i skinnet
+      hidden: false, // marinen har mistet spilleren av syne
       latchL: false,
       latchR: false,
       latchF: false,
@@ -276,14 +287,14 @@ export class Game {
     return s;
   }
 
-  // Den sterkeste ettersøkte piraten på havet, som hele marinen ruster seg opp mot.
+  // Den sterkeste erfarne piraten på havet, som hele marinen ruster seg opp mot.
   strongestPirate() {
     let top = null;
     let best = -1;
     for (const o of this.ships.values()) {
       if (o.kind !== 'p') continue;
       const power = o.lv.slice(0, COMBAT).reduce((a, b) => a + b, 0) + COMBAT * CLASS_START[o.st.cls];
-      if (o.score >= WANTED_SCORE && power > best) [best, top] = [power, o];
+      if (o.score >= SEASONED_SCORE && power > best) [best, top] = [power, o];
     }
     return top;
   }
@@ -292,7 +303,7 @@ export class Game {
   navyLevels(top = this.strongestPirate()) {
     const base = NPC_TYPES.n.lv;
     const lv = UPGRADES.map((_, i) => base[i] || 0);
-    if (top && top.score >= WANTED_SCORE) {
+    if (top && top.score >= SEASONED_SCORE) {
       // Styrken regnes medregnet det skuta er verdt i seg selv. Marinen tar den største skuta som ikke
       // alene gjør den sterkere enn den skal være, og kjøper resten som vanlige oppgraderinger.
       const want = lv.map((v, i) => Math.max(v, Math.floor((top.lv[i] + CLASS_START[top.st.cls]) * NAVY_FOLLOW)));
@@ -329,7 +340,7 @@ export class Game {
   // Skipene er rustet for den sterkeste piraten, men slåss med hver spiller som om de var rustet for hen.
   // Ellers ville én godt oppgradert spiller gjort havet umulig for de nye.
   fitFor(pirate) {
-    const key = pirate.lv.join() + (pirate.score >= WANTED_SCORE);
+    const key = pirate.lv.join() + (pirate.score >= SEASONED_SCORE);
     if (pirate.fit?.key !== key) pirate.fit = { key, st: shipStats(this.navyLevels(pirate)) };
     return pirate.fit.st;
   }
@@ -632,7 +643,7 @@ export class Game {
   newTask(s) {
     const last = s.lastTask;
     const far = this.islands.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
-    const kinds = Object.keys(MISSIONS).filter((k) => k !== last && k !== s.mission?.k && (k !== 'navy' || s.score >= 4 * WANTED_SCORE) && (k !== 'post' || far.length));
+    const kinds = Object.keys(MISSIONS).filter((k) => k !== last && k !== s.mission?.k && (k !== 'navy' || s.score >= 4 * SEASONED_SCORE) && (k !== 'post' || far.length));
     const k = kinds[Math.floor(Math.random() * kinds.length)];
     const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay };
     if (k === 'post') {
@@ -738,6 +749,8 @@ export class Game {
     if (s.kind === 'p') {
       Object.assign(m, { u: s.gun, us: s.guns.map(Number), r: s.rig, rs: s.rigs.map(Number), w: s.wood, ws: s.woods.map(Number), am: s.ammo, ld: s.load });
       m.t = trophies(s.story);
+      m.h = this.stars(s);
+      m.hd = Number(s.hidden);
       // Hvem av dem som er på havet nå, skipet vil være alliert med.
       m.a = [...this.ships.values()].filter((o) => s.pals.has(o.uid)).map((o) => o.id);
     }
@@ -776,6 +789,7 @@ export class Game {
         continue;
       }
       if (s.ai) this.think(s);
+      if (s.kind === 'p') this.updateWanted(s, dt);
       this.moveShip(s, dt);
       s.reloadL -= dt;
       s.reloadR -= dt;
@@ -1012,6 +1026,7 @@ export class Game {
       out.push([b.id, r1(b.x), b.y, r1(b.z), r1(b.vx), b.vy, r1(b.vz), type]);
     }
     this.events.push(['b', s.id, side, r2(reload), out]);
+    if (s.kind === 'p' && this.navyDist(s) < NAVY_HEAR) this.crime(s, 0);
   }
 
   // ---------- krutttønner ----------
@@ -1200,21 +1215,59 @@ export class Game {
     return false;
   }
 
+  // ---------- ettersøkt ----------
+
+  // Stjernene til en spiller, fra null til fem.
+  stars(s) {
+    return Math.max(s.hunted, STARS.filter((v) => s.heat >= v).length);
+  }
+
+  // Spilleren `s` har gjort ugagn. `harm` er skaden, målt i hele skip.
+  crime(s, harm) {
+    if (s?.kind !== 'p' || s.dead) return;
+    s.heat = Math.min(STARS.at(-1) + 0.5, Math.max(STARS[0], s.heat + harm));
+    s.cool = 0;
+  }
+
+  // Avstanden til det nærmeste marineskipet.
+  navyDist(s) {
+    let best = Infinity;
+    for (const o of this.ships.values()) if (o.kind === 'n' && !o.dead) best = Math.min(best, Math.hypot(o.x - s.x, o.z - s.z));
+    return best;
+  }
+
+  // Stjernene slukner én etter én når spilleren holder seg i skinnet, fortest når marinen har mistet hen av syne.
+  updateWanted(s, dt) {
+    const earned = STARS.filter((v) => s.heat >= v).length;
+    const seen = earned > 0 && this.navyDist(s) < NAVY_LOST * s.st.sight;
+    if (earned && (s.cool += seen ? dt * 0.3 : dt) >= STAR_TIME) {
+      s.cool = 0;
+      s.heat = earned > 1 ? STARS[earned - 2] : 0;
+    }
+    s.hidden = !seen && s.heat > 0 && this.stars(s) > s.hunted;
+    const badge = this.stars(s) + (s.hidden ? 0.5 : 0);
+    if (badge !== s.badge) s.dirty = true;
+    s.badge = badge;
+  }
+
+  // Den som er senket, begynner med blanke ark: ingen jakter på det nye skipet.
+  forget(s) {
+    s.heat = s.cool = s.hunted = 0;
+    s.hidden = false;
+    for (const o of this.ships.values()) if (o.ai?.aggro === s.id) o.ai.aggroUntil = 0;
+  }
+
   damage(s, dmg, attackerId, provokes = true) {
     s.hp -= dmg;
     s.lastHit = this.time;
-    if (s.ai && provokes) {
+    if (!provokes) {
+      if (s.hp <= 0) this.sink(s, attackerId);
+      return;
+    }
+    if (s.kind !== 'b') this.crime(this.ships.get(attackerId), (Math.min(dmg, s.hp + dmg) / s.st.maxHp) * (s.kind === 'g' ? GOLD_HARM : 1));
+    if (s.ai) {
       s.ai.aggro = attackerId;
-      s.ai.aggroUntil = this.time + NAVY_GRUDGE;
-      // Et handelsskip under angrep slår alarm: marineskip i nærheten kommer til unnsetning.
-      const attacker = this.ships.get(attackerId);
-      if (s.kind !== 'n' && s.kind !== 'b' && attacker && attacker.kind === 'p') {
-        for (const o of this.ships.values()) {
-          if (o.kind !== 'n' || o.dead || Math.hypot(o.x - s.x, o.z - s.z) > NAVY_ALARM) continue;
-          o.ai.aggro = attackerId;
-          o.ai.aggroUntil = this.time + NAVY_GRUDGE;
-        }
-      }
+      s.ai.aggroUntil = this.time + GRUDGE;
     }
     if (s.hp <= 0) this.sink(s, attackerId);
   }
@@ -1239,6 +1292,7 @@ export class Game {
         s.missionAt = this.time;
         this.callOff(s);
       }
+      this.forget(s);
       s.dead = true;
       s.respawnAt = this.time + RESPAWN_TIME;
       s.dirty = true;
@@ -1347,13 +1401,14 @@ export class Game {
       let best = Infinity;
       for (const o of this.ships.values()) {
         if (o.kind !== 'p' || o.dead) continue;
-        // Marinen jakter bare ettersøkte pirater (nok tjent gull) og dem som skyter på den eller på
-        // handelsskipene, så nye spillere får seile i fred til de selv yppar til strid.
-        const hostile = angry && o.id === ai.aggro;
-        if (!hostile && (s.kind === 'b' ? o.id !== ai.prey : s.kind === 'g' || (o.score < WANTED_SCORE && !o.hunted))) continue;
         const d = Math.hypot(o.x - s.x, o.z - s.z);
-        const sight = s.kind === 'b' ? ai.chase || NAVY_SIGHT : Math.max(NAVY_SIGHT * o.st.sight, o.hunted);
-        if (d > (hostile ? Math.max(NAVY_ALARM, sight) : sight)) continue;
+        // Marinen jakter bare dem som har stjerner, og flere stjerner når lengre. De andre går etter den som
+        // skjøt på dem, og fiendene i historien etter spilleren sin.
+        const hostile = s.kind !== 'n' && angry && o.id === ai.aggro;
+        let sight = 0;
+        if (s.kind === 'n') sight = NAVY_REACH[this.stars(o)] * o.st.sight;
+        else if (o.id === ai.prey) sight = ai.chase || FOE_SIGHT;
+        if (d >= (hostile ? Math.max(HELP_RANGE, sight) : sight)) continue;
         if (d * (hostile ? 0.5 : 1) < best) {
           best = d * (hostile ? 0.5 : 1);
           target = o;
@@ -1432,7 +1487,7 @@ export class Game {
         // Handelsskip under angrep flykter mot nærmeste marineskip, eller rett vekk fra angriperen.
         th = 1;
         let guard = null;
-        let best = NAVY_ALARM;
+        let best = HELP_RANGE;
         for (const o of this.ships.values()) {
           const d = Math.hypot(o.x - s.x, o.z - s.z);
           if (o.kind === 'n' && !o.dead && d < best) [best, guard] = [d, o];
