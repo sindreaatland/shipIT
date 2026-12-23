@@ -112,8 +112,8 @@ det du får og mister, før du kjøper med ett klikk. Kulene om bord kan byttes 
 «Test your guns» er en skytebane med de ekte reglene. Der kan du prøve kanoner, kuler og sikting på et mål i valgt avstand,
 også med deler du ikke har kjøpt. Det koster ingenting.
 
-Verftet har sju oppgraderinger, to slags forråd, seks skuter, fem kanontyper, fem seiltyper, fire skrogtyper og fem
-slags kuler, alle definert i `src/shared.js`:
+Verftet har sju oppgraderinger, to slags forråd, seks skuter, fem kanontyper, fem seiltyper, fire skrogtyper, tre slags
+utstyr og fem slags kuler, alle definert i `src/shared.js`:
 
 - **Hull, Sails, Cannons, Calibre, Gun drill, Powder:** mer liv, fart, kanoner, skade, ladefart og rekkevidde.
 - **Repairs:** skroget repareres tidligere og raskere etter et treff.
@@ -171,6 +171,25 @@ byttet er gratis.
 | Navigator | 700 | 7 % mer fart |
 | Lookout | 700 | 10 % lengre rekkevidde, og får tak i det som flyter lengre unna |
 | Quartermaster | 1500 | 20 % mer gull, men ikke av det som flyter etter en spiller eller kommer fra allierte |
+
+### Utstyret
+
+Tre deler gir skuta nye ting å gjøre i kamp. De kjøpes én gang under Hold i verftet og synes på dekk. Skuta har like mange
+plasser til utstyr som til mannskap, og det byttes gratis på samme måte.
+
+| Utstyr | Pris | Tast | Virkning |
+| --- | --- | --- | --- |
+| Harpoon (harpun) | 1200 | **X** | Treffer et skip inntil 60 meter foran baugen og vinsjer det inn i opptil sju sekunder. Det tyngste skipet flytter seg minst. Lades på 15 sekunder |
+| Boarding hooks (entrehaker) | 1100 | **X** | Virker på et skip tett ved som går i under halv fart, eller sitter i harpunen. Ligger dere sammen i tre sekunder, er gullet ditt. Lades på 20 sekunder |
+| Smoke pots (røykpotter) | 600 | **C** | Legger røyk bak skuta i tre sekunder. Ingen ser gjennom den mens den ligger der, i ni sekunder. Lades på 40 sekunder |
+
+Harpun og entrehaker deler tast, og knappen sier hva et trykk gjør. Bording gir en fjerdedel av gullet til en spiller, tre
+firedeler av skuddpremien for vanlige skip og 30 % for gulltransporten. Senkes skipet etterpå, er bare resten av premien
+igjen. Et skip kan bordes én gang, og en spiller får være i fred i ett minutt etterpå. Bording gir én stjerne eller mer.
+
+Marinen, fiendene i historien og tollvokterne sikter ikke på den de ikke ser. Skip som jaktet på deg, leter der de sist så
+deg i åtte sekunder etter at røyken har lettet, og stjernene slukner i full fart så lenge. Andre spillere ser verken navnet
+ditt eller merket på kartet mens du ligger i røyken. Allierte ser hverandre likevel.
 
 ### Seil og skrog
 

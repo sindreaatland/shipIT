@@ -1,6 +1,6 @@
 // Verftet på skjermen: faner for delene av skuta, kort å velge mellom, og hva valget gjør med tallene før man
 // kjøper. Skuta selv, kameraet og prøveskytingen styres fra main.js.
-import { UPGRADES, MATERIALS, matNeed, CREW, onDuty, PARTS, AMMO, MAX_AMMO, SHIP, SHIPS, KEGS, OIL, levelCap, changeShip, shipStats, cannonRange } from '../shared.js';
+import { UPGRADES, MATERIALS, matNeed, CREW, GEAR, onDuty, PARTS, AMMO, MAX_AMMO, SHIP, SHIPS, KEGS, OIL, levelCap, changeShip, shipStats, cannonRange } from '../shared.js';
 
 const $ = (id) => document.getElementById(id);
 const up = (key) => ({ up: UPGRADES.findIndex((u) => u.key === key) });
@@ -12,12 +12,18 @@ const TABS = [
   { key: 'rig', name: 'Sails', groups: [['Pick one', types('rig')], ['Improve', [up('sails')]]] },
   { key: 'wood', name: 'Hull', groups: [['Pick one', types('wood')], ['Improve', [up('hull')]]] },
   { key: 'crew', name: 'Crew', groups: [[(m) => `On duty: ${onDuty(m.cr, m.l[SHIP]).length} of ${SHIPS[m.l[SHIP]].crew}`, CREW.map((_, crew) => ({ crew }))], ['Improve', [up('reload'), up('repair')]]] },
-  { key: 'hold', name: 'Hold', groups: [['Ammunition', AMMO.map((_, ammo) => ({ ammo })).slice(1)], ['Astern', [{ up: KEGS }, { up: OIL }]]] },
+  { key: 'hold', name: 'Hold', groups: [[(m) => `Gear: ${onDuty(m.gr, m.l[SHIP]).length} of ${SHIPS[m.l[SHIP]].crew} rigged`, GEAR.map((_, gear) => ({ gear }))], ['Ammunition', AMMO.map((_, ammo) => ({ ammo })).slice(1)], ['Astern', [{ up: KEGS }, { up: OIL }]]] },
 ];
 
 // Navnet på delene i beskjeden om skipet fra serveren: typen i bruk, og hvilke som er kjøpt.
 export const META = { gun: ['u', 'us'], rig: ['r', 'rs'], wood: ['w', 'ws'] };
 export const lookStats = (o) => shipStats(o.l, 'p', o.u, o.r, o.w, o.cr);
+
+// Det skuta har et visst antall plasser til: lista, feltet i beskjeden fra serveren, og ordene på kortene.
+const BERTHS = {
+  crew: { list: CREW, own: 'cr', on: 'On duty', off: 'Ashore', use: 'Put on duty', buy: 'Hire', out: 'Takes over from the' },
+  gear: { list: GEAR, own: 'gr', on: 'Rigged', off: 'Owned', use: 'Rig', buy: 'Buy', out: 'Replaces the' },
+};
 
 const STATS = [
   ['Hull', 720, 0, '', (s) => s.maxHp],
@@ -44,17 +50,19 @@ function describe(it, m) {
     const full = m.am[it.ammo] + a.pack > MAX_AMMO;
     return { name: a.name, desc: `${a.desc}. ${m.am[it.ammo]} on board`, tag: a.cost, act: full ? { label: 'The hold is full' } : price(a.cost, `Buy ${a.pack}`), look: m, send: { t: 'pack', k: it.ammo } };
   }
-  if ('crew' in it) {
-    const { name, desc, cost } = CREW[it.crew];
-    const duty = onDuty(m.cr, m.l[SHIP]);
-    const on = duty.includes(it.crew);
-    const hired = m.cr.includes(it.crew);
-    // Er køyene fulle, må den som har vært lengst på vakt, i land.
-    const out = !on && duty.length >= SHIPS[m.l[SHIP]].crew ? CREW[duty[0]].name.toLowerCase() : '';
+  for (const [t, w] of Object.entries(BERTHS)) {
+    if (!(t in it)) continue;
+    const k = it[t];
+    const { name, desc, cost } = w.list[k];
+    const duty = onDuty(m[w.own], m.l[SHIP]);
+    const on = duty.includes(k);
+    const had = m[w.own].includes(k);
+    // Er det fullt, må den eller det som har vært lengst i bruk, vike.
+    const out = !on && duty.length >= SHIPS[m.l[SHIP]].crew ? w.list[duty[0]].name.toLowerCase() : '';
     return {
-      name, on, desc: out ? `${desc}. Takes over from the ${out}` : desc, tag: on ? 'On duty' : hired ? 'Ashore' : cost, sale: !hired,
-      look: on ? m : { ...m, cr: [...m.cr.filter((k) => k !== it.crew), it.crew] }, send: { t: 'crew', k: it.crew },
-      act: on ? { label: 'On duty' } : hired ? { label: 'Put on duty', can: true } : price(cost, 'Hire'),
+      name, on, desc: out ? `${desc}. ${w.out} ${out}` : desc, tag: on ? w.on : had ? w.off : cost, sale: !had,
+      look: on ? m : { ...m, [w.own]: [...m[w.own].filter((o) => o !== k), k] }, send: { t, k },
+      act: on ? { label: w.on } : had ? { label: w.use, can: true } : price(cost, w.buy),
     };
   }
   if ('ship' in it) {

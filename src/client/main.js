@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
+import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, rigged, canBoard, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -100,7 +100,11 @@ const BALLS = [
   [new THREE.SphereGeometry(0.55, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff8a2a })],
   [mergeGeometries([[0, 0, 0], [0.6, 0.3, 0], [-0.5, 0.4, 0.3], [0.2, -0.5, -0.4], [-0.3, -0.3, 0.6]].map((o) => sphere(0.22, ...o))), toon({ color: 0x3a3a40 })],
   [new THREE.SphereGeometry(0.62, 10, 8), toon({ color: 0x3a1512, emissive: 0x4a0a00 })],
+  [mergeGeometries([new THREE.CylinderGeometry(0.13, 0.13, 3.4, 5), new THREE.ConeGeometry(0.45, 1.3, 4).translate(0, 2, 0)]).rotateX(Math.PI / 2), toon({ color: 0xd5dee6, emissive: 0x20262e })],
 ];
+const HARPOON_BALL = 5;
+const ropeGeo = new THREE.BoxGeometry(0.24, 0.24, 1);
+const ropeMat = toon({ color: 0xe0b878, emissive: 0x3a2a14 });
 
 const canvasTex = (paint) => {
   const cv = document.createElement('canvas');
@@ -206,11 +210,13 @@ const state = {
   bottles: new Map(),
   mines: new Map(),
   oil: [], // brennende flekker: { x, z, r, until (servertid), mesh }
+  smoke: [], // røykskyer: { x, z, r, until, owner }
+  ropes: new Map(), // tau mellom skip: `fra/slag` til { from, to, board, start, until, lines }
   balls: new Map(),
   pending: [], // hendelser som venter på at visningstiden skal ta dem igjen
   timeOffset: null,
-  reload: [0, 0, 0, 0, 0], // klart-tidspunkt for babord, styrbord, baug, akter og krutttønner
-  reloadTime: [1, 1, 1, 1, 1], // og ladetiden
+  reload: [0, 0, 0, 0, 0, 0, 0, 0], // klart-tidspunkt for babord, styrbord, baug, akter, krutttønner, harpun, haker og røyk
+  reloadTime: [1, 1, 1, 1, 1, 1, 1, 1], // og ladetiden
   deadUntil: 0,
   killedBy: '',
   wind: 0, // retningen vinden blåser mot, glattet
@@ -284,7 +290,7 @@ function showDamage(x, y, z, dmg, cls) {
 function placeOverlays(dt) {
   for (const s of state.ships.values()) {
     const show = s.alive && s.sinking < 0 && camera.position.distanceTo(s.view.root.position) < 420;
-    const at = show && toScreen(s.x, s.view.root.position.y + s.view.labelY, s.z);
+    const at = show && !concealed(s) && toScreen(s.x, s.view.root.position.y + s.view.labelY, s.z);
     s.label.el.hidden = !at;
     if (at) s.label.el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`;
   }
@@ -311,10 +317,10 @@ const viewDist = (s) => Math.min(115, 40 + cannonRange(s.stats) * 0.75);
 // man ser på, ikke det man har.
 function dress(s, m) {
   // Forrådet (tønner og olje) synes ikke på skipet, så modellen bygges ikke på nytt når det brukes.
-  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}/${m.r}/${m.w}/${m.cr && onDuty(m.cr, m.l[SHIP])}`;
+  const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}/${m.r}/${m.w}/${m.cr && onDuty(m.cr, m.l[SHIP])}/${m.gr && onDuty(m.gr, m.l[SHIP])}`;
   if (key === s.viewKey) return;
   const old = s.view;
-  s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u, m.r, m.w, m.cr); // «Better Half» ligner spillerens egen
+  s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u, m.r, m.w, m.cr, m.gr); // «Better Half» ligner spillerens egen
   s.viewKey = key;
   s.view.root.visible = false;
   scene.add(s.view.root);
@@ -335,7 +341,7 @@ function setMeta(m) {
     };
     state.ships.set(m.i, s);
   }
-  const bought = s.meta && (m.l[SHIP] !== s.meta.l[SHIP] || m.l.some((v, i) => v > s.meta.l[i]) || Object.values(META).some(([now]) => m[now] !== s.meta[now]) || m.cr?.join() !== s.meta.cr?.join() || m.am?.some((v, i) => v > s.meta.am[i]));
+  const bought = s.meta && (m.l[SHIP] !== s.meta.l[SHIP] || m.l.some((v, i) => v > s.meta.l[i]) || Object.values(META).some(([now]) => m[now] !== s.meta[now]) || m.cr?.join() !== s.meta.cr?.join() || m.gr?.join() !== s.meta.gr?.join() || m.am?.some((v, i) => v > s.meta.am[i]));
   const isNew = !s.meta;
   s.meta = m;
   const reach = s.stats ? cannonRange(s.stats) : 0;
@@ -634,10 +640,83 @@ function addOil(x, z, r, until) {
   state.oil.push({ x, z, r, until, mesh, glow, phase: (x * 7.3 + z * 3.1) % 6.28 });
 }
 
+// ---------- røykpotter, harpun og entrehaker ----------
+
+const inSmoke = (s) => state.smoke.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r);
+// Andre skip som ligger i røyk, mister navneskiltet og merket på kartet. Allierte ser hverandre likevel.
+const concealed = (s) => s.id !== state.myId && bonds.get(s.id) !== 'ally' && inSmoke(s);
+
+// Røyken er dekkende for andre, men man må kunne se sin egen skute gjennom den.
+function updateSmoke(rt, dt) {
+  const me = myShip();
+  state.smoke = state.smoke.filter((o) => o.until > rt);
+  for (const o of state.smoke) {
+    if (o.until - rt < 1.2) continue; // de siste dottene løser seg opp av seg selv
+    const thin = o.owner === state.myId || bonds.get(o.owner) === 'ally' || (me && Math.hypot(o.x - me.x, o.z - me.z) < o.r + 8);
+    for (let n = dt * (thin ? 6 : 14) + Math.random(); n >= 1; n--) {
+      const a = rand(0, 6.28);
+      const d = Math.sqrt(Math.random()) * o.r * 0.75;
+      fx.veil(o.x + Math.cos(a) * d, rand(1, 13) * (1 - (0.4 * d) / o.r), o.z + Math.sin(a) * d, Math.sin(state.wind) * 5, Math.cos(state.wind) * 5, thin);
+    }
+  }
+}
+
+const ropeLine = () => {
+  const mesh = new THREE.Mesh(ropeGeo, ropeMat);
+  scene.add(mesh);
+  return mesh;
+};
+function stretch(mesh, a, b) {
+  mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  mesh.lookAt(...b);
+  mesh.scale.z = Math.max(0.1, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+}
+// Et punkt på midtlinjen av skipet, `lz` mot baugen og `y` over vannlinjen.
+const onShip = (s, lz, y) => [s.x + Math.sin(s.rot) * lz * s.stats.size, s.view.root.position.y + y * s.stats.size, s.z + Math.cos(s.rot) * lz * s.stats.size];
+
+function addRope(from, to, board, start, until) {
+  cutRope(from, board);
+  state.ropes.set(`${from}/${board}`, { from, to, board, start, until, lines: Array.from({ length: board ? 4 : 1 }, ropeLine) });
+}
+function cutRope(from, board) {
+  const key = `${from}/${board}`;
+  for (const line of state.ropes.get(key)?.lines || []) scene.remove(line);
+  state.ropes.delete(key);
+}
+function updateRopes() {
+  for (const r of state.ropes.values()) {
+    const [a, b] = [state.ships.get(r.from), state.ships.get(r.to)];
+    const on = !!(a?.alive && b?.alive);
+    // Entrehakene går over på rekke. Ligger skipene mot hverandre, går de likevel ikke i kryss.
+    const turn = on && Math.cos(a.rot - b.rot) < 0 ? -1 : 1;
+    r.lines.forEach((line, i) => {
+      line.visible = on;
+      if (!on) return;
+      const lz = (i - 1.5) * 2.6;
+      stretch(line, r.board ? onShip(a, lz, 4) : onShip(a, 7.6, 3.6), r.board ? onShip(b, lz * turn, 3) : onShip(b, 0, 2.6));
+    });
+  }
+}
+
+// Skipet entrehakene når over til nå, med samme regel som serveren.
+function boardPrey(me) {
+  for (const s of state.ships.values()) {
+    if (s === me || !s.alive || s.sinking >= 0 || s.meta.rb || bonds.get(s.id) === 'ally') continue;
+    if (canBoard(me, me.stats, s, s.stats, state.ropes.get(`${me.id}/0`)?.to === s.id)) return s;
+  }
+  return null;
+}
+const setReload = (i, secs) => {
+  state.reload[i] = performance.now() + secs * 1000;
+  state.reloadTime[i] = secs * 1000;
+};
+const hasGear = (me, key) => rigged(me.meta.gr, me.meta.l[SHIP], key);
+
 function removeBall(id) {
   const b = state.balls.get(id);
   if (!b) return;
   scene.remove(b.mesh);
+  if (b.line) scene.remove(b.line);
   state.balls.delete(id);
 }
 
@@ -655,6 +734,12 @@ function updateBalls(rt, t) {
     }
     b.mesh.position.set(x, y, z);
     if (b.kind === 1) b.mesh.rotation.set(tau * 5, tau * 17, 0); // kjettingen spinner
+    if (b.line) {
+      // Harpunen flyr med spissen først og drar tauet etter seg.
+      b.mesh.lookAt(x + b.vx, y + b.vy - GRAVITY * tau, z + b.vz);
+      const s = state.ships.get(b.owner);
+      if (s) stretch(b.line, onShip(s, 7.6, 3.6), [x, y, z]);
+    }
     if (b.kind === 2) fx.fire(x, y, z);
     else fx.trail(x, y, z);
   }
@@ -1004,6 +1089,54 @@ function handleEvent(e, time, fresh) {
       if (owner === state.myId) cam.shake = Math.max(cam.shake, 0.5);
       break;
     }
+    case 'hp': {
+      // Harpunen er skutt ut, med et tau etter seg.
+      const [, owner, reload, [id, x, y, z, vx, vy, vz]] = e;
+      if (owner === state.myId) setReload(5, reload);
+      if (!fresh) break;
+      const mesh = new THREE.Mesh(...BALLS[HARPOON_BALL]);
+      scene.add(mesh);
+      state.balls.set(id, { t0: time, x, y, z, vx, vy, vz, mesh, owner, kind: HARPOON_BALL, line: ropeLine() });
+      sfx.rope(x, z);
+      break;
+    }
+    case 'ro': {
+      // Et tau er festet mellom to skip: fra harpunen (0) eller med entrehaker (1).
+      const [, from, to, board, left] = e;
+      const [a, b] = [state.ships.get(from), state.ships.get(to)];
+      addRope(from, to, board, time, time + left);
+      if (!a || !b) break;
+      if (from === state.myId && board) setReload(6, 20);
+      if (fresh) sfx.rope(b.x, b.z);
+      if (from === state.myId && board) feed('Boarding ', other(b), '! Stay close');
+      if (to !== state.myId) break;
+      feed(other(a), board ? ' is boarding you! Get away before they take your gold' : ' has you on a harpoon!');
+      if (fresh) sfx.bell();
+      leaveYard('The shipwrights ran for cover');
+      break;
+    }
+    case 'ro-':
+      cutRope(e[1], e[2]);
+      if (e[1] === state.myId && e[2] && !e[3]) feed('The hooks lost their grip');
+      break;
+    case 'lo': {
+      // Skipet e[2] er bordet, og gullet bæres over.
+      const [a, b] = [state.ships.get(e[1]), state.ships.get(e[2])];
+      if (!a || !b) break;
+      if (fresh && e[3]) flyCoins(b.x, 4, b.z, 12, e[1]);
+      if (e[1] === state.myId) feed(e[3] ? `You took ${e[3]} gold from ` : 'There was no gold on ', other(b));
+      else if (e[2] === state.myId) feed(other(a), ` took ${e[3]} gold from you`);
+      break;
+    }
+    case 'sp': {
+      const s = state.ships.get(e[1]);
+      if (e[1] === state.myId) setReload(7, e[2]);
+      if (s && fresh) sfx.pots(s.x, s.z);
+      break;
+    }
+    case 'sm':
+      state.smoke.push({ x: e[1], z: e[2], r: e[3], until: time + e[4], owner: e[5] });
+      break;
     case 'rl':
       // Nye kanoner i bredsiden må lades.
       if (e[1] !== state.myId) break;
@@ -1232,6 +1365,8 @@ function onMessage(msg) {
     for (const m of msg.mines) addMine(...m);
     for (const i of msg.down) folk.setPost(i, false);
     for (const [x, z, r, left] of msg.oil) addOil(x, z, r, msg.time + left);
+    for (const [x, z, r, left, owner] of msg.smoke) state.smoke.push({ x, z, r, until: msg.time + left, owner });
+    for (const [from, to, board, left] of msg.ropes) addRope(from, to, board, msg.time, msg.time + left);
     state.joined = true;
     const mine = msg.ships.find((m) => m.i === msg.id);
     if (!solo && (mine.g || mine.l.some((v) => v))) feed('Welcome back! Your ship is just as you left it.');
@@ -1380,7 +1515,7 @@ function sendInput(shot) {
   const tu = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   const both = keys.has('Space');
   const [fl, fr, d] = shot || (myShip()?.stats.lob ? [false, false] : [both || keys.has('KeyQ'), both || keys.has('KeyE')]);
-  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl, fr, d, ff: keys.has('KeyR'), fb: keys.has('KeyF'), fm: drop === 'keg', fo: drop === 'oil', y: yardOpen });
+  const msg = JSON.stringify({ t: 'in', th: sail < 0 ? -1 : sail / 2, tu, fl, fr, d, ff: keys.has('KeyR'), fb: keys.has('KeyF'), fm: drop === 'keg', fo: drop === 'oil', y: yardOpen, fx: keys.has('KeyX'), fs: keys.has('KeyC') });
   if (msg !== lastInput) ws.send((lastInput = msg));
 }
 
@@ -1410,10 +1545,17 @@ function endDrop(tap) {
   drop = '';
 }
 
+// Har skuta bare entrehakene, og det ikke er noen å borde, sies det hva som skal til.
+function ropeHint() {
+  const me = myShip();
+  if (me?.alive && hasGear(me, 'hooks') && !hasGear(me, 'harpoon') && !boardPrey(me)) feed('Nobody to board. Lie close beside a ship that is slow or has torn sails');
+}
+
 function pressKey(code) {
   if (BROADSIDE[code] && !Object.keys(BROADSIDE).some((c) => keys.has(c))) aimStart = performance.now();
   keys.add(code);
   if (code === 'KeyG') startDrop();
+  if (code === 'KeyX') ropeHint();
   sendInput();
 }
 function releaseKey(code) {
@@ -1424,7 +1566,7 @@ function releaseKey(code) {
   sendInput();
 }
 
-// Kjøp i verftet ('buy', 'equip', 'sail', 'crew' og 'pack') og valg av kuler ('load').
+// Kjøp i verftet ('buy', 'equip', 'sail', 'crew', 'gear' og 'pack') og valg av kuler ('load').
 function order(msg) {
   if (state.joined && ws.readyState === 1) ws.send(JSON.stringify(msg));
 }
@@ -1505,6 +1647,8 @@ holdKey('right', 'KeyE');
 holdKey('bow', 'KeyR');
 holdKey('aft', 'KeyF');
 holdKey('mine', 'KeyG');
+holdKey('rope', 'KeyX');
+holdKey('smoke', 'KeyC');
 holdKey('steerl', 'KeyA');
 holdKey('steerr', 'KeyD');
 $('sailup').addEventListener('pointerdown', () => changeSail(1));
@@ -1714,7 +1858,7 @@ const testMeta = () => ({ ...myShip().meta, ...mooring.shown });
 const yard = createYard({
   send: order,
   show(look) {
-    mooring.shown = { l: look.l, u: look.u, r: look.r, w: look.w, cr: look.cr };
+    mooring.shown = { l: look.l, u: look.u, r: look.r, w: look.w, cr: look.cr, gr: look.gr };
     dress(myShip(), testMeta());
     if (range) {
       range.use(testMeta());
@@ -1999,8 +2143,9 @@ function updateHud(now) {
   $('hp').classList.toggle('low', frac < 0.35);
   $('hp').classList.toggle('burn', !!me.burning);
   $('hptext').textContent = `${me.burning ? 'Fire!' : me.torn >= 0.1 ? 'Torn sails' : me.stun >= 0.1 ? 'Crew hurt' : SHIPS[me.meta.l[SHIP]].name} ${Math.max(0, me.hp)} / ${me.stats.maxHp}`;
+  const loaded = (i) => clamp(1 - (state.reload[i] - now) / state.reloadTime[i], 0, 1);
   ['left', 'right', 'bow', 'aft', 'mine'].forEach((id, i) => {
-    const k = clamp(1 - (state.reload[i] - now) / state.reloadTime[i], 0, 1);
+    const k = loaded(i);
     if (k >= 1 && !$(id).classList.contains('ready') && state.reload[i]) sfx.loaded(i === 0 ? 1 : i === 1 ? -1 : 0);
     $(id).classList.toggle('ready', k >= 1);
     $(id).querySelector('.bar > div').style.width = `${k * 100}%`;
@@ -2017,6 +2162,20 @@ function updateHud(now) {
   $('minename').hidden = $('minecount').hidden = !kegs;
   $('minecount').textContent = kegs;
   $('oilname').hidden = !oil;
+  // Harpunen og entrehakene deler knapp, og den sier hva et trykk gjør nå.
+  const [harpoon, hooks, pots] = ['harpoon', 'hooks', 'smoke'].map((key) => hasGear(me, key));
+  document.body.classList.toggle('geared', harpoon || hooks || pots);
+  $('rope').hidden = !harpoon && !hooks;
+  $('smoke').hidden = !pots;
+  const boarding = state.ropes.get(`${me.id}/1`);
+  const prey = hooks && !boarding && loaded(6) >= 1 && me.alive ? boardPrey(me) : null;
+  const pull = boarding ? clamp((now / 1000 + state.timeOffset - INTERP - boarding.start) / (boarding.until - boarding.start), 0, 1) : prey ? 1 : loaded(harpoon ? 5 : 6);
+  $('ropename').textContent = $('ropeverb').textContent = boarding ? 'Boarding' : prey ? 'Board' : harpoon ? 'Harpoon' : 'Hooks';
+  $('rope').classList.toggle('ready', !!boarding || !!prey || (harpoon && pull >= 1));
+  $('rope').classList.toggle('prey', !!prey);
+  $('rope').querySelector('.bar > div').style.width = `${pull * 100}%`;
+  $('smoke').classList.toggle('ready', loaded(7) >= 1);
+  $('smoke').querySelector('.bar > div').style.width = `${loaded(7) * 100}%`;
   $('sails').querySelectorAll('.lv i').forEach((el, i) => el.classList.toggle('on', i < sail));
   $('sails').classList.toggle('back', sail < 0);
 
@@ -2044,7 +2203,7 @@ function guideTarget(me) {
   let best = null;
   let bestD = Infinity;
   for (const s of state.ships.values()) {
-    if (s.meta.k !== 'p' || s.id === state.myId || !s.alive || s.sinking >= 0) continue;
+    if (s.meta.k !== 'p' || s.id === state.myId || !s.alive || s.sinking >= 0 || concealed(s)) continue;
     if (s.id === follow) return s;
     const d = Math.hypot(s.x - me.x, s.z - me.z);
     if (d < bestD) {
@@ -2174,7 +2333,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
   }
   let used = 0;
   for (const s of state.ships.values()) {
-    if (!s.alive) continue;
+    if (!s.alive || concealed(s)) continue;
     const mine = s.id === state.myId;
     const player = s.meta.k === 'p';
     // Spillere er store med mørk kant; marinen og handelsskipene er små.
@@ -2349,6 +2508,8 @@ renderer.setAnimationLoop(() => {
     for (const s of state.ships.values()) updateShip(s, rt, t, dt);
 
     updateBalls(rt, t);
+    updateSmoke(rt, dt);
+    updateRopes();
 
     // Oljeflekkene brenner til tiden er ute, med flammer og svart røyk som driver med vinden.
     for (let i = state.oil.length - 1; i >= 0; i--) {

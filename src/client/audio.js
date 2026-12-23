@@ -191,6 +191,22 @@ export const sfx = {
     }
     if (mine) tone({ dur: 0.5, vol: 0.5, f0: 70, f1: 30 });
   },
+  // Harpun eller entrehaker: et smekk, tau som løper ut, og treverk som knirker når det strammes.
+  rope(x, z) {
+    if (!ready()) return;
+    const { vol, pan, delay } = place(x, z);
+    if (vol < 0.03) return;
+    tone({ at: delay, dur: 0.12, vol: 0.5 * vol, f0: 320, f1: 90, pan });
+    for (let i = 0; i < 9; i++) hiss({ at: delay + 0.05 + i * 0.045, dur: 0.03, vol: 0.2 * vol, type: 'bandpass', f0: 1900 + i * 130, q: 7, pan });
+    tone({ at: delay + 0.5, dur: 0.5, vol: 0.1 * vol, type: 'sawtooth', f0: 120, f1: 170, pan, vibrato: 14, attack: 0.1 });
+  },
+  // Røykpottene freser i gang.
+  pots(x, z) {
+    if (!ready()) return;
+    const { vol, pan, delay, top } = place(x, z);
+    if (vol < 0.03) return;
+    hiss({ at: delay, dur: 2.4, vol: 0.4 * vol, type: 'bandpass', f0: Math.min(top, 2400), f1: 500, q: 0.6, pan, wet: 0.4, attack: 0.12 });
+  },
   // Kule i sand og stein.
   thud(x, z) {
     if (!ready()) return;

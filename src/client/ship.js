@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hasTrophy } from '../story.js';
-import { cannonOffset, gunOffset, shipStats, MAX_GUNS_PER_DECK, SHIP, mulberry32, UPGRADES, CREW, onDuty } from '../shared.js';
+import { cannonOffset, gunOffset, shipStats, MAX_GUNS_PER_DECK, SHIP, mulberry32, UPGRADES, CREW, onDuty, rigged } from '../shared.js';
 
 const LEN = 16;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -713,6 +713,7 @@ const MAT = {
   gold: toon({ color: 0xffc23a, emissive: 0x3a1c00 }),
   nest: toon({ color: 0xc87a3e, side: THREE.DoubleSide }),
   rope: new THREE.LineBasicMaterial({ color: 0x2b1f38 }),
+  coil: toon({ color: 0xe0b878 }),
   glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc860).multiplyScalar(2.4) }),
   crew: toon({ color: 0xffffff, vertexColors: true }),
   silver: toon({ color: 0xd5dee6, emissive: 0x20262e, side: THREE.DoubleSide }),
@@ -736,7 +737,7 @@ function sailor(shirt, golden) {
 
 // `won` er pynten fra historien, se trophies() i src/story.js.
 // `gun`, `rig` og `wood` er typen kanoner i bredsiden, seil og skrog.
-export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, crew = []) {
+export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, crew = [], gear = []) {
   const skin = kind === 'p' ? WOODS[wood] : kind; // utseendet på skroget
   const style = STYLE[skin] || STYLE.p;
   const cut = RIGS[rig];
@@ -1154,6 +1155,28 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, 
   for (let i = 0; i < st.stern; i++) {
     guns.push(spar([0, deckAt(-6.2) + 0.55, -6.0], [0, deckAt(-6.2) + 0.7, -8.3], 0.26, 0.18, 8));
     guns.push(new THREE.BoxGeometry(0.62, 0.36, 0.9).translate(0, deckAt(-6.2) + 0.3, -6.1));
+  }
+  // Utstyret som er rigget: harpunen i baugen, røykpottene akterut, og entrehakene på kveil langs rekka.
+  const has = (key) => rigged(gear, lv[SHIP] || 0, key);
+  if (has('harpoon')) {
+    const [x, y] = [st.bow === 1 ? 1.15 : 0, deckAt(5.4) + (st.bow === 2 ? 1.35 : 1)];
+    guns.push(spar([x, deckAt(5.4), 5.4], [x, y, 5.4], 0.2, 0.16, 6), spar([x - 1.1, y + 0.1, 5.9], [x + 1.1, y + 0.1, 5.9], 0.12, 0.12, 5));
+    guns.push(spar([x, y, 4.6], [x, y + 0.35, 8], 0.13, 0.1, 6));
+    add(new THREE.ConeGeometry(0.34, 1.1, 4).rotateX(Math.PI / 2).translate(x, y + 0.4, 8.4), MAT.silver);
+  }
+  if (has('smoke')) {
+    for (const x of [-1, 0, 1]) guns.push(new THREE.CylinderGeometry(0.42, 0.3, 0.7, 8).translate(x * 1.05 * F.beam, deckAt(-6.4) + 0.45, -6.5));
+  }
+  if (has('hooks')) {
+    const coils = [];
+    for (const side of [-1, 1]) {
+      for (const z of [-0.9, 1.9]) {
+        coils.push(new THREE.TorusGeometry(0.42, 0.14, 5, 10).rotateY(Math.PI / 2).translate(side * 1.75 * F.beam, deckAt(z) + 0.85, z));
+        guns.push(spar([side * 1.75 * F.beam, deckAt(z) + 0.4, z + 0.5], [side * 1.75 * F.beam, deckAt(z) + 1.7, z + 0.5], 0.07, 0.07, 5));
+        guns.push(new THREE.TorusGeometry(0.28, 0.08, 4, 8, Math.PI).rotateZ(Math.PI).translate(side * 1.75 * F.beam, deckAt(z) + 1.75, z + 0.5));
+      }
+    }
+    add(mergeGeometries(coils), MAT.coil);
   }
   add(mergeGeometries(guns.map((g) => (g.index ? g.toNonIndexed() : g))), MAT.iron);
 

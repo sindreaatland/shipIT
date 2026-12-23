@@ -17,6 +17,10 @@ import {
   OIL_TIME,
   PARTS,
   CREW,
+  GEAR,
+  rigged,
+  hullGap,
+  canBoard,
   STEEL,
   SILK,
   OAK,
@@ -110,6 +114,26 @@ const MINE_RELOAD = 1; // sekunder mellom hver tønne
 // hele sølet tar rundt 150, som to–tre tønnetreff, men oljen tar alle som seiler i den.
 const OIL_DPS = 25; // skade per sekund for skip som ligger i flammene
 const OIL_STEP = 3; // avstand mellom flekkene i sølet
+// Harpunen: skytes rett fram, sitter fast i skipet den treffer, og vinsjes inn.
+const HARPOON_SPEED = 90;
+const HARPOON_RANGE = 60;
+const HARPOON_AIM = 0.45; // så langt til siden for baugen mannskapet klarer å sikte
+const HARPOON_DAMAGE = 8;
+const HARPOON_HOLD = 7; // sekunder før tauet ryker
+const HARPOON_RELOAD = 15;
+// Entrehakene: ligger skipene sammen til tiden er ute, er gullet ditt.
+const BOARD_TIME = 3;
+const BOARD_RELOAD = 20;
+const BOARD_CRIME = 0.3; // regnes som så mye av et skip når marinen deler ut stjerner
+const ROBBED_TIME = 60; // sekunder en spiller som er bordet, får være i fred
+const PLUNDER = { p: 0.25, m: 0.75, n: 0.75, b: 0.75, g: 0.3 }; // andelen av spillerens gull, ellers av skuddpremien
+// Røykpottene: skuta legger skyer etter seg, og ingen ser gjennom dem.
+const SMOKE_POUR = 3; // sekunder pottene ryker
+const SMOKE_TIME = 9; // sekunder hver sky blir liggende
+const SMOKE_R = 13;
+const SMOKE_STEP = 7;
+const SMOKE_RELOAD = 40;
+const LOST_TIME = 8; // sekunder et skip leter der det sist så deg
 const MEND_SAILS = 0.012; // så mye av seilene mannskapet lapper per sekund, og tre ganger så fort utenfor kamp
 const MEND_CREW = 0.03; // så mye av mannskapet som er på beina igjen per sekund
 
@@ -150,6 +174,8 @@ export class Game {
     this.bottles = new Map();
     this.mines = new Map();
     this.oil = []; // brennende flekker: { x, z, r, until, owner }
+    this.smoke = []; // røykskyer: { x, z, r, until, owner }
+    this.ropes = []; // tau mellom to skip, se tie()
     this.npcRespawns = [];
     this.events = [];
     this.nextId = 1;
@@ -268,12 +294,21 @@ export class Game {
       hp: st.maxHp,
       gold: 0,
       score: 0,
-      input: { th: 0, tu: 0, fl: false, fr: false, ff: false, fb: false, fm: false, fo: false },
+      input: { th: 0, tu: 0, fl: false, fr: false, ff: false, fb: false, fm: false, fo: false, fx: false, fs: false },
       reloadL: 0,
       reloadR: 0,
       reloadF: 0,
       reloadB: 0,
       reloadM: 0,
+      reloadP: 0, // harpunen
+      reloadH: 0, // entrehakene
+      reloadS: 0, // røykpottene
+      latchX: false,
+      latchS: false,
+      smokeUntil: 0, // pottene ryker til da
+      smokeAt: null, // der forrige sky ble sluppet
+      robbed: 0, // andelen av gullet som er tatt av noen som har bordet skipet
+      robbedUntil: 0,
       latchM: false,
       latchO: false,
       oilUntil: 0, // heller brennende olje i kjølvannet til da
@@ -412,7 +447,7 @@ export class Game {
       return sum;
     };
     const worth = killer && s.kind === 'n' ? Math.min(strength(s.lv), strength(this.navyLevels(killer))) : strength(s.lv);
-    return base.reward + 15 * Math.max(0, worth - strength(base.lv));
+    return Math.round((base.reward + 15 * Math.max(0, worth - strength(base.lv))) * (1 - s.robbed));
   }
 
   newWaypoint(s) {
@@ -458,8 +493,9 @@ export class Game {
     if (this.ships.delete(id)) this.events.push(['g', id]);
   }
 
-  // `aim` er avstanden morterne skal treffe på, og `moored` er satt når skuta ligger for anker i verftet.
-  setInput(id, th, tu, fl, fr, ff, fb, fm, fo, aim, moored) {
+  // `aim` er avstanden morterne skal treffe på, `moored` er satt når skuta ligger for anker i verftet, `fx` bruker
+  // harpunen eller entrehakene, og `fs` røykpottene.
+  setInput(id, th, tu, fl, fr, ff, fb, fm, fo, aim, moored, fx, fs) {
     const s = this.ships.get(id);
     if (!s || s.kind !== 'p') return;
     s.input.th = clamp(Number(th) || 0, -1, 1);
@@ -473,6 +509,10 @@ export class Game {
     s.input.fo = !!fo;
     s.input.moored = !!moored;
     if (fl || fr) s.aim = Number(aim) || 0;
+    s.input.fx = !!fx;
+    s.input.fs = !!fs;
+    if (fx) s.latchX = true;
+    if (fs) s.latchS = true;
     if (fm) s.latchM = true;
     if (fo) s.latchO = true;
     if (fl) s.latchL = true;
@@ -523,15 +563,17 @@ export class Game {
     this.rebuild(s, part === 'gun');
   }
 
-  // Setter spesialist `k` i arbeid, og hyrer hen først om det trengs. Er køyene fulle, går den som har vært lengst på vakt.
-  muster(id, k) {
+  // Setter spesialist `k` i arbeid, eller rigger utstyr `k` når `what` er 'gear', og betaler først om det trengs. Er det
+  // fullt, må den eller det som har vært lengst i bruk, vike.
+  muster(id, k, what = 'crew') {
     const s = this.ships.get(id);
-    if (!s || s.kind !== 'p' || s.dead || !CREW[k] || !this.inYard(s) || onDuty(s.crew, s.lv[SHIP]).includes(k)) return;
-    if (!s.crew.includes(k)) {
-      if (s.gold < CREW[k].cost) return;
-      s.gold -= CREW[k].cost;
+    const type = (what === 'gear' ? GEAR : CREW)[k];
+    if (!s || s.kind !== 'p' || s.dead || !type || !this.inYard(s) || onDuty(s[what], s.lv[SHIP]).includes(k)) return;
+    if (!s[what].includes(k)) {
+      if (s.gold < type.cost) return;
+      s.gold -= type.cost;
     }
-    s.crew = [...s.crew.filter((o) => o !== k), k];
+    s[what] = [...s[what].filter((o) => o !== k), k];
     this.rebuild(s, false);
   }
 
@@ -841,6 +883,7 @@ export class Game {
       Object.assign(m, { u: s.gun, us: s.guns.map(Number), r: s.rig, rs: s.rigs.map(Number), w: s.wood, ws: s.woods.map(Number), am: s.ammo, ld: s.load });
       m.f = s.fleet;
       m.cr = s.crew;
+      m.gr = s.gear;
       m.mt = s.mats;
       m.t = trophies(s.story);
       m.h = this.stars(s);
@@ -848,6 +891,7 @@ export class Game {
       // Hvem av dem som er på havet nå, skipet vil være alliert med.
       m.a = [...this.ships.values()].filter((o) => s.pals.has(o.uid)).map((o) => o.id);
     }
+    if (s.robbed) m.rb = 1;
     return m;
   }
 
@@ -863,6 +907,8 @@ export class Game {
       bottles: [...this.bottles.values()].map((b) => [b.id, b.x, b.z]),
       mines: [...this.mines.values()].map((m) => [m.id, m.x, m.z, m.owner]),
       oil: this.oil.map((o) => [o.x, o.z, o.r, r2(o.until - this.time)]),
+      smoke: this.smoke.map((o) => [o.x, o.z, o.r, r2(o.until - this.time), o.owner]),
+      ropes: this.ropes.map((r) => [r.from, r.to, r.board, r2(r.until - this.time)]),
       down: this.posts.flatMap((p, i) => (p.downUntil ? [i] : [])),
     };
   }
@@ -904,7 +950,16 @@ export class Game {
         s.dirty = true;
       }
       if (this.time < s.oilUntil) this.pourOil(s);
-      s.latchL = s.latchR = s.latchF = s.latchB = s.latchM = s.latchO = false;
+      s.reloadP -= dt;
+      s.reloadH -= dt;
+      s.reloadS -= dt;
+      if (!s.input.moored) {
+        if (s.input.fx || s.latchX) this.useRope(s);
+        if ((s.input.fs || s.latchS) && s.reloadS <= 0 && this.has(s, 'smoke')) this.lightSmoke(s);
+      }
+      if (this.time < s.smokeUntil) this.pourSmoke(s);
+      if (s.robbed && this.time > s.robbedUntil) Object.assign(s, { robbed: 0, dirty: true });
+      s.latchL = s.latchR = s.latchF = s.latchB = s.latchM = s.latchO = s.latchX = s.latchS = false;
       if (this.time < s.burnUntil) {
         this.damage(s, this.fitDamage(s, OIL_DPS * s.st.burn * dt, s.burnBy), s.burnBy);
         if (s.dead) continue;
@@ -923,8 +978,10 @@ export class Game {
         s.hp = Math.min(s.st.maxHp, s.hp + s.st.regen * dt);
       }
     }
+    this.updateRopes(dt);
     this.collideShips();
     this.updateBalls(dt);
+    this.smoke = this.smoke.filter((o) => o.until > this.time);
     this.updateMines();
     this.updateOil();
     this.updatePosts(dt);
@@ -1150,6 +1207,153 @@ export class Game {
     if (s.kind === 'p' && this.navyDist(s) < NAVY_HEAR) this.crime(s, 0);
   }
 
+  // ---------- harpun og entrehaker ----------
+
+  has(s, key) {
+    return s.kind === 'p' && rigged(s.gear, s.lv[SHIP], key);
+  }
+
+  // Ett trykk gjør det som er mulig: ligger et tregt skip tett ved, kastes hakene, ellers skytes harpunen.
+  useRope(s) {
+    if (this.ropes.some((r) => r.from === s.id && r.board)) return;
+    const prey = this.has(s, 'hooks') && s.reloadH <= 0 && this.boardTarget(s);
+    if (prey) this.board(s, prey);
+    else if (this.has(s, 'harpoon') && s.reloadP <= 0) this.shootHarpoon(s);
+  }
+
+  boardTarget(s) {
+    let best = null;
+    for (const o of this.ships.values()) {
+      if (o.robbed || !this.harms({ owner: s.id }, o)) continue;
+      const held = this.ropes.some((r) => !r.board && r.from === s.id && r.to === o.id);
+      if (canBoard(s, s.st, o, o.st, held) && (!best || hullGap(s, s.st, o, o.st) < hullGap(s, s.st, best, best.st))) best = o;
+    }
+    return best;
+  }
+
+  shootHarpoon(s) {
+    s.reloadP = HARPOON_RELOAD;
+    // Sikt på det nærmeste skipet foran baugen, der det er når harpunen kommer fram. Ellers rett fram.
+    let a = s.rot;
+    let near = HARPOON_RANGE + 10;
+    for (const o of this.ships.values()) {
+      const d = Math.hypot(o.x - s.x, o.z - s.z);
+      if (d >= near || !this.harms({ owner: s.id }, o)) continue;
+      const lead = d / HARPOON_SPEED;
+      const at = Math.atan2(o.x + Math.sin(o.rot) * o.speed * lead - s.x, o.z + Math.cos(o.rot) * o.speed * lead - s.z);
+      if (Math.abs(wrap(at - s.rot)) < HARPOON_AIM) [near, a] = [d, at];
+    }
+    const bow = (SHIP_HALF_LEN + 0.5) * s.st.size;
+    const b = {
+      id: this.nextId++, owner: s.id, hook: true, dmg: HARPOON_DAMAGE, kind: 0, lob: false, blast: 0, age: 0,
+      x: s.x + Math.sin(s.rot) * bow, y: CANNON_Y, z: s.z + Math.cos(s.rot) * bow, vx: Math.sin(a) * HARPOON_SPEED, vy: 6, vz: Math.cos(a) * HARPOON_SPEED,
+    };
+    this.balls.push(b);
+    this.events.push(['hp', s.id, HARPOON_RELOAD, [b.id, r1(b.x), b.y, r1(b.z), r1(b.vx), b.vy, r1(b.vz)]]);
+    if (this.navyDist(s) < NAVY_HEAR) this.crime(s, 0);
+  }
+
+  // Harpunen `b` sitter i skipet `s`. Er skipene lette nok, dras de mot hverandre til tauet ryker.
+  harpooned(s, b) {
+    this.events.push(['h', b.id, 1, r1(b.x), r1(b.y), r1(b.z), s.id, b.dmg, b.owner, 0]);
+    this.damage(s, b.dmg, b.owner);
+    const from = this.ships.get(b.owner);
+    if (s.dead || !from || from.dead) return;
+    const near = from.st.size + s.st.size;
+    this.tie(from, s, { board: 0, until: this.time + HARPOON_HOLD, len: Math.hypot(s.x - from.x, s.z - from.z), min: 7.5 * near, haul: 11, pull: 16 });
+  }
+
+  board(s, prey) {
+    s.reloadH = BOARD_RELOAD;
+    const d = Math.hypot(prey.x - s.x, prey.z - s.z);
+    this.tie(s, prey, { board: 1, until: this.time + BOARD_TIME, len: d, min: d, haul: 0, pull: 6 });
+    this.provoke(prey, s.id);
+  }
+
+  // Et tau fra `a` til `b`. `len` er lengden, som vinsjes inn med `haul` meter i sekundet til `min`, og `pull` hvor fort
+  // det kan flytte skipene.
+  tie(a, b, rope) {
+    this.ropes = this.ropes.filter((r) => r.from !== a.id || r.board !== rope.board);
+    this.ropes.push({ from: a.id, to: b.id, ...rope });
+    this.events.push(['ro', a.id, b.id, rope.board, r2(rope.until - this.time)]);
+  }
+
+  updateRopes(dt) {
+    this.ropes = this.ropes.filter((r) => {
+      const [a, b] = [this.ships.get(r.from), this.ships.get(r.to)];
+      const d = a && b ? Math.hypot(b.x - a.x, b.z - a.z) || 1 : 0;
+      const far = r.board ? () => hullGap(a, a.st, b, b.st) > 8.5 * (a.st.size + b.st.size) : () => d > HARPOON_RANGE + 25;
+      const holds = d && !a.dead && !b.dead && !this.allied(a.id, b.id) && !far();
+      if (!holds || this.time >= r.until) {
+        this.events.push(['ro-', r.from, r.board, Number(holds)]);
+        if (holds && r.board) this.plunder(a, b);
+        return false;
+      }
+      r.len = Math.max(r.min, Math.min(r.len, d) - r.haul * dt);
+      // Det tyngste skipet flytter seg minst.
+      const [ma, mb] = [a.st.size ** 3, b.st.size ** 3];
+      const move = Math.min(Math.max(0, d - r.len), r.pull * dt) / (d * (ma + mb));
+      const [dx, dz] = [b.x - a.x, b.z - a.z];
+      a.x += dx * move * mb;
+      a.z += dz * move * mb;
+      b.x -= dx * move * ma;
+      b.z -= dz * move * ma;
+      b.speed *= 1 - 0.8 * dt;
+      return true;
+    });
+  }
+
+  // Gullet bæres over. En spiller mister en del av sitt, og andre skip en del av skuddpremien, så de er verdt mindre om
+  // de senkes etterpå.
+  plunder(s, prey) {
+    const share = PLUNDER[prey.kind];
+    const player = prey.kind === 'p';
+    const sum = player ? Math.floor(prey.gold * share) : Math.round(this.bounty(prey, s) * share);
+    if (player) prey.gold -= sum;
+    Object.assign(prey, { robbed: share, robbedUntil: player ? this.time + ROBBED_TIME : Infinity, dirty: true });
+    this.events.push(['lo', s.id, prey.id, sum]);
+    if (sum) this.addGold(s, sum, player);
+    if (prey.kind !== 'b') this.crime(s, BOARD_CRIME);
+  }
+
+  // ---------- røykpotter ----------
+
+  lightSmoke(s) {
+    s.reloadS = SMOKE_RELOAD;
+    s.smokeUntil = this.time + SMOKE_POUR;
+    s.smokeAt = null;
+    this.events.push(['sp', s.id, SMOKE_RELOAD]);
+  }
+
+  pourSmoke(s) {
+    if (s.smokeAt && Math.hypot(s.x - s.smokeAt.x, s.z - s.smokeAt.z) < SMOKE_STEP) return;
+    const o = { x: r1(s.x), z: r1(s.z), r: SMOKE_R, until: this.time + SMOKE_TIME, owner: s.id };
+    s.smokeAt = o;
+    this.smoke.push(o);
+    this.events.push(['sm', o.x, o.z, o.r, SMOKE_TIME, o.owner]);
+  }
+
+  // Ligger det røyk mellom `a` og `b`, eller rundt en av dem?
+  veiled(a, b) {
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const len = dx * dx + dz * dz || 1;
+    return this.smoke.some((o) => {
+      const k = clamp(((o.x - a.x) * dx + (o.z - a.z) * dz) / len, 0, 1);
+      return Math.hypot(a.x + dx * k - o.x, a.z + dz * k - o.z) < o.r;
+    });
+  }
+
+  // Har NPC-en `s` mistet spilleren `o` av syne? Skipet den jaktet på, leter den etter en stund der det sist ble sett.
+  blind(s, o) {
+    const ai = s.ai;
+    if (this.veiled(s, o)) {
+      if (ai.target === o.id) ai.lost = { id: o.id, x: o.x, z: o.z };
+      if (ai.lost?.id === o.id) ai.lost.until = this.time + LOST_TIME;
+      return true;
+    }
+    return ai.lost?.id === o.id && this.time < ai.lost.until;
+  }
+
   // ---------- krutttønner ----------
 
   // Slippes bak hekken og blir skarp litt etter. Eieren selv kan seile over sine egne.
@@ -1185,7 +1389,7 @@ export class Game {
       let best = POST_RANGE;
       for (const s of this.ships.values()) {
         const d = Math.hypot(s.x - p.x, s.z - p.z);
-        if (s.kind === 'p' && !s.dead && d < best) [best, target] = [d, s];
+        if (s.kind === 'p' && !s.dead && d < best && !this.veiled(p, s)) [best, target] = [d, s];
       }
       if (!target) return;
       p.reload = POST_RELOAD * rand(0.8, 1.2);
@@ -1348,7 +1552,8 @@ export class Game {
         const px = dx - fx * along;
         const pz = dz - fz * along;
         if (px * px + pz * pz < 3.5 * 3.5 * size * size) {
-          if (!b.blast) this.strike(s, b, 1, b.id);
+          if (b.hook) this.harpooned(s, b);
+          else if (!b.blast) this.strike(s, b, 1, b.id);
           return true;
         }
       }
@@ -1418,7 +1623,7 @@ export class Game {
   // Stjernene slukner én etter én når spilleren holder seg i skinnet, fortest når marinen har mistet hen av syne.
   updateWanted(s, dt) {
     const earned = STARS.filter((v) => s.heat >= v).length;
-    const seen = earned > 0 && this.navyDist(s) < NAVY_LOST * s.st.sight;
+    const seen = earned > 0 && [...this.ships.values()].some((o) => o.kind === 'n' && !o.dead && Math.hypot(o.x - s.x, o.z - s.z) < NAVY_LOST * s.st.sight && !this.blind(o, s));
     if (earned && (s.cool += seen ? dt * 0.3 : dt) >= STAR_TIME) {
       s.cool = 0;
       s.heat = earned > 1 ? STARS[earned - 2] : 0;
@@ -1444,11 +1649,14 @@ export class Game {
       return;
     }
     if (s.kind !== 'b') this.crime(this.ships.get(attackerId), (Math.min(dmg, s.hp + dmg) / s.st.maxHp) * (s.kind === 'g' ? GOLD_HARM : 1));
-    if (s.ai) {
-      s.ai.aggro = attackerId;
-      s.ai.aggroUntil = this.time + GRUDGE;
-    }
+    this.provoke(s, attackerId);
     if (s.hp <= 0) this.sink(s, attackerId);
+  }
+
+  provoke(s, attackerId) {
+    if (!s.ai) return;
+    s.ai.aggro = attackerId;
+    s.ai.aggroUntil = this.time + GRUDGE;
   }
 
   sink(s, killerId) {
@@ -1511,7 +1719,7 @@ export class Game {
     s.speed = s.slip = s.yaw = 0;
     s.hp = s.st.maxHp;
     s.reloadL = s.reloadR = s.reloadF = s.reloadB = s.reloadM = 0;
-    s.burnUntil = s.oilUntil = 0;
+    s.burnUntil = s.oilUntil = s.smokeUntil = 0;
     s.torn = s.stun = s.fire = 0;
     s.aground = 0;
     s.lastHit = -100;
@@ -1595,13 +1803,15 @@ export class Game {
         let sight = 0;
         if (s.kind === 'n') sight = NAVY_REACH[this.stars(o)] * o.st.sight;
         else if (o.id === ai.prey) sight = ai.chase || FOE_SIGHT;
-        if (d >= (hostile ? Math.max(HELP_RANGE, sight) : sight)) continue;
+        if (d >= (hostile ? Math.max(HELP_RANGE, sight) : sight) || this.blind(s, o)) continue;
         if (d * (hostile ? 0.5 : 1) < best) {
           best = d * (hostile ? 0.5 : 1);
           target = o;
         }
       }
     }
+
+    ai.target = target?.id || 0;
 
     if (target) {
       // Marinen holder også fart og rekkevidde på nivå med den den slåss mot.
@@ -1645,6 +1855,9 @@ export class Game {
       // Mot en tung og treg skute holder marinen igjen like mye, så den kan seiles fra.
       const heavy = s.kind === 'n' ? Math.min(1, SHIPS[target.lv[SHIP]].speed || 1) : 1;
       th *= Math.min(1, (fit.maxSpeed * heavy) / s.st.maxSpeed);
+    } else if (this.time < ai.lost?.until) {
+      desired = Math.atan2(ai.lost.x - s.x, ai.lost.z - s.z);
+      th = 0.7;
     } else if (s.kind === 'n') {
       ai.flee = false;
       // Uten noen å jakte på eskorterer marinen et handelsskip som ingen andre passer på.

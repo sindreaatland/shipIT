@@ -83,6 +83,24 @@ export const CREW = [
 ];
 export const onDuty = (crew, ship) => crew.slice(-(SHIPS[ship] || SHIPS[0]).crew);
 
+// Utstyret: kjøpes én gang, og skuta har like mange plasser til det som køyer til mannskapet. Det som sist ble rigget,
+// er i bruk, akkurat som med mannskapet.
+export const GEAR = [
+  { key: 'harpoon', name: 'Harpoon', desc: 'Hooks a ship ahead and hauls her in', cost: 1200 },
+  { key: 'smoke', name: 'Smoke pots', desc: 'Vanish. Enemies lose sight of you', cost: 600 },
+  { key: 'hooks', name: 'Boarding hooks', desc: 'Steal gold from a slow ship beside you', cost: 1100 },
+];
+export const rigged = (gear, ship, key) => onDuty(gear, ship).some((k) => GEAR[k].key === key);
+
+// Omtrentlig avstand mellom skrogene, målt fra midten av `a` til siden av `b`. `sa` og `sb` er tallene fra shipStats.
+export function hullGap(a, sa, b, sb) {
+  const [fx, fz, half] = [Math.sin(b.rot), Math.cos(b.rot), SHIP_HALF_LEN * sb.size];
+  const along = Math.max(-half, Math.min(half, (a.x - b.x) * fx + (a.z - b.z) * fz));
+  return Math.hypot(a.x - b.x - fx * along, a.z - b.z - fz * along) - 2.9 * (sa.size + sb.size);
+}
+// Når entrehakene over fra `a` til `b`? Målet må ligge tett ved og gå sakte, eller sitte fast i harpunen (`held`).
+export const canBoard = (a, sa, b, sb, held) => hullGap(a, sa, b, sb) < 5 * (sa.size + sb.size) && (held || Math.abs(b.speed) < sb.maxSpeed * 0.5);
+
 export const LOB_MIN = 30; // nærmere enn dette kan morterne ikke skyte
 export const LOB_VY = 36;
 export const LOB_TIME = (LOB_VY + Math.sqrt(LOB_VY * LOB_VY + 2 * GRAVITY * CANNON_Y)) / GRAVITY; // sekunder i lufta
@@ -100,7 +118,7 @@ export const AMMO = [
 export const MAX_AMMO = 300; // av hver type
 export const MAX_TORN = 0.85; // så ødelagte kan seilene bli
 
-// Kanoner, seil, skrog, mannskap, materialer og kuler fra en lagring. Verdiene vaskes, og skip lagret før typene fantes får de vanlige.
+// Kanoner, seil, skrog, mannskap, utstyr, materialer og kuler fra en lagring. Verdiene vaskes, og skip lagret før typene fantes får de vanlige.
 export function savedArms(saved) {
   const parts = {};
   for (const { list, now, own } of Object.values(PARTS)) {
@@ -108,11 +126,12 @@ export function savedArms(saved) {
     const k = Math.max(0, list.findIndex((o) => o.key === saved?.[now]));
     parts[now] = parts[own][k] ? k : 0;
   }
-  const crew = [...new Set((Array.isArray(saved?.crew) ? saved.crew : []).map((key) => CREW.findIndex((o) => o.key === key)))].filter((k) => k >= 0);
+  const known = (list, had) => [...new Set((Array.isArray(had) ? had : []).map((key) => list.findIndex((o) => o.key === key)))].filter((k) => k >= 0);
+  const [crew, gear] = [known(CREW, saved?.crew), known(GEAR, saved?.gear)];
   const mats = MATERIALS.map((o) => Math.max(0, Math.floor(Number(saved?.mats?.[o.key]) || 0)));
   const ammo = AMMO.map((a, i) => (i ? Math.min(MAX_AMMO, Math.max(0, Math.floor(Number(saved?.ammo?.[a.key]) || 0))) : 0));
   const load = Math.max(0, AMMO.findIndex((a) => a.key === saved?.load));
-  return { ...parts, crew, mats, ammo, load: ammo[load] ? load : 0 };
+  return { ...parts, crew, gear, mats, ammo, load: ammo[load] ? load : 0 };
 }
 
 // Det som huskes om et skip mellom øktene. Nivåene lagres med nøkkelen til hver oppgradering, så lista kan
@@ -123,7 +142,7 @@ export const saveOf = (ship) => ({
   pals: [...ship.pals].filter((uid) => uid[0] !== '#'),
   ...Object.fromEntries(Object.values(PARTS).flatMap(({ list, now, own }) => [[own, list.filter((_, i) => i && ship[own][i]).map((o) => o.key)], [now, list[ship[now]].key]])),
   fleet: Object.fromEntries(SHIPS.map(({ key }, k) => [key, k === ship.lv[SHIP] ? ship.lv : ship.fleet[k]]).filter(([, lv]) => lv)),
-  crew: ship.crew.map((k) => CREW[k].key), mats: Object.fromEntries(MATERIALS.map((o, i) => [o.key, ship.mats[i]])),
+  crew: ship.crew.map((k) => CREW[k].key), gear: ship.gear.map((k) => GEAR[k].key), mats: Object.fromEntries(MATERIALS.map((o, i) => [o.key, ship.mats[i]])),
   ammo: Object.fromEntries(AMMO.map((a, i) => [a.key, ship.ammo[i]]).filter(([, n]) => n)), load: AMMO[ship.load].key,
 });
 export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up.key)] || 0);
@@ -131,7 +150,7 @@ export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up
 // Skutene. Den siste plassen i nivåene er nummeret på den man seiler. Hver skute har sine egne oppgraderinger,
 // som begynner på null, og de man har kjøpt, kan byttes fritt i verftet. `cls` er klassen: hver klasse starter
 // litt over der den forrige slutter, og kan oppgraderes ett nivå høyere. `hp`, `speed` og `turn` er ganget med det
-// klassen gir, `guns` er kanoner per side før noen er kjøpt, `crew` køyene til mannskapet, og `lob` ladetiden for mortere. Nye skuter legges
+// klassen gir, `guns` er kanoner per side før noen er kjøpt, `crew` køyene til mannskapet og plassene til utstyret, og `lob` ladetiden for mortere. Nye skuter legges
 // til sist, og de tre første er én fra hver klasse i rekkefølge, for det regner marinen med.
 export const SHIP = UPGRADES.length - 1;
 export const SHIPS = [

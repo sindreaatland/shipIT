@@ -320,6 +320,7 @@
   #oilname { font-style: normal; color: #ff9a4a; }
   #mine [hidden] { display: none; }
   body:not(.touch) #mine { width: auto; min-width: 78px; white-space: nowrap; }
+  body:not(.touch) #rope { width: 104px; white-space: nowrap; }
   body.touch #mine { position: relative; }
   /* Med begge deler om bord står oljen som et merke på knappen, slik antallet tønner gjør. */
   body.touch #mine.both #oilname { position: absolute; left: -5px; top: -14px; padding: 1px 5px; font-size: 15px; line-height: 1;
@@ -333,12 +334,16 @@
   /* Smalt vindu: bare antallet tønner, og en dråpe når det er olje om bord. */
   @media (max-width: 1240px) {
     body:not(.touch) #mine { min-width: 44px; }
+    body:not(.touch) #rope { width: 44px; }
     body:not(.touch) #oilname { display: inline-block; width: 9px; height: 9px; margin: 0 4px; font-size: 0; background: #ff9a4a;
       border-radius: 0 50% 50% 50%; transform: rotate(45deg); vertical-align: middle; }
     body:not(.touch) #oilname[hidden] { display: none; }
   }
   @media (max-width: 1100px) { .side { width: 104px; } }
   .side[hidden] { display: none; }
+  /* Et skip kan bordes nå */
+  #rope.prey { color: var(--gold); animation: prey 0.7s steps(2) infinite; }
+  @keyframes prey { 50% { filter: brightness(1.5); } }
   .side.ready { color: var(--text); }
   .side.ready .bar > div { background: var(--gold); }
   #sails { width: 100px; text-align: center; color: var(--muted); }
@@ -497,11 +502,18 @@
   body.touch .side .bar { width: 56px; height: 8px; margin: 3px auto 0; }
   body.touch .side.chase span { display: inline; }
   #left { grid-area: left; } #right { grid-area: right; } #bow { grid-area: bow; } #aft { grid-area: aft; } #mine { grid-area: mine; }
+  /* Utstyret har egne knapper over høyre tommel på høykant, og i hjørnene på tvers. */
+  body.touch .side.gear span { display: none; }
+  body.touch .side.gear b { font-size: 16px; }
   @media (orientation: portrait) {
     body.touch #helm { gap: 6px; }
     body.touch .side.chase { padding: 2px 0; letter-spacing: 0; }
     body.touch .side.chase b { font-size: 18px; }
     body.touch .side.chase .bar { width: 36px; }
+    body.touch .side.gear { position: absolute; right: 0; width: 76px; height: 52px; bottom: 188px; }
+    body.touch .side.gear .bar { width: 56px; }
+    body.touch #rope { bottom: 246px; }
+    body.touch.geared #talk { right: 92px; }
   }
   #steerl { grid-area: steerl; } #steerr { grid-area: steerr; } #sails { grid-area: sails; }
   body.touch #sails { display: grid; grid-template-columns: 60px 1fr 60px; gap: 8px; width: auto; }
@@ -515,8 +527,9 @@
   body.touch.loads #talk { bottom: 272px; }
   /* Telefonen på tvers: knappene i hjørnene, seil og verft i midten, kartet oppe til venstre. */
   @media (orientation: landscape) {
-    body.touch #helm { grid-template: "left . . . . . . mine right" 56px "steerl . . bow sails aft . . steerr" 60px
+    body.touch #helm { grid-template: "left rope . . . . . mine right" 56px "steerl . . bow sails aft . smoke steerr" 60px
       / 76px 76px 1fr minmax(52px, 84px) minmax(170px, 230px) minmax(52px, 84px) 1fr 76px 76px; }
+    #rope { grid-area: rope; } #smoke { grid-area: smoke; }
     body.touch #ammo { left: 172px; right: 172px; bottom: 122px; flex-wrap: nowrap; }
     body.touch #shopbtn { left: 50%; right: auto; bottom: 76px; transform: translateX(-50%); width: auto; padding: 6px 22px; }
     body.touch #wind { left: 166px; top: 8px; }
@@ -639,6 +652,8 @@
     </div>
     <div id="aft" class="side chase" hidden><b>Fire</b><span>Stern</span> <kbd>F</kbd><div class="bar"><div></div></div></div>
     <div id="mine" class="side chase" hidden><b>Drop</b><span id="minename">Keg</span> <i id="minecount"></i> <em id="oilname">Oil</em> <kbd>G</kbd><div class="bar"><div></div></div></div>
+    <div id="rope" class="side chase gear" hidden><b id="ropeverb"></b><span id="ropename"></span> <kbd>X</kbd><div class="bar"><div></div></div></div>
+    <div id="smoke" class="side chase gear" hidden><b>Smoke</b><span>Smoke</span> <kbd>C</kbd><div class="bar"><div></div></div></div>
     <div id="right" class="side"><b>Fire</b>Starboard <kbd>E</kbd><div class="bar"><div></div></div></div>
     <button id="steerl" class="pad" type="button" aria-label="Steer to port"><svg viewBox="0 0 10 10"><polygon points="8,0 8,10 1,5"/></svg></button>
     <button id="steerr" class="pad" type="button" aria-label="Steer to starboard"><svg viewBox="0 0 10 10"><polygon points="2,0 2,10 9,5"/></svg></button>
@@ -669,6 +684,8 @@
     <span>Sails</span><span>Raise and lower the sails. Lower once more to go astern</span>
     <span>Fire</span><span>Broadside to the side the button is on. With mortars, hold to aim</span>
     <span>Drop</span><span>Powder keg astern. Hold to pour burning oil</span>
+    <span>Harpoon, Board</span><span>Hook a ship ahead and haul her in. Beside a slow ship the button throws boarding hooks: stay close for three seconds to steal her gold</span>
+    <span>Smoke</span><span>Hide behind smoke. The navy loses sight of you for a while</span>
     <span>Shipyard</span><span>Sail close to an island, and the button appears. Rebuild your ship, hire a crew and test her guns there</span>
     <span>Bottles</span><span>Sail over a message in a bottle for a quest</span>
     <span>Rocks</span><span>Rocks and beaches tear the hull. Slow down near land, and back off if you run aground</span>
@@ -684,6 +701,8 @@
     <span><kbd>Space</kbd></span><span>Fire both sides</span>
     <span><kbd>R</kbd> <kbd>F</kbd></span><span>Chase guns ahead and astern (from 4 and 7 cannons per side)</span>
     <span><kbd>G</kbd></span><span>Drop a powder keg astern. Hold to pour burning oil (sold in the shipyard)</span>
+    <span><kbd>X</kbd></span><span>Harpoon a ship ahead and haul her in. Beside a slow ship it throws boarding hooks: stay close for three seconds to steal her gold</span>
+    <span><kbd>C</kbd></span><span>Smoke pots. The navy loses sight of you for a while</span>
     <span><kbd>1</kbd>–<kbd>5</kbd></span><span>Choose your shot: round, chain, fire, grape or shell</span>
     <span><kbd>B</kbd></span><span>Open the shipyard when you are close to an island. Rebuild your ship, hire a crew and test her guns there</span>
     <span>Rocks</span><span>Rocks and beaches tear the hull. Slow down near land, and back off if you run aground</span>

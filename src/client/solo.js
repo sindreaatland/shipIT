@@ -49,11 +49,11 @@ export function createSolo(name, deliver, resync) {
     },
     send(data) {
       const m = JSON.parse(data);
-      if (m.t === 'in') game.setInput(me.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo, m.d, m.y);
+      if (m.t === 'in') game.setInput(me.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo, m.d, m.y, m.fx, m.fs);
       else if (m.t === 'buy') game.buy(me.id, m.k | 0);
       else if (m.t === 'equip') game.equip(me.id, m.p, m.k | 0);
       else if (m.t === 'sail') game.sail(me.id, m.k | 0);
-      else if (m.t === 'crew') game.muster(me.id, m.k | 0);
+      else if (m.t === 'crew' || m.t === 'gear') game.muster(me.id, m.k | 0, m.t);
       else if (m.t === 'pack') game.buyAmmo(me.id, m.k | 0);
       else if (m.t === 'load') game.loadAmmo(me.id, m.k | 0);
       else if (m.t === 'skip') game.dropTask(me.id);

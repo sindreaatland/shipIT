@@ -81,14 +81,14 @@ export class GameRoom extends DurableObject {
         this.timer = setInterval(() => this.tick(), TICK_MS);
       }
     } else if (c.id && m.t === 'in') {
-      this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo, m.d, m.y);
+      this.game.setInput(c.id, m.th, m.tu, m.fl, m.fr, m.ff, m.fb, m.fm, m.fo, m.d, m.y, m.fx, m.fs);
     } else if (c.id && m.t === 'buy') {
       this.game.buy(c.id, m.k | 0);
       this.save(c);
-    } else if (c.id && (m.t === 'equip' || m.t === 'pack' || m.t === 'sail' || m.t === 'crew')) {
+    } else if (c.id && (m.t === 'equip' || m.t === 'pack' || m.t === 'sail' || m.t === 'crew' || m.t === 'gear')) {
       if (m.t === 'equip') this.game.equip(c.id, m.p, m.k | 0);
       else if (m.t === 'sail') this.game.sail(c.id, m.k | 0);
-      else if (m.t === 'crew') this.game.muster(c.id, m.k | 0);
+      else if (m.t === 'crew' || m.t === 'gear') this.game.muster(c.id, m.k | 0, m.t);
       else this.game.buyAmmo(c.id, m.k | 0);
       this.save(c);
     } else if (c.id && m.t === 'load') {

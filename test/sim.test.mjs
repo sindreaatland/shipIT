@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
 import { STORY, CAST, ENDINGS, savedStory, storyStep, trophies } from '../src/story.js';
-import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
+import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, GEAR, canBoard, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -508,7 +508,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   const save = JSON.parse(JSON.stringify(saveOf(a)));
   const back = openShop().addPlayer('A', { ...save, lv: savedLevels(save.keys, save.lv) });
   assert.deepEqual([back.gun, back.ammo, back.load, back.guns, back.st], [a.gun, a.ammo, a.load, a.guns, a.st]);
-  const none = { guns: [true, false, false, false, false], gun: 0, rigs: [true, false, false, false, false], rig: 0, woods: [true, false, false, false], wood: 0, crew: [], mats: [0, 0, 0], ammo: [0, 0, 0, 0, 0], load: 0 };
+  const none = { guns: [true, false, false, false, false], gun: 0, rigs: [true, false, false, false, false], rig: 0, woods: [true, false, false, false], wood: 0, crew: [], gear: [], mats: [0, 0, 0], ammo: [0, 0, 0, 0, 0], load: 0 };
   assert.deepEqual(savedArms(), none);
   assert.deepEqual(savedArms({ guns: 'mortar', gun: 'mortar', ammo: { chain: -4, fire: 'x' }, load: 'fire' }), none);
   assert.equal(savedArms({ ammo: { shell: 1e9 } }).ammo[SHELL], MAX_AMMO);
@@ -1606,6 +1606,148 @@ for (let i = 0; i < STORY.length; i++) {
   for (const c of g.coins.values()) Object.assign(c, { x: a.x, z: a.z });
   g.collectCoins();
   assert.ok(Math.abs(a.gold - 1060) <= 8, `${a.gold}: ingen tjener på å synke`);
+}
+
+// Utstyret kjøpes og rigges som mannskapet: én plass i korvetten, tre i galeonen.
+const [HARPOON, SMOKE, HOOKS] = ['harpoon', 'smoke', 'hooks'].map((key) => GEAR.findIndex((o) => o.key === key));
+{
+  const g = openShop();
+  const a = g.addPlayer('A');
+  g.muster(a.id, SMOKE, 'gear');
+  assert.deepEqual(a.gear, [], 'ikke uten gull');
+  a.gold = 1e5;
+  for (const k of [HARPOON, SMOKE, HOOKS, HOOKS, 99, NaN]) g.muster(a.id, k, 'gear');
+  assert.equal(a.gold, 1e5 - 1200 - 600 - 1100);
+  assert.deepEqual([a.gear, a.crew], [[HARPOON, SMOKE, HOOKS], []]);
+  assert.deepEqual([HARPOON, SMOKE, HOOKS].map((k) => g.has(a, GEAR[k].key)), [false, false, true]);
+  g.sail(a.id, 2);
+  assert.ok(g.has(a, 'harpoon') && g.has(a, 'smoke') && g.has(a, 'hooks'));
+  assert.deepEqual(savedArms(JSON.parse(JSON.stringify(saveOf(a)))).gear, a.gear);
+  assert.deepEqual(savedArms({ gear: ['smoke', 'gunner', 'smoke', 3] }).gear, [SMOKE]);
+}
+
+// Et tomt hav med en galeon som har alt utstyret, og et skip til.
+const geared = (kind) => {
+  const g = new Game();
+  g.islands.length = g.npcRespawns.length = g.posts.length = g.loot.length = 0;
+  for (const list of [g.ships, g.coins, g.barrels, g.bottles]) list.clear();
+  g.spawnTimer = g.refitTimer = -1e9;
+  const a = g.addPlayer('A', { lv: UPGRADES.map((_, i) => (i === SHIP ? 2 : 0)), gear: GEAR.map((o) => o.key) });
+  const b = kind === 'p' ? g.addPlayer('B') : g.spawnNpc(kind);
+  for (const s of [a, b]) Object.assign(s, { missionAt: 1e9, speed: 0, rot: 0 });
+  Object.assign(a, { x: 0, z: 0 });
+  const press = (fx, fs) => {
+    g.setInput(a.id, 0, 0, false, false, false, false, false, false, 0, false, fx, fs);
+    g.setInput(a.id, 0, 0, false, false);
+  };
+  return { g, a, b, press, dist: () => Math.hypot(a.x - b.x, a.z - b.z) };
+};
+
+// Harpunen treffer skipet foran baugen, også litt til siden, og drar det inntil. Det lette skipet flytter seg mest.
+{
+  const { g, a, b, press, dist } = geared('p');
+  Object.assign(b, { x: 14, z: 45, rot: Math.PI / 2 });
+  press(true);
+  const events = run(g, 2);
+  assert.ok(events.some((e) => e[0] === 'hp' && e[1] === a.id) && events.some((e) => e[0] === 'ro' && e[1] === a.id && e[2] === b.id && e[3] === 0));
+  assert.ok(b.hp < b.st.maxHp);
+  const before = dist();
+  assert.equal(g.initMessage(b.id).ropes.length, 1);
+  b.input.th = 1; // full seilføring hjelper ikke
+  run(g, 3);
+  assert.ok(dist() < before - 12 && dist() < 24, `${before} til ${dist()} m`);
+  assert.ok(Math.hypot(b.x - 14, b.z - 45) > Math.hypot(a.x, a.z), 'korvetten dras lengst');
+  assert.ok(run(g, 4).some((e) => e[0] === 'ro-' && e[1] === a.id), 'tauet ryker til slutt');
+  assert.equal(g.ropes.length, 0);
+  press(true);
+  assert.ok(!run(g, 1).some((e) => e[0] === 'hp'), 'harpunen må lades');
+}
+{
+  // Ingen foran, eller en alliert: harpunen går i sjøen.
+  const { g, a, b, press } = geared('p');
+  Object.assign(b, { x: 0, z: 40 });
+  a.pals.add(b.uid);
+  b.pals.add(a.uid);
+  press(true);
+  run(g, 3);
+  assert.deepEqual([g.ropes.length, b.hp, g.balls.length], [0, b.st.maxHp, 0]);
+  // Uten utstyr skjer ingenting.
+  a.gear = [];
+  a.reloadP = a.reloadS = 0;
+  press(true, true);
+  const events = run(g, 1);
+  assert.ok(!events.some((e) => ['hp', 'sp', 'sm'].includes(e[0])));
+}
+
+// Entrehakene tar en del av gullet til en spiller som ligger stille ved siden av, og så får hen være i fred en stund.
+{
+  const { g, a, b, press } = geared('p');
+  Object.assign(b, { x: 13, z: 0, gold: 1000 });
+  press(true);
+  const events = run(g, 3.2);
+  assert.ok(events.some((e) => e[0] === 'ro' && e[3] === 1) && events.some((e) => e[0] === 'lo' && e[1] === a.id && e[2] === b.id && e[3] === 250));
+  assert.deepEqual([a.gold, b.gold, b.hp], [250, 750, b.st.maxHp]);
+  assert.equal(g.stars(a), 1, 'marinen liker det ikke');
+  assert.equal(g.meta(b).rb, 1);
+  a.reloadH = 0;
+  a.reloadP = 99;
+  press(true);
+  run(g, 4);
+  assert.equal(b.gold, 750, 'kan ikke bordes igjen med en gang');
+  run(g, 60);
+  assert.equal(g.meta(b).rb, undefined);
+}
+{
+  // Seiler målet sin vei, ryker hakene. I fart kan det ikke bordes i det hele tatt, med mindre harpunen holder det.
+  const { g, a, b, press } = geared('p');
+  Object.assign(b, { x: 13, z: 0, gold: 1000 });
+  press(true);
+  run(g, 1);
+  Object.assign(b, { x: 60 });
+  const events = run(g, 3);
+  assert.ok(events.some((e) => e[0] === 'ro-' && e[2] === 1) && !events.some((e) => e[0] === 'lo'));
+  assert.equal(b.gold, 1000);
+  const [near, fast] = [{ x: 13, z: 0, rot: 0, speed: 0 }, { x: 13, z: 0, rot: 0, speed: 14 }];
+  const at = { x: 0, z: 0, rot: 0 };
+  assert.deepEqual([canBoard(at, a.st, near, b.st), canBoard(at, a.st, fast, b.st), canBoard(at, a.st, fast, b.st, true), canBoard(at, a.st, { ...near, x: 30 }, b.st)], [true, false, true, false]);
+}
+{
+  // Et handelsskip gir tre firedeler av premien når det bordes, og resten om det senkes etterpå.
+  const { g, a, b, press } = geared('m');
+  g.think = () => {};
+  Object.assign(b, { x: 13, z: 0 });
+  const worth = g.bounty(b, a);
+  press(true);
+  run(g, 3.2);
+  assert.equal(a.gold, Math.round(worth * 0.75));
+  assert.equal(b.ai.aggro, a.id);
+  assert.equal(g.bounty(b, a), Math.round(worth * 0.25));
+  assert.equal(g.boardTarget(a), null, 'bare én gang');
+}
+
+// Røyken skjuler skuta: marinen mister den av syne, leter en stund, og finner den igjen om den blir liggende.
+{
+  const { g, a, b, press } = geared('n');
+  Object.assign(a, { heat: 2 });
+  Object.assign(b, { x: 100, z: 0 });
+  run(g, 0.2);
+  assert.equal(b.ai.target, a.id);
+  assert.equal(a.hidden, false);
+  press(false, true);
+  const events = run(g, 1);
+  assert.ok(events.some((e) => e[0] === 'sp' && e[1] === a.id) && events.some((e) => e[0] === 'sm'));
+  assert.deepEqual([b.ai.target, a.hidden], [0, true]);
+  assert.equal(g.initMessage(a.id).smoke.length, g.smoke.length);
+  Object.assign(b, { x: 100, z: 0, speed: 0 });
+  run(g, 9);
+  assert.equal(g.smoke.length, 0);
+  assert.equal(b.ai.target, 0, 'leter fortsatt etter at røyken har lettet');
+  Object.assign(b, { x: 100, z: 0, speed: 0 });
+  run(g, 9);
+  assert.equal(b.ai.target, a.id);
+  // Røyk som ligger mellom dem, holder også, men ikke røyk ved siden av.
+  g.smoke = [{ x: 50, z: 5, r: 13, until: 1e9, owner: a.id }];
+  assert.ok(g.veiled({ x: 0, z: 0 }, { x: 100, z: 0 }) && !g.veiled({ x: 0, z: 30 }, { x: 100, z: 30 }));
 }
 
 console.log('ok');

@@ -198,6 +198,12 @@ export class Particles {
     this.spawn(x + rand(-1, 1), y, z + rand(-1, 1), wx + rand(-1, 1), rand(5, 9), wz + rand(-1, 1), rand(2.6, 4.2), 1.6, rand(6, 10), g, g, g, dark ? 1 : 0.85, 0, -0.5, 0.35);
   }
 
+  // Én dott av teppet fra røykpottene: mørk nede ved vannet og lys på toppen. `thin` er røyk man skal se gjennom.
+  veil(x, y, z, wx, wz, thin) {
+    const g = 0.15 + 0.017 * y + rand(-0.03, 0.03);
+    this.spawn(x, y, z, wx * 0.25 + rand(-0.8, 0.8), rand(0.3, 1.6), wz * 0.25 + rand(-0.8, 0.8), rand(1.8, 3), rand(4, 7), rand(10, 14), g, g, g * 1.12, thin ? 0.32 : 2.2, 0, -0.1, 0.2);
+  }
+
   fire(x, y, z) {
     this.spawn(x + rand(-0.7, 0.7), y, z + rand(-0.7, 0.7), rand(-0.6, 0.6), rand(4, 9), rand(-0.6, 0.6), rand(0.3, 0.6), rand(2.0, 3.0), 0.5, 3.2, rand(1.0, 1.9), 0.25, 1, 1);
   }
