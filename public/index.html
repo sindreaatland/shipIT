@@ -64,6 +64,11 @@
   #help { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10; width: min(520px, calc(100% - 16px));
     max-height: calc(100% - 16px); overflow: auto; padding: 0 20px 16px; background: #0c2136; touch-action: pan-y; }
   #help header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 0 8px; background: #0c2136; }
+  #cheats { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); z-index: 11; width: min(440px, calc(100% - 16px)); padding: 10px 12px; font-size: 18px; }
+  #cheats[hidden] { display: none; }
+  #cheats p { margin: 0 0 3px; color: var(--muted); overflow-wrap: anywhere; }
+  #cheats label { display: flex; gap: 8px; color: var(--gold); }
+  #cheat { flex: 1; min-width: 0; padding: 0; font: inherit; color: var(--text); background: none; border: 0; outline: 0; }
   #help h2 { margin: 0; font-size: 30px; font-weight: 400; color: var(--gold); }
   #help .keys { margin-top: 4px; }
   #help .tip { margin: 14px 0 0; padding-top: 10px; border-top: 2px solid var(--edge); color: var(--muted); }
@@ -675,6 +680,11 @@
     <div id="status"></div>
     <button id="howto" class="link" type="button">How to play</button>
   </form>
+</div>
+
+<div id="cheats" class="panel" hidden>
+  <div id="cheatlog"><p>gold [amount], mats [amount]</p></div>
+  <label>&gt;<input id="cheat" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Cheat code"></label>
 </div>
 
 <div id="help" class="panel" hidden>

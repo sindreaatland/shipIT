@@ -12,6 +12,7 @@ const TAKEN = 4001; // lukkekode: samme spiller koblet til fra et annet sted
 export class GameRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.cheats = env.CHEATS === '1'; // settes bare av `npm run dev`, aldri på Cloudflare
     this.game = null;
     this.clients = new Set();
     this.timer = null;
@@ -75,7 +76,7 @@ export class GameRoom extends DurableObject {
       c.id = ship.id;
       c.key = key;
       c.saved = JSON.stringify(saveOf(ship)); // et helt nytt skip lagres først når det har noe å huske
-      c.ws.send(JSON.stringify(this.game.initMessage(c.id)));
+      c.ws.send(JSON.stringify({ ...this.game.initMessage(c.id), cheats: this.cheats }));
       if (!this.timer) {
         this.last = Date.now();
         this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -99,6 +100,9 @@ export class GameRoom extends DurableObject {
       if (m.t === 'ally') this.game.setAlly(c.id, m.o, !!m.on);
       else this.game.giveGold(c.id, m.o, m.g);
       for (const o of this.clients) this.save(o); // gjelder to spillere, og begge skal huske det
+    } else if (c.id && m.t === 'cheat' && this.cheats) {
+      c.ws.send(JSON.stringify({ t: 'cheat', text: this.game.cheat(c.id, m.c) }));
+      this.save(c);
     } else if (c.id && m.t === 'pick') {
       this.game.choose(c.id, m.o | 0);
       this.save(c);

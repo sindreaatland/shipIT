@@ -45,7 +45,7 @@ export function createSolo(name, deliver, resync) {
   return {
     readyState: 1,
     start() {
-      deliver(game.initMessage(me.id));
+      deliver({ ...game.initMessage(me.id), cheats: true });
     },
     send(data) {
       const m = JSON.parse(data);
@@ -58,6 +58,7 @@ export function createSolo(name, deliver, resync) {
       else if (m.t === 'load') game.loadAmmo(me.id, m.k | 0);
       else if (m.t === 'skip') game.dropTask(me.id);
       else if (m.t === 'pick') game.choose(me.id, m.o | 0);
+      else if (m.t === 'cheat') deliver({ t: 'cheat', text: game.cheat(me.id, m.c) });
     },
     // Kalles hvert bilde: kjører simuleringen i faste steg fram til nå.
     update(now) {

@@ -1750,4 +1750,18 @@ const geared = (kind) => {
   assert.ok(g.veiled({ x: 0, z: 0 }, { x: 100, z: 0 }) && !g.veiled({ x: 0, z: 30 }, { x: 100, z: 30 }));
 }
 
+// Juksekodene gir gull og materialer, men ingen skatt på topplista, og tåler tull.
+{
+  const g = new Game();
+  const a = g.addPlayer('A');
+  const [gold, score] = [a.gold, a.score];
+  assert.equal(g.cheat(a.id, ' GOLD 5000 '), '+5000 gold');
+  g.cheat(a.id, 'gold');
+  g.cheat(a.id, 'mats 20');
+  assert.deepEqual([a.gold - gold, a.score, a.mats], [15000, score, [20, 20, 20]]);
+  for (const line of ['gold -5', 'gold 1e9', 'gold x', 'mats 0', 'constructor', '', undefined, {}]) g.cheat(a.id, line);
+  assert.deepEqual([a.gold - gold, a.mats], [15000, [20, 20, 20]]);
+  assert.equal(g.cheat(999, 'gold'), '');
+}
+
 console.log('ok');

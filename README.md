@@ -24,6 +24,17 @@ npm run dev
 
 Åpne http://localhost:8787. Åpne flere faner for å teste flerspiller. `?room=navn` gir et eget rom.
 
+### Juksekoder
+
+Tasten til venstre for 1 åpner en terminal der du kan skrive koder for å prøve ulike oppsett. Den virker når du spiller
+alene, og i flerspiller på en server startet med `npm run dev`. Flagget `CHEATS` slår den på, og `npm run deploy` setter det
+ikke. Det du får, lagres med skipet.
+
+| Kode | Virkning |
+| --- | --- |
+| `gold 5000` | Gull (10 000 uten tall) |
+| `mats 20` | Så mange av hvert materiale (50 uten tall) |
+
 ## Publisere til Cloudflare
 
 ```bash
