@@ -42,6 +42,10 @@ npx wrangler login
 npm run deploy
 ```
 
+Spillet ligger på https://half-to-the-sea.grensesnitt-games.workers.dev. Den gamle adressen,
+https://ship-it.grensesnitt-games.workers.dev, sender videre dit. Den er en egen liten Worker i `redirect/`, og publiseres
+bare om den endres: `npx wrangler deploy --config redirect/wrangler.jsonc`.
+
 ## Styring
 
 | Tast | Handling |

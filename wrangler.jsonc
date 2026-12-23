@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ship-it",
+  "name": "half-to-the-sea",
   "main": "src/server/index.js",
   "compatibility_date": "2025-09-01",
   // Klienten bygges med esbuild til public/game.js før dev og deploy.
