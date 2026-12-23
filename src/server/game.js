@@ -146,6 +146,7 @@ const wrap = (a) => {
 };
 const r1 = (v) => Math.round(v * 10) / 10;
 const r2 = (v) => Math.round(v * 100) / 100;
+const r3 = (v) => Math.round(v * 1000) / 1000;
 
 // Skroget i kollisjoner: tre sirkler (akter, midt, baug) med denne avstanden og radiusen.
 const HULL_STEP = 4.2;
@@ -1000,7 +1001,8 @@ export class Game {
   snapshot() {
     const s = [];
     for (const o of this.ships.values()) {
-      if (!o.dead) s.push([o.id, r1(o.x), r1(o.z), r2(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground, this.time < o.burnUntil || o.fire > 0 ? 1 : 0, r2(o.input.th), r1(o.torn), r1(o.stun)]);
+      // Kameraet følger skipet, så grovere tall enn dette synes som rykk i hele bildet.
+      if (!o.dead) s.push([o.id, r2(o.x), r2(o.z), r3(o.rot), r1(o.speed), Math.ceil(o.hp), o.aground, this.time < o.burnUntil || o.fire > 0 ? 1 : 0, r2(o.input.th), r1(o.torn), r1(o.stun)]);
     }
     const msg = { t: 's', time: Math.round(this.time * 1000) / 1000, w: r2(this.wind), s, e: this.events };
     this.events = [];

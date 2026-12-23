@@ -233,6 +233,7 @@ let mapPinned = false; // det store kartet holdes åpent etter et trykk på mini
 let touch = matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', touch);
 let lastInput = '';
+let clock = 0; // det timeOffset skal gli mot
 const offsets = []; // anslag på serverklokka fra de siste pakkene
 let drop = ''; // det som slippes bak skipet akkurat nå: 'keg' eller 'oil'
 let dropTimer = 0;
@@ -1357,7 +1358,7 @@ function onMessage(msg) {
     $('status').textContent = 'The sea is full right now. Try again in a moment.';
   } else if (msg.t === 'init') {
     state.myId = msg.id;
-    state.timeOffset = msg.time - now;
+    state.timeOffset = clock = msg.time - now;
     state.wind = state.windTarget = msg.wind;
     for (const m of msg.ships) setMeta(m);
     for (const c of msg.coins) addCoin(...c);
@@ -1377,14 +1378,14 @@ function onMessage(msg) {
     $('hud').hidden = false;
     updateShop();
   } else if (__CHEATS__ && msg.t === 'cheat') {
-    cheatLine(msg.text);
+    cheats.print(msg.text);
   } else if (msg.t === 's') {
-    // Den minst forsinkede pakken de siste to sekundene gir det beste anslaget på serverklokka. Sakker den
-    // etter, senkes anslaget litt om gangen, så skipene aldri går bakover.
+    // Den minst forsinkede pakken de siste to sekundene gir det beste anslaget på serverklokka. Klokka stilles
+    // litt i hvert bilde (se tegneløkken), så skipene ikke rykker når anslaget endrer seg.
     offsets.push(msg.time - now);
     if (offsets.length > 40) offsets.shift();
-    const off = Math.max(...offsets);
-    state.timeOffset = state.timeOffset === null || off > state.timeOffset ? off : Math.max(off, state.timeOffset - 0.03);
+    clock = Math.max(...offsets);
+    if (state.timeOffset === null || Math.abs(clock - state.timeOffset) > 0.25) state.timeOffset = clock;
     state.windTarget = msg.w;
     const seen = new Set();
     for (const [id, x, z, rot, speed, hp, aground, burning, th, torn, stun] of msg.s) {
@@ -1470,7 +1471,10 @@ async function reconnect(code) {
 // Alene: verdenen simuleres her i nettleseren, og skipet lagres mellom øktene.
 function playSolo(name) {
   document.body.classList.add('solo');
-  ws = solo = createSolo(cleanName(name), onMessage, () => (state.timeOffset = null));
+  ws = solo = createSolo(cleanName(name), onMessage, () => {
+    offsets.length = 0;
+    state.timeOffset = null;
+  });
   solo.start();
 }
 
@@ -1581,11 +1585,49 @@ function loadAmmo(k) {
 }
 
 // `__CHEATS__` settes når klienten bygges. Er den av, blir ingenting av dette med.
-const cheatLine = __CHEATS__ && createCheats(() => state.joined, (c) => order({ t: 'cheat', c }));
+const cheats = __CHEATS__ && createCheats(() => state.joined && $('menu').hidden, (c) => order({ t: 'cheat', c }));
+
+// Menyen på Esc. Alene står spillet stille så lenge den er åpen. I flerspiller går havet videre.
+let pausedAt = 0; // når spillet ble satt på pause, 0 når det går
+function openMenu(open) {
+  if (open !== $('menu').hidden) return;
+  $('menu').hidden = !open;
+  const now = performance.now();
+  if (open) {
+    $('menutitle').textContent = solo ? 'Paused' : 'Menu';
+    $('menunote').hidden = !!solo;
+    if (solo) pausedAt = now;
+    $('resume').focus();
+  } else {
+    document.activeElement.blur();
+    // Kanonene lades ikke mens spillet står.
+    if (pausedAt) for (const i in state.reload) state.reload[i] += now - pausedAt;
+    if (pausedAt) state.deadUntil += now - pausedAt;
+    pausedAt = 0;
+  }
+}
+$('resume').addEventListener('click', () => openMenu(false));
+$('menuhelp').addEventListener('click', () => openHelp(true));
+$('quit').addEventListener('click', () => location.reload()); // skipet er alt lagret, og startsiden kommer opp på nytt
+if (__CHEATS__) {
+  const b = $('menuhelp').cloneNode();
+  b.id = 'menucheats';
+  b.textContent = 'Terminal';
+  b.addEventListener('click', () => {
+    openMenu(false);
+    cheats.open(true);
+  });
+  $('quit').before(b);
+}
 
 addEventListener('keydown', (e) => {
   if (state.joined && !yardOpen && e.code === 'Tab') e.preventDefault(); // Tab holder det store kartet åpent i stedet for å flytte fokus
   if (!state.joined || e.repeat || e.metaKey || e.ctrlKey) return;
+  if (!$('menu').hidden) {
+    // Hjelpen kan ligge oppå menyen, og da lukkes den først.
+    if (e.code === 'Escape' && $('help').hidden) openMenu(false);
+    return;
+  }
   if (yardOpen) {
     // Knappene i verftet brukes med tastaturet som vanlig, så her gjelder bare noen få taster.
     if (e.code === 'KeyB' || (e.code === 'Escape' && $('help').hidden)) range ? stopTest() : closeYard();
@@ -1605,7 +1647,9 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyJ') $('talk').hidden ? openTalk() : skipTalk();
   else if (PICK_KEYS.includes(e.code)) pick(PICK_KEYS.indexOf(e.code));
   else if (e.code === 'Escape') {
-    openCrew(false);
+    // Det som ligger åpent, lukkes først.
+    if (!$('crew').hidden) openCrew(false);
+    else if ($('help').hidden) openMenu(true);
   }
   else if (e.code === 'KeyB') openYard();
   else if (/^Digit[1-5]$/.test(e.code)) loadAmmo(e.code[5] - 1);
@@ -2494,17 +2538,23 @@ function updateTitle(t, dt, nowMs) {
   cam.pitch = 0.17;
 }
 let last = performance.now();
+let shownTime = 0; // tidspunktet på serverklokka som vises nå
 let mapTimer = 0;
 
-renderer.setAnimationLoop(() => {
-  const nowMs = performance.now();
-  const dt = Math.min(0.1, (nowMs - last) / 1000);
+// Tidspunktet nettleseren gir for bildet, er jevnere enn klokka i det koden kjører.
+renderer.setAnimationLoop((nowMs) => {
+  const dt = clamp((nowMs - last) / 1000, 0, 0.1);
   last = nowMs;
   const t = nowMs / 1000;
 
-  if (solo) solo.update(t);
+  if (solo && !pausedAt) solo.update(t);
   if (state.joined) {
-    const rt = t + state.timeOffset - INTERP;
+    if (pausedAt) state.timeOffset = shownTime + INTERP - t; // tiden på havet står
+    else {
+      state.timeOffset += (clock - state.timeOffset) * (1 - Math.exp(-dt * 2));
+      shownTime = t + state.timeOffset - INTERP;
+    }
+    const rt = shownTime;
 
     // Hendelser spilles av når visningstiden når dem, så røyk og treff stemmer med skipene.
     playEvents(rt);

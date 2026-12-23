@@ -121,6 +121,7 @@ export function createPixelView(renderer) {
     minFilter: THREE.NearestFilter,
     magFilter: THREE.NearestFilter,
     depthTexture,
+    samples: 4, // tau, master og palmer smalere enn en piksel blinker ellers når kameraet flytter seg
   });
   const material = new THREE.ShaderMaterial({
     uniforms: {

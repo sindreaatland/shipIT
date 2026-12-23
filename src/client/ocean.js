@@ -101,6 +101,12 @@ float vnoise(vec2 p) {
              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+// Støy der mønsteret vokser med lod, med myk overgang mellom størrelsene.
+float farNoise(vec2 p, vec2 drift, float lod) {
+  float l = floor(lod);
+  return mix(vnoise(p * exp2(-l) + drift), vnoise(p * exp2(-l - 1.0) + drift), lod - l);
+}
+
 void main() {
   vec3 toCam = cameraPosition - vWorld;
   float dist = length(toCam);
@@ -108,6 +114,10 @@ void main() {
   float hd = length(vBase - cameraPosition.xz);
   ivec2 px = ivec2(mod(gl_FragCoord.xy, 4.0));
   float dith = (BAYER[px.y * 4 + px.x] + 0.5) / 16.0;
+  // Hvor mange meter vann én piksel dekker. Mønster som er finere enn det, blinker i fart, så mønstrene på
+  // vannet blir dobbelt så store hver gang avstanden krever det.
+  vec2 fw = fwidth(vBase);
+  float lod = max(0.0, log2(max(fw.x, fw.y) / 0.4));
 
   // Analytisk normal fra bølgesummen, per piksel.
   vec3 n = vec3(0.0, 1.0, 0.0);
@@ -149,7 +159,7 @@ void main() {
   // Lysheten velger tone: bølgetopper og sider som vender mot sola er lyse, daler og skyggesider mørke.
   // Små krusninger tegnes som korte streker på tvers av vinden.
   float near = 1.0 - smoothstep(120.0, 420.0, hd);
-  float ripple = vnoise(vec2(vBase.x * 0.26 + vBase.y * 0.1, vBase.y * 1.15 - vBase.x * 0.3) + uTime * vec2(0.5, 0.3));
+  float ripple = farNoise(vec2(vBase.x * 0.26 + vBase.y * 0.1, vBase.y * 1.15 - vBase.x * 0.3), uTime * vec2(0.5, 0.3), lod);
   float lit = dot(n.xz, normalize(uSunDir.xz));
   float fres = pow(1.0 - max(dot(n, V), 0.0), 3.0);
   float v = 0.34 + h * 0.13 + lit * 0.7 + (area - 0.5) * 0.3 + fres * 0.3
@@ -160,7 +170,7 @@ void main() {
   v += isShallow * (shallow * 0.36 - 0.1 - step(0.63, reef) * 0.3);
   v = clamp(v, 0.0, 0.999) * float(NT - 1);
   float base = floor(v);
-  int tone = int(base) + (clamp((v - base - 0.5) * 2.4 + 0.5, 0.0, 1.0) > dith ? 1 : 0);
+  int tone = int(base) + (clamp((v - base - 0.5) * 5.0 + 0.5, 0.0, 1.0) > dith ? 1 : 0);
   vec3 col = isShallow > 0.5 ? uShallow[tone] : uTones[tone];
 
   // Solglimt: enkeltpiksler som blinker i solgata.
@@ -171,7 +181,7 @@ void main() {
   // Skum på bølgetoppene og langs strendene, med hard kant.
   float fn = vnoise(vBase * 0.45 + uTime * 0.07);
   // Skummet rives opp i tynne trevler, så det ikke blir hvite klatter.
-  float lace = vnoise(vec2(vBase.x * 1.1 + vBase.y * 0.4, vBase.y * 2.6 - vBase.x * 0.9) + uTime * 0.2);
+  float lace = farNoise(vec2(vBase.x * 1.1 + vBase.y * 0.4, vBase.y * 2.6 - vBase.x * 0.9), vec2(uTime * 0.2), lod);
   float foam = crest + (fn - 0.5) * 0.42 - abs(lace - 0.5) * 0.5 - smoothstep(180.0, 520.0, hd) * 0.3;
   if (foam > 0.34 + dith * 0.07 || shore > 0.5) col = uFoam;
 

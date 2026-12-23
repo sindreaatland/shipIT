@@ -41,7 +41,7 @@ const openShop = () => Object.assign(new Game(), { inYard: () => true });
     Object.assign(a, { x: 0, z: -300, rot: 0, speed: 0 });
     Object.assign(b, { x: 25, z: -300, rot: 0, speed: 0 }); // rett til babord for A
   };
-  g.islands.length = 0;
+  g.islands.length = g.posts.length = 0; // vokterne i kanalen kan ellers treffe B når hen kommer tilbake
   place();
   b.gold = 200;
   g.setInput(a.id, 0, 0, true, false);
@@ -1334,6 +1334,7 @@ for (let i = 0; i < STORY.length; i++) {
   g.updateMissions();
   const step = a.mission;
   assert.equal(step.st, i);
+  if (step.done) continue; // en sjelden gang settes skuta ut rett oppå skatten
   for (let n = 0; n < 20; n++) {
     g.newTask(a);
     assert.ok(a.task.st === undefined && a.task.k !== step.k);

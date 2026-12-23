@@ -26,9 +26,9 @@ npm run dev
 
 ### Juksekoder
 
-Tasten til venstre for 1 åpner en terminal der du kan skrive koder for å prøve ulike oppsett. Den finnes bare
-når spillet er startet med `npm run dev`, både alene og i flerspiller. `npm run deploy` bygger klienten uten den, og
-serveren på Cloudflare svarer ikke på kodene. Det du får, lagres med skipet.
+Tasten til venstre for 1, eller «Terminal» i menyen på Esc, åpner en terminal der du kan skrive koder for å prøve ulike
+oppsett. Den finnes bare når spillet er startet med `npm run dev`, både alene og i flerspiller. `npm run deploy` bygger
+klienten uten den, og serveren på Cloudflare svarer ikke på kodene. Det du får, lagres med skipet.
 
 | Kode | Virkning |
 | --- | --- |
@@ -65,6 +65,7 @@ bare om den endres: `npx wrangler deploy --config redirect/wrangler.jsonc`.
 | J | Les siste beskjed i historien om igjen |
 | K / L | Svar når historien gir deg et valg |
 | M | Lyd av og på |
+| Esc | Meny: fortsett, hjelp eller avslutt til startsiden. Alene står spillet på pause så lenge den er åpen |
 | H | Vis og skjul hjelpen. Den ligger også bak «How to play» på startsiden |
 | Mus | Dra for å se rundt, rull for å zoome |
 

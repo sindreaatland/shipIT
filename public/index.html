@@ -67,6 +67,12 @@
   #help h2 { margin: 0; font-size: 30px; font-weight: 400; color: var(--gold); }
   #help .keys { margin-top: 4px; }
   #help .tip { margin: 14px 0 0; padding-top: 10px; border-top: 2px solid var(--edge); color: var(--muted); }
+  /* Menyen på Esc */
+  #menu { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9; width: min(300px, calc(100% - 16px)); padding: 14px 20px 20px; text-align: center; background: #0c2136; }
+  #menu h2 { margin: 0; font-size: 30px; font-weight: 400; color: var(--gold); }
+  #menu p { margin: 0; color: var(--muted); }
+  #menu .link { display: block; width: 100%; margin-top: 12px; padding: 7px; font-size: 22px; }
+  #menu button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-top: 12px; text-align: left; color: var(--muted); }
   kbd { display: inline-block; min-width: 22px; padding: 0 6px; text-align: center; color: var(--text); font: inherit;
     font-size: 16px; background: #1b3a52; border: 1px solid #3d6a88; border-bottom-width: 3px; }
@@ -677,6 +683,14 @@
   </form>
 </div>
 
+<div id="menu" class="panel" hidden>
+  <h2 id="menutitle"></h2>
+  <p id="menunote">The sea does not wait for you</p>
+  <button id="resume" class="go" type="button">Continue</button>
+  <button id="menuhelp" class="link" type="button">How to play</button>
+  <button id="quit" class="link" type="button">Quit to title</button>
+</div>
+
 <div id="help" class="panel" hidden>
   <header><h2>How to play</h2><button id="helpclose" class="link" type="button">Close</button></header>
   <div class="keys fingers">
@@ -714,6 +728,7 @@
     <span><kbd>P</kbd></span><span>Alliances, and gold for other players</span>
     <span><kbd>J</kbd></span><span>Read the last message again</span>
     <span><kbd>M</kbd></span><span>Sound on and off</span>
+    <span><kbd>Esc</kbd></span><span>Menu. Solo games pause while it is open</span>
     <span><kbd>H</kbd></span><span>Open and close this help</span>
     <span>Mouse</span><span>Drag to look around, scroll to zoom</span>
   </div>

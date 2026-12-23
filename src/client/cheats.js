@@ -53,5 +53,5 @@ export function createCheats(ready, send) {
     e.preventDefault();
     open(true);
   });
-  return print;
+  return { print, open };
 }
