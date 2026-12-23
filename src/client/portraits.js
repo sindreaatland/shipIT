@@ -97,6 +97,19 @@ export function drawPortrait(canvas, p) {
     box(INK, 14, 9, 2, 2);
   }
 
+  if (p.quill) {
+    // En fjærpenn bak øret, med rødt blekk på spissen
+    for (let i = 0; i < 6; i++) box(i % 2 ? '#e8e0d0' : '#fff6dc', 18 + (i >> 1), 7 - i, 2, 2);
+    box('#c4283a', 17, 9, 1, 2);
+  }
+  if (p.note) {
+    // Lappen hun holder opp
+    box(INK, 1, 14, 9, 9);
+    box('#fff6dc', 2, 15, 7, 7);
+    for (const [y, w] of [[16, 5], [18, 4], [20, 5]]) box('#5a4a6a', 3, y, w, 1);
+    box(p.skin, 7, 21, 3, 2);
+  }
+
   if (p.hat === 'top') {
     // Flosshatt som ryker litt
     box(INK, 3, 4, 18, 2);

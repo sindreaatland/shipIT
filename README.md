@@ -93,12 +93,21 @@ kommer for nær. Skyter du ut en post, får du 15 gull, og vokterne er borte i h
 
 ## Oppdrag og gulltransport
 
-Historien, «Half to the Sea», går gjennom fem kapitler. Du druknet for sju år siden, og Havet tok halvparten av deg.
-Mrs Fathom, Betty Boom, Lucky Lundy og The Admiral hjelper deg (eller ikke) med å finne ut hva det var.
+Historien, «Half to the Sea», er delt i bøker. Bok én har ni kapitler. Du druknet for sju år siden, og Havet tok
+halvparten av deg. Mrs Fathom, Betty Boom, Lucky Lundy og The Admiral hjelper deg (eller ikke) med å finne ut hva det var,
+og fra kapittel seks hvem som egentlig skrev kontrakten.
+
 På seilturene kan det dukke opp forfølgere, tåke, en tidsfrist eller hele marinen. Blir du senket med noe viktig
-om bord, må du hente det der skipet gikk ned. Tre steder tar du et valg (**K** og **L**) som endrer det som kommer
-etterpå og hvilken av to slutter du får, og hvert kapittel gir skuta ny pynt som alle kan se.
-Alt ligger i `src/story.js` og er lett å bygge videre på. **J** viser siste beskjed om igjen.
+om bord, må du hente det der skipet gikk ned. Andre oppdrag er av et eget slag:
+
+- **Skygging:** følg et skip uten å bli sett. Kommer du for nær, går tellingen bakover, og er du for langt unna, står den stille.
+- **Trygt følge:** hold et vennlig skip flytende helt fram, mens fiender angriper det i bølger. Går det ned, begynner turen på nytt.
+- **Tollvoktere:** skyt ut noen av postene i The Narrows.
+
+Noen steder tar du et valg (**K** og **L**) som endrer det som kommer etterpå. Både første halvdel (kapittel fem) og boka
+har to slutter, og hvert kapittel gir skuta ny pynt som alle kan se.
+Alt ligger i `src/story.js`. En ny bok legges til sist i `BOOKS`. Lagrede spill husker hvilket steg spilleren er på,
+så steg kan byttes ut, men ikke flyttes eller fjernes. **J** viser siste beskjed om igjen.
 
 De vanlige oppdragene ligger i flaskepost som flyter rundt i sjøen og synes på kartet. Seil over en flaske, så får du
 ett oppdrag i sin egen boks ved siden av historien: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en

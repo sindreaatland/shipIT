@@ -159,6 +159,7 @@ export function createFolk(islands) {
 
   return {
     group,
+    posts, // { x, z, alive, … }
     // Vaktpost `i` er bemannet, eller skutt ut.
     setPost(i, alive) {
       const p = posts[i];

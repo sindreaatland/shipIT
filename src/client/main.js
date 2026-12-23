@@ -10,7 +10,7 @@ import { drawChart, drawRoll } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
-import { STORY, CAST, ENDINGS, LAST_WORDS, SINKING, SINKING_LATE, TROPHIES, trophies, hasTrophy, storyStep } from '../story.js';
+import { STORY, CAST, ENDINGS, SINKING, SINKING_LATE, TROPHIES, trophies, hasTrophy, storyStep } from '../story.js';
 import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
@@ -260,7 +260,7 @@ function makeLabel() {
 
 function drawLabel(s) {
   const frac = clamp(s.hp / s.stats.maxHp, 0, 1);
-  const ally = bonds.get(s.id) === 'ally';
+  const ally = bonds.get(s.id) === 'ally' || !!s.meta.fr;
   const key = s.meta.n + s.meta.k + Math.round(frac * 40) + ally;
   if (key === s.label.key) return;
   s.label.key = key;
@@ -322,7 +322,7 @@ function dress(s, m) {
   const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}/${m.r}/${m.w}/${m.cr && onDuty(m.cr, m.l[SHIP])}/${m.gr && onDuty(m.gr, m.l[SHIP])}`;
   if (key === s.viewKey) return;
   const old = s.view;
-  s.view = buildShip(m.k === 'b' && m.c ? 'p' : m.k, m.c, m.l, m.t, m.u, m.r, m.w, m.cr, m.gr); // «Better Half» ligner spillerens egen
+  s.view = buildShip(m.lk || (m.k === 'b' && m.c ? 'p' : m.k), m.c, m.l, m.t, m.u, m.r, m.w, m.cr, m.gr); // «Better Half» ligner spillerens egen
   s.viewKey = key;
   s.view.root.visible = false;
   scene.add(s.view.root);
@@ -703,7 +703,7 @@ function updateRopes() {
 // Skipet entrehakene når over til nå, med samme regel som serveren.
 function boardPrey(me) {
   for (const s of state.ships.values()) {
-    if (s === me || !s.alive || s.sinking >= 0 || s.meta.rb || bonds.get(s.id) === 'ally') continue;
+    if (s === me || !s.alive || s.sinking >= 0 || s.meta.rb || s.meta.fr || bonds.get(s.id) === 'ally') continue;
     if (canBoard(me, me.stats, s, s.stats, state.ropes.get(`${me.id}/0`)?.to === s.id)) return s;
   }
   return null;
@@ -852,8 +852,11 @@ function setMission(m, done, fresh) {
   const part = (name) => el.querySelector(`.${name}`);
   el.hidden = false;
   el.classList.toggle('done', done);
-  part('title').textContent = step ? `Story, chapter ${step.chapter}` : 'Quest';
-  part('text').textContent = step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name);
+  part('title').textContent = step ? `Book ${step.book}, chapter ${step.chapter}` : 'Quest';
+  // Den som skygger et skip, får vite det når avstanden er feil.
+  const off = !done && (m.near > 0 ? 'Too close! Drop back before you are seen' : m.near < 0 && m.have && 'Too far away! Catch up');
+  el.classList.toggle('warn', m.near > 0 && !done);
+  part('text').textContent = off || (step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name));
   if (step && isNew && !done) {
     // Kobler man fra og til, holder det å høre beskjeden én gang.
     const line = `${m.st}${m.pk}`;
@@ -866,17 +869,18 @@ function setMission(m, done, fresh) {
     $('talk').hidden = true;
   }
   const last = m.st === STORY.length - 1;
-  if (done && step && !m.lost && (last || step.hook)) {
-    const prize = TROPHIES[step.chapter - 1];
+  if (done && step?.prize !== undefined && !m.lost) {
+    const prize = TROPHIES[step.prize];
     part('text').textContent = `New on your ship: ${prize}`;
     feed('New on your ship: ', Object.assign(document.createElement('b'), { textContent: prize }));
     if (step.hook) talk({ say: step.hook, hold: true }, `Chapter ${step.chapter} complete`, true);
   }
-  if (done && last && !m.lost) {
-    const end = ENDINGS[m.pk.includes('two') ? 'two' : 'one'];
-    talk({ ...end, hold: true }, `The end: ${end.title}`, true);
-    talk(LAST_WORDS, 'The end', true);
-    setTimeout(() => (el.hidden = !mission), 6000); // boksen har gjort sitt
+  if (done && step?.ends && !m.lost) {
+    // En slutt, midtveis eller sist i boka. Etter den siste boka er det ikke mer.
+    const end = ENDINGS[step.ends.find((flag) => m.pk.includes(flag)) || step.ends[0]];
+    talk({ ...end, hold: true }, `${step.lastWords ? `The end of book ${step.book}` : 'The first half'}: ${end.title}`, true);
+    if (step.lastWords) talk(step.lastWords, `The end of book ${step.book}`, true);
+    if (last) setTimeout(() => (el.hidden = !mission), 6000); // boksen har gjort sitt
   }
   part('pay').textContent = done ? (m.pay ? `Done! +${m.pay}` : 'Done!') : m.pay ? `${m.pay} gold` : m.k === 'choice' ? 'Make a choice' : '';
   part('bar').hidden = m.n === 1;
@@ -968,9 +972,13 @@ $('talk').addEventListener('click', skipTalk);
 function missionTarget(me, m) {
   if (!m || m.k === 'choice' || m.k === 'galleon') return null;
   if (m.r) return m;
-  if (m.k === 'hunt') return state.ships.get(m.ship);
+  if (m.ship) return state.ships.get(m.ship);
   const kind = { merchant: 'm', navy: 'n' }[m.k];
+  if (m.k === 'posts') return nearest(me, folk.posts.filter((p) => p.alive));
   const list = kind ? [...state.ships.values()].filter((s) => s.meta.k === kind && s.alive && s.sinking < 0) : m.k === 'barrels' ? [...state.barrels.values()] : [...state.coins.values()].filter((c) => c.v);
+  return nearest(me, list);
+}
+function nearest(me, list) {
   let best = null;
   let bestD = Infinity;
   for (const o of list) {
@@ -1323,12 +1331,16 @@ function handleEvent(e, time, fresh) {
     case 't': {
       // Forfølgerne i historien dukker opp.
       const step = storyStep(e[2]);
-      if (e[1] !== state.myId || !step.chase) break;
-      if (step.chase.say) talk(step.chase, 'Ships in sight!', true);
-      else feed('Ships in sight! They are after you');
+      if (e[1] !== state.myId || !(step.chase || step.waves)) break;
+      if (step.chase?.say) talk(step.chase, 'Ships in sight!', true);
+      else feed(`Ships in sight! They are after ${step.waves ? `the “${step.ship.name}”` : 'you'}`);
       if (fresh) sfx.bell();
       break;
     }
+    case 'wd':
+      // Skipet man skygget eller passet på, gikk ned.
+      if (e[1] === state.myId) feed(`The “${e[2]}” went down, and came straight back up. Try again`);
+      break;
     case '$':
       if (e[1] === state.myId && fresh) {
         const el = document.createElement('div');
@@ -2387,7 +2399,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
     map.fillRect(Math.round(p(c.x)), Math.round(p(c.z)), r, r);
   }
   for (const [goal, color] of [[task, TASK_COLOR], [mission, '#ff5a3c']]) {
-    if (!goal?.r) continue;
+    if (!goal?.r && goal?.k !== 'escort') continue;
     // Kryss der oppdraget skal utføres
     const [x, y, r] = [p(goal.x), p(goal.z), 4 * m];
     for (const [c, w] of [['#05101c', 4 * m], [color, 2 * m]]) {
@@ -2429,7 +2441,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
     map.strokeStyle = '#1a1423';
     map.lineWidth = (player || s.meta.k === 'g' ? 1.8 : 1) * m;
     map.stroke();
-    map.fillStyle = mine ? '#ffffff' : player ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#2f5fa8' : s.meta.k === 'b' ? '#c23a3a' : s.meta.k === 'g' ? '#ffd34f' : '#cf7d3c';
+    map.fillStyle = mine ? '#ffffff' : player ? `#${s.meta.c.toString(16).padStart(6, '0')}` : s.meta.k === 'n' ? '#2f5fa8' : s.meta.fr ? '#5fae3c' : s.meta.k === 'b' ? '#c23a3a' : s.meta.k === 'g' ? '#ffd34f' : '#cf7d3c';
     map.fill();
     map.restore();
     if (player && (!mine || names === bigMap?.names)) {

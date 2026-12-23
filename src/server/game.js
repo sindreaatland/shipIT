@@ -1,6 +1,7 @@
 // Autoritativ spillsimulering. Ren JS uten Cloudflare-avhengigheter, så den kan testes i Node.
 import {
   WORLD,
+  NARROWS,
   GRAVITY,
   BALL_VY,
   CANNON_Y,
@@ -103,6 +104,14 @@ const CHASE_AFTER = 120; // så langt må man ha seilt før forfølgerne dukker 
 const CHASE_SIGHT = 700;
 const CHASE_SOFT = 1.6; // forfølgerne tåler så mye mindre enn andre skip med samme utstyr
 const CHASE_WAIT = 15; // sekunder før de dukker opp når steget ikke er en seiltur
+// Skygging: så nær uten røyk blir man sett, og så langt unna mister man skipet av syne.
+const TAIL_NEAR = 45;
+const TAIL_FAR = 150;
+const TAIL_SLIP = 3; // sekunder man taper for hvert sekund man er for nær
+// Trygt følge: skipet venter på spilleren når hen er lengre unna enn dette, og er framme så nær øya.
+const WARD_WAIT = 190;
+const WARD_NEAR = 75;
+const WARD_HARM = 0.45; // andelen av skaden angriperne gjør på skipet spilleren passer på
 const BOTTLE_TARGET = 12; // flaskeposter i sjøen, hver med et oppdrag
 const MAX_PALS = 50;
 const MINE_ARM = 1.5; // sekunder før en krutttønne er skarp
@@ -332,6 +341,8 @@ export class Game {
       pals: new Set(), // `uid` til dem skipet vil være alliert med. Vil begge, er de allierte
       foes: [], // fiendene i historien som er ute etter spilleren
       leg: 0, // avstanden til målet da seilturen begynte
+      waves: 0, // bølger av angripere som har kommet mot skipet spilleren passer på
+      tailAt: 0, // da telles neste sekund med skygging
       met: '', // turen forfølgerne sist dukket opp på
       hunted: 0, // så mange stjerner gir historien spilleren uansett
       heat: 0, // ugagnen som gir stjerner
@@ -433,6 +444,7 @@ export class Game {
       const punch = (st) => (st.cannons * st.damage) / st.reload;
       return dmg * Math.min(1, punch(this.fitFor(s)) / punch(from.st));
     }
+    if (s.ai?.friend) return from?.ai?.mark === s.id ? dmg * WARD_HARM : 0;
     if (from?.kind === 'p' && s.ai?.soft) return dmg * s.ai.soft;
     if (from?.kind === 'p' && s.kind === 'n') return dmg * Math.max(1, s.st.maxHp / this.fitFor(from).maxHp);
     return dmg;
@@ -701,7 +713,7 @@ export class Game {
   callOff(s) {
     for (const id of s.foes) {
       const foe = this.ships.get(id);
-      if (foe?.ai.chase) Object.assign(foe.ai, { prey: 0, leaveAt: this.time + 20 });
+      if (foe?.ai.chase || foe?.ai.friend) Object.assign(foe.ai, { prey: 0, mark: 0, leaveAt: this.time + 20 });
       else this.leave(id);
     }
     s.foes = [];
@@ -710,21 +722,25 @@ export class Game {
   // Forfølgerne ligger på lur foran spilleren, litt til hver sin side. De følger utviklingen til skuta.
   ambush(s, step) {
     const m = s.mission;
-    const ahead = m.r ? Math.atan2(m.x - s.x, m.z - s.z) : s.rot;
+    this.pounce(s, step.chase.ships, s, m.r ? Math.atan2(m.x - s.x, m.z - s.z) : s.rot);
+  }
+
+  // Skipene `names` dukker opp foran `at`, som er spilleren selv eller skipet hen passer på (`mark`).
+  pounce(s, names, at, ahead, mark = 0) {
     const lv = UPGRADES.map((_, i) => (i < COMBAT ? Math.floor(s.lv[i] / 2) : i === SHIP ? s.lv[i] : 0));
-    step.chase.ships.forEach((name, n) => {
+    names.forEach((name, n) => {
       let p = null;
       for (let i = 0; i < 80 && !p; i++) {
         // Ved kanten av verden er det kanskje ikke plass foran. Da duger alle retninger.
         const a = i < 30 ? ahead + (n % 2 ? -1 : 1) * rand(0.2, 0.7 + i * 0.05) : rand(-Math.PI, Math.PI);
         const d = rand(150, 190);
-        const q = { x: s.x + Math.sin(a) * d, z: s.z + Math.cos(a) * d };
+        const q = { x: at.x + Math.sin(a) * d, z: at.z + Math.cos(a) * d };
         if (Math.max(Math.abs(q.x), Math.abs(q.z)) > WORLD - 30) continue;
         if (this.clear(q.x, q.z, 20)) p = q;
       }
-      if (p) this.makeFoe(s, name, lv, p, { chase: CHASE_SIGHT, soft: CHASE_SOFT });
+      if (p) this.makeFoe(s, name, lv, p, { chase: CHASE_SIGHT, soft: CHASE_SOFT, mark });
     });
-    this.events.push(['t', s.id, m]);
+    this.events.push(['t', s.id, s.mission]);
   }
 
   // Galeonen eller klipperen som historien krever til slutt. Det holder å eie en.
@@ -753,22 +769,74 @@ export class Game {
       Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26 });
     } else if (step.k === 'treasure') {
       // Lasten kan ha sunket før øyene fikk sin plass på kartet. Ligger den inne på land, driver den ut igjen.
-      const p = lost ? (this.islands.some((o) => shoreDist(o, lost.x, lost.z).d < 0) ? this.freeSpot(30) : lost) : this.spotNear(step.at);
+      const p = lost ? (this.islands.some((o) => shoreDist(o, lost.x, lost.z).d < 0) ? this.freeSpot(30) : lost) : step.canal ? this.loot[1] : this.spotNear(step.at);
       Object.assign(m, { x: r1(p.x), z: r1(p.z), r: 14 });
     } else if (step.k === 'hunt') {
       const p = this.spotNear(step.at);
-      const { name, lv, soft, mirror } = step.ship;
-      // Speilbildet er lik skuta i spillerens farge og følger utviklingen til den, men er minst en galeon.
-      const like = UPGRADES.map((_, n) => (n < COMBAT ? Math.floor(s.lv[n] * 0.7) : n === SHIP ? (s.st.cls === TOP_CLASS ? s.lv[SHIP] : GALLEON) : 0));
-      m.ship = this.makeFoe(s, name, mirror ? like : lv, p, { home: p, soft }, mirror ? s.color : 0).id;
+      m.ship = this.makeBoss(s, step.ship, p, have).id;
+    } else if (step.k === 'posts') {
+      Object.assign(m, { x: NARROWS.x, z: NARROWS.z });
+    } else if (step.k === 'shadow' || step.k === 'escort') {
+      const p = this.spotNear(step.at);
+      const goal = this.islands.find((o) => o.name === step.to);
+      const ship = this.makeFoe(s, step.ship.name, step.ship.lv, p, { friend: true, look: step.ship.look, goal, until: this.time });
+      m.ship = ship.id;
+      s.waves = 0;
+      s.leg = goal ? Math.hypot(goal.x - p.x, goal.z - p.z) : 0;
+      if (goal) Object.assign(m, { x: r1(goal.x), z: r1(goal.z) });
     }
-    s.leg = m.r ? Math.hypot(m.x - s.x, m.z - s.z) : 0;
+    if (m.r) s.leg = Math.hypot(m.x - s.x, m.z - s.z);
     s.stepAt = this.time;
     s.hunted = step.hunted || 0;
     // Den som seiler jevnt godt rett mot målet, rekker det med litt å gå på.
     if (step.haste) Object.assign(m, { bonus: step.haste, until: r1(this.time + 12 + s.leg / (s.st.maxSpeed * 0.8)) });
     s.mission = m;
     this.events.push(['q', s.id, { ...m }]);
+  }
+
+  // Fienden et steg venter med. `mirror` er lik skuta i spillerens farge, og `like` følger utviklingen til den uten
+  // å ligne. Begge er minst en galeon. `forms` er skutetypene den dukker opp som, én etter én når den senkes.
+  makeBoss(s, { name, lv, soft, mirror, like = mirror && 0.7, forms }, p, have) {
+    const cls = forms ? forms[have] : s.st.cls === TOP_CLASS ? s.lv[SHIP] : GALLEON;
+    const grown = UPGRADES.map((_, n) => (n < COMBAT ? Math.floor(s.lv[n] * like) : n === SHIP ? cls : 0));
+    return this.makeFoe(s, name, like ? grown : lv, p, { home: p, soft }, mirror ? s.color : 0);
+  }
+
+  // Skipet spilleren skygget eller passet på, er borte. Steget begynner på nytt.
+  redo(s) {
+    s.mission.done = true;
+    s.missionAt = this.time + STORY_PAUSE;
+    this.callOff(s);
+  }
+
+  // Skygging: hvert sekund på riktig avstand teller. Kommer man for nær uten å ligge i røyk, taper man tid.
+  updateShadow(s, m) {
+    const ship = this.ships.get(m.ship);
+    if (!ship) return this.redo(s);
+    if (this.time < s.tailAt) return;
+    s.tailAt = this.time + 1;
+    const d = Math.hypot(ship.x - s.x, ship.z - s.z);
+    const near = d > TAIL_FAR ? -1 : d < TAIL_NEAR && !this.veiled(ship, s) ? 1 : 0;
+    const have = near === 1 ? Math.max(0, m.have - TAIL_SLIP) : m.have;
+    const news = near !== (m.near || 0) || have !== m.have;
+    Object.assign(m, { near, have });
+    if (!near) this.advance(s, m);
+    else if (news) this.events.push(['q', s.id, { ...m }]);
+    s.story.have = m.done ? 0 : m.have;
+  }
+
+  // Trygt følge: angriperne kommer i bølger underveis, og steget er gjort når skipet er framme.
+  updateEscort(s, m) {
+    const ship = this.ships.get(m.ship);
+    if (!ship) return this.redo(s);
+    const { waves } = storyStep(m);
+    const { goal } = ship.ai;
+    const near = islandBlockRadius(goal) + WARD_NEAR;
+    const left = Math.hypot(goal.x - ship.x, goal.z - ship.z) - near;
+    if (left <= 0) return this.advance(s, m);
+    if (s.waves < waves.length && 1 - left / (s.leg - near) > (s.waves + 0.6) / (waves.length + 0.6)) {
+      this.pounce(s, waves[s.waves++], ship, Math.atan2(goal.x - ship.x, goal.z - ship.z), ship.id);
+    }
   }
 
   // De vanlige oppdragene ligger i flaskepost og går ved siden av historien. De er alltid av en annen type enn
@@ -844,6 +912,10 @@ export class Game {
       if ((!s.mission || s.mission.done) && this.time >= s.missionAt) this.nextMission(s);
       if (this.hasBigShip(s)) this.progress(s, 'galleon');
       this.updateChase(s);
+      if (s.mission && !s.mission.done) {
+        if (s.mission.k === 'shadow') this.updateShadow(s, s.mission);
+        else if (s.mission.k === 'escort') this.updateEscort(s, s.mission);
+      }
       for (const m of [s.mission, s.task]) {
         if (m?.r && !m.done && Math.hypot(m.x - s.x, m.z - s.z) < m.r) this.advance(s, m);
       }
@@ -893,6 +965,7 @@ export class Game {
       m.a = [...this.ships.values()].filter((o) => s.pals.has(o.uid)).map((o) => o.id);
     }
     if (s.robbed) m.rb = 1;
+    if (s.ai?.friend) Object.assign(m, { fr: 1, lk: s.ai.look });
     return m;
   }
 
@@ -1419,7 +1492,9 @@ export class Game {
     p.downUntil = this.time + POST_DOWN;
     this.events.push(['p', this.posts.indexOf(p), 0]);
     const owner = this.ships.get(b.owner);
-    if (owner?.kind === 'p') this.addGold(owner, POST_GOLD);
+    if (owner?.kind !== 'p') return;
+    this.addGold(owner, POST_GOLD);
+    this.progress(owner, 'posts');
   }
 
   // ---------- brennende olje ----------
@@ -1499,6 +1574,7 @@ export class Game {
   harms(b, s) {
     const owner = this.ships.get(b.owner);
     if (s.dead || s.id === b.owner || this.allied(b.owner, s.id)) return false;
+    if (s.ai?.friend) return owner?.ai?.mark === s.id; // bare de som er ute etter det, kan treffe et skip i historien
     return !owner || owner.kind === 'p' || s.kind === 'p'; // NPC-er skader ikke hverandre
   }
 
@@ -1681,6 +1757,8 @@ export class Game {
         s.missionAt = this.time;
         this.callOff(s);
       }
+      // Skipet spilleren passet på, venter på det nye skipet hens i fred.
+      if (m?.k === 'escort') for (const id of s.foes) if (this.ships.get(id)?.ai.mark) this.leave(id);
       this.forget(s);
       s.dead = true;
       s.respawnAt = this.time + RESPAWN_TIME;
@@ -1695,7 +1773,20 @@ export class Game {
       if (s.kind === 'b') {
         // Uansett hvem som senker fienden, er steget i historien gjort.
         const prey = this.ships.get(s.ai.prey);
-        if (prey?.mission?.ship === s.id) this.progress(prey, 'hunt');
+        const m = prey?.mission;
+        if (m?.ship === s.id && !m.done) {
+          this.progress(prey, 'hunt');
+          if (m.k !== 'hunt') {
+            this.redo(prey);
+            this.events.push(['wd', prey.id, s.name]);
+          } else if (!m.done) {
+            // Den dukker opp igjen som en annen skute, midt i røyken.
+            m.ship = this.makeBoss(prey, storyStep(m).ship, s, m.have).id;
+            const cloud = { x: r1(s.x), z: r1(s.z), r: SMOKE_R, until: this.time + SMOKE_TIME, owner: 0 };
+            this.smoke.push(cloud);
+            this.events.push(['sm', cloud.x, cloud.z, cloud.r, SMOKE_TIME, 0], ['q', prey.id, { ...m }]);
+          }
+        }
       } else this.npcRespawns.push({ at: this.time + (NPC_TYPES[s.kind].respawn ?? NPC_RESPAWN_TIME), kind: s.kind });
       if (s.kind === 'g') {
         // Lasten flyter opp i en ring rundt vraket, fritt fram for alle.
@@ -1794,7 +1885,7 @@ export class Game {
     const angry = this.time < ai.aggroUntil;
 
     let target = null;
-    if (s.kind === 'n' || s.kind === 'g' || s.kind === 'b') {
+    if (s.kind === 'n' || s.kind === 'g' || (s.kind === 'b' && !ai.friend)) {
       let best = Infinity;
       for (const o of this.ships.values()) {
         if (o.kind !== 'p' || o.dead) continue;
@@ -1811,6 +1902,9 @@ export class Game {
           target = o;
         }
       }
+      // Angriperne går etter det nærmeste av spilleren og skipet hen passer på.
+      const mark = this.ships.get(ai.mark);
+      if (mark && Math.hypot(mark.x - s.x, mark.z - s.z) < best) target = mark;
     }
 
     ai.target = target?.id || 0;
@@ -1884,6 +1978,10 @@ export class Game {
         if (Math.hypot(ai.wx - s.x, ai.wz - s.z) < 35 || this.time > ai.until) this.newWaypoint(s);
         desired = Math.atan2(ai.wx - s.x, ai.wz - s.z);
       }
+    } else if (ai.goal) {
+      const boss = this.ships.get(ai.prey);
+      desired = Math.atan2(ai.goal.x - s.x, ai.goal.z - s.z);
+      th = boss && !boss.dead && Math.hypot(boss.x - s.x, boss.z - s.z) < WARD_WAIT ? 0.5 : 0;
     } else {
       if (Math.hypot(ai.wx - s.x, ai.wz - s.z) < 35 || this.time > ai.until) this.newWaypoint(s);
       desired = Math.atan2(ai.wx - s.x, ai.wz - s.z);

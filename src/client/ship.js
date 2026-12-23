@@ -703,6 +703,22 @@ const deceasedTexture = () =>
     ctx.fillRect(14, 73, 132, 5);
   });
 
+const paidTexture = () =>
+  canvasTexture('paid', 160, 100, (ctx) => {
+    ctx.fillStyle = '#1f5a63';
+    ctx.fillRect(0, 0, 160, 100);
+    ctx.fillStyle = '#ffd34f';
+    ctx.fillRect(6, 6, 148, 88);
+    ctx.fillStyle = '#1f5a63';
+    ctx.fillRect(11, 11, 138, 78);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd34f';
+    ctx.font = 'bold 38px monospace';
+    ctx.fillText('PAID', 80, 48, 130);
+    ctx.font = 'bold 28px monospace';
+    ctx.fillText('IN FULL', 80, 79, 130);
+  });
+
 // ---------- delte materialer ----------
 
 const MAT = {
@@ -1314,6 +1330,42 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, 
       d.userData.y = y + 0.6;
       drips.push(d);
     }
+  }
+
+  if (hasTrophy(won, 5)) {
+    // Fyrlykta på toppen av stormasten.
+    const [, y, z] = mainHead;
+    const frame = [new THREE.CylinderGeometry(0.62, 0.5, 0.2, 8).translate(0, y + 0.1, z), new THREE.ConeGeometry(0.72, 0.6, 8).translate(0, y + 1.4, z)];
+    for (let i = 0; i < 4; i++) frame.push(new THREE.BoxGeometry(0.1, 0.95, 0.1).translate(Math.cos((i * Math.PI) / 2) * 0.52, y + 0.65, z + Math.sin((i * Math.PI) / 2) * 0.52));
+    add(mergeGeometries(frame.map((g) => g.toNonIndexed())), MAT.gold);
+    add(new THREE.CylinderGeometry(0.42, 0.42, 0.9, 8).translate(0, y + 0.65, z), MAT.glow, false);
+  }
+  if (hasTrophy(won, 6)) {
+    // Hush sin hammer, på babord side av baugen, rett overfor Bettys.
+    const t = 0.88;
+    const g = [new THREE.CylinderGeometry(0.15, 0.19, 3.4, 7), new THREE.BoxGeometry(0.9, 0.9, 1.9).translate(0, 1.7, 0), new THREE.CylinderGeometry(0.58, 0.58, 0.25, 8).rotateX(Math.PI / 2).translate(0, 1.7, 1.05)];
+    add(mergeGeometries(g.map((o) => o.toNonIndexed().rotateX(-0.25).translate(hullX(t, railY(t)) + 0.1, railY(t) + 0.1, zOf(t) + 0.5))), MAT.silver);
+  }
+  if (hasTrophy(won, 7)) {
+    // Flaskene med halve sjømenn, på rad utenpå rekka midtskips.
+    const glass = [];
+    const corks = [];
+    for (let i = 0; i < 7; i++) {
+      const t = 0.36 + i * 0.065;
+      for (const sx of [-1, 1]) {
+        const [x, y, z] = [sx * (hullX(t, railY(t)) + 0.16), railY(t) + 0.12, zOf(t)];
+        glass.push(new THREE.CylinderGeometry(0.17, 0.17, 0.5, 6).translate(x, y, z), new THREE.CylinderGeometry(0.07, 0.15, 0.22, 6).translate(x, y + 0.36, z));
+        corks.push(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 5).translate(x, y + 0.53, z));
+      }
+    }
+    add(mergeGeometries(glass), MAT.sea, false);
+    add(mergeGeometries(corks), MAT.crate, false);
+  }
+  if (hasTrophy(won, 8)) {
+    // Flagget som sier at regningen er betalt, øverst på formasten.
+    const paid = add(flagGeo(3.6, 2.25, 16), waving({ map: paidTexture() }, 3.6), false);
+    paid.position.set(0, foreHead[1] - 1.9, foreHead[2]);
+    flags.push(paid);
   }
 
   return {
