@@ -4,7 +4,7 @@
 //
 // Slags steg: barrels, coins, merchant (tell opp `n`), go (seil til øya `to`), treasure (hent noe ved et kryss
 // nær øya `at`, eller i kanalen med `canal`), hunt (senk skipet i `ship`, som venter ved øya `at`), galleon (skaff en
-// galeon eller klipper), posts (skyt ut `n` tollvoktere i kanalen), shadow (følg skipet i `ship` usett i `n` sekunder)
+// større skute enn korvetten), posts (skyt ut `n` tollvoktere i kanalen), shadow (følg skipet i `ship` usett i `n` sekunder)
 // og escort (pass på skipet i `ship` fra øya `at` til øya `to`, mens skipene i `waves` angriper det bølge for bølge).
 // {navn} blir spillerens navn.
 //
@@ -105,8 +105,8 @@ const BOOK_ONE = [
   {
     title: 'All of you',
     steps: [
-      { k: 'posts', n: 3, pay: 1200, who: 'fathom', text: 'Shoot out 3 toll keepers in the Narrows', say: 'The Sea has spotted the error: two people on one contract. The case will be settled where it began, and for that you must bring a galleon or a clipper. The Admiral is hoarding cannonballs with the toll keepers in the Narrows, which was not on the agenda.' },
-      { k: 'galleon', pay: 0, who: 'fathom', text: 'Buy a galleon or a clipper in the shipyard' },
+      { k: 'posts', n: 3, pay: 1200, who: 'fathom', text: 'Shoot out 3 toll keepers in the Narrows', say: 'The Sea has spotted the error: two people on one contract. The case will be settled where it began, and for that you must bring a bigger ship than a corvette. The Admiral is hoarding cannonballs with the toll keepers in the Narrows, which was not on the agenda.' },
+      { k: 'galleon', pay: 0, who: 'fathom', text: 'Buy a bigger ship than the corvette in the shipyard' },
       { k: 'go', to: 'Storm Rock', pay: 500, haste: 500, hunted: 4, who: 'betty', text: 'Sail to Storm Rock', say: 'Storm Rock, seven years to the day. Last time you went down alone for my sake, {navn}. This time you’ve got a first mate.' },
       {
         k: 'hunt', at: 'Storm Rock', ship: { name: 'Better Half', mirror: true, soft: 1.2 }, pay: 2000, who: 'unmasked', text: 'Sink the enemy ship “Better Half” at Storm Rock', say: 'I remember everything, {navn}, and remembering for two is heavy. {lines} Show me what I lost.',

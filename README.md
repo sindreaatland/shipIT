@@ -174,14 +174,14 @@ over. Tallene er uten oppgraderinger:
 | Skute | Pris | Liv | Knop | Sving | Kanoner per side | Særpreg |
 | --- | --- | --- | --- | --- | --- | --- |
 | Corvette | 0 | 100 | 16 | 0,85 | 2 | Den alle begynner med |
-| Cutter | 1500 | 130 | 22,5 | 1,28 | 3 | Liten og svinger best |
-| Frigate | 2500 | 200 | 19,6 | 0,91 | 5 | God til det meste |
-| Bomb ketch | 2800 | 190 | 16,7 | 0,78 | 4 | Lader mortere dobbelt så fort |
-| Clipper | 7000 | 211 | 27 | 1,09 | 5 | Raskest, også mot vinden |
-| Galleon | 9000 | 390 | 20,5 | 0,74 | 8 | Mest skrog og flest kanoner, men tung |
+| Cutter | 3500 | 130 | 22,5 | 1,28 | 3 | Liten og svinger best |
+| Frigate | 5000 | 200 | 19,6 | 0,91 | 5 | God til det meste |
+| Bomb ketch | 6000 | 190 | 16,7 | 0,78 | 4 | Lader mortere dobbelt så fort |
+| Clipper | 22000 | 211 | 27 | 1,09 | 5 | Raskest, også mot vinden |
+| Galleon | 45000 | 390 | 20,5 | 0,74 | 8 | Mest skrog og flest kanoner, men tung |
 
 Korvetten stopper to nivåer under maks. Kutter, fregatt og ketsj når ett nivå høyere, og klipper og galeon når helt opp.
-Historien krever en galeon eller en klipper i kapittel fem.
+Historien krever en større skute enn korvetten i kapittel fem. Klipperen og galeonen er det man sparer lenge til.
 
 ### Materialer
 

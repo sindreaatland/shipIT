@@ -1182,7 +1182,7 @@ for (const answer of [0, 1]) {
     } else if (m.k === 'hunt') {
       const boss = g.ships.get(m.ship);
       assert.equal(boss.name, step.ship.name);
-      if (step.ship.mirror) assert.deepEqual([boss.st.cls, boss.color], [2, a.color], 'en skute lik din egen');
+      if (step.ship.mirror) assert.deepEqual([boss.st.cls, boss.color], [a.st.cls, a.color], 'en skute lik din egen');
       if (step.ship.mirror) assert.equal(boss.lv[SHIP], a.lv[SHIP]);
       // Den går løs på spilleren den venter på, men lar andre være i fred.
       const other = g.addPlayer('B', { lv: [], gold: 0, score: 5000 });
@@ -1208,13 +1208,13 @@ for (const answer of [0, 1]) {
     } else if (m.k === 'galleon') {
       g.updateMissions();
       assert.equal(a.story.i, i, 'korvetten duger ikke');
-      // Den ene kjøper galeon og den andre klipper. Begge duger.
-      const k = SHIPS.findIndex((o) => o.key === ['galleon', 'clipper'][answer]);
+      // Den ene kjøper galeon og den andre fregatt. Alt over korvetten duger.
+      const k = SHIPS.findIndex((o) => o.key === ['galleon', 'frigate'][answer]);
       a.gold += SHIPS[k].cost;
       g.inYard = () => true;
       g.sail(a.id, k);
       delete g.inYard;
-      assert.equal(a.st.cls, 2);
+      assert.equal(a.st.cls, SHIPS[k].cls);
       g.updateMissions();
     } else if (m.k === 'shadow') {
       seen.shadow++;

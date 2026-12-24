@@ -773,9 +773,9 @@ export class Game {
     this.events.push(['t', s.id, s.mission]);
   }
 
-  // Galeonen eller klipperen som historien krever til slutt. Det holder å eie en.
+  // Skuta over korvetten som historien krever i kapittel fem. Det holder å eie en.
   hasBigShip(s) {
-    return s.st.cls === TOP_CLASS || s.fleet.some((lv, k) => lv && SHIPS[k].cls === TOP_CLASS);
+    return s.st.cls > 0 || s.fleet.some((lv, k) => lv && SHIPS[k].cls > 0);
   }
 
   // Historien fortsetter der den var til den er ferdig.
@@ -827,7 +827,7 @@ export class Game {
   // Fienden et steg venter med. `mirror` er lik skuta i spillerens farge, og `like` følger utviklingen til den uten
   // å ligne. Begge er minst en galeon. `forms` er skutetypene den dukker opp som, én etter én når den senkes.
   makeBoss(s, { name, lv, soft, mirror, like = mirror && 0.7, forms }, p, have) {
-    const cls = forms ? forms[have] : s.st.cls === TOP_CLASS ? s.lv[SHIP] : GALLEON;
+    const cls = forms ? forms[have] : s.st.cls ? s.lv[SHIP] : GALLEON;
     const grown = UPGRADES.map((_, n) => (n < COMBAT ? Math.floor(s.lv[n] * like) : n === SHIP ? cls : 0));
     return this.makeFoe(s, name, like ? grown : lv, p, { home: p, soft }, mirror ? s.color : 0);
   }

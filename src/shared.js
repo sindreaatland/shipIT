@@ -160,11 +160,11 @@ export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up
 export const SHIP = UPGRADES.length - 1;
 export const SHIPS = [
   { key: 'corvette', name: 'Corvette', desc: 'Where everyone starts. A little of everything', cost: 0, cls: 0, size: 1, guns: 2, crew: 1 },
-  { key: 'frigate', name: 'Frigate', desc: 'Solid all-rounder with chase guns', cost: 2500, cls: 1, size: 1.15, guns: 5, crew: 2 },
-  { key: 'galleon', name: 'Galleon', desc: 'Two gun decks. Heavy, slow and frightening', cost: 9000, cls: 2, size: 1.3, guns: 8, crew: 3, hp: 1.2, speed: 0.85, turn: 0.75 },
-  { key: 'cutter', name: 'Cutter', desc: 'Tiny and quick. Turns on a coin, few guns', cost: 1500, cls: 1, size: 0.9, guns: 3, crew: 1, hp: 0.65, speed: 1.15, turn: 1.4 },
-  { key: 'ketch', name: 'Bomb ketch', desc: 'Slow, but mortars load twice as fast', cost: 2800, cls: 1, size: 1.1, guns: 4, crew: 2, hp: 0.95, speed: 0.85, turn: 0.85, lob: 0.5 },
-  { key: 'clipper', name: 'Clipper', desc: 'The fastest thing afloat, even against the wind', cost: 7000, cls: 2, size: 1.25, guns: 5, crew: 2, hp: 0.65, speed: 1.12, turn: 1.1, upwind: 0.4 },
+  { key: 'frigate', name: 'Frigate', desc: 'Solid all-rounder with chase guns', cost: 5000, cls: 1, size: 1.15, guns: 5, crew: 2 },
+  { key: 'galleon', name: 'Galleon', desc: 'Two gun decks. Heavy, slow and frightening', cost: 45000, cls: 2, size: 1.3, guns: 8, crew: 3, hp: 1.2, speed: 0.85, turn: 0.75 },
+  { key: 'cutter', name: 'Cutter', desc: 'Tiny and quick. Turns on a coin, few guns', cost: 3500, cls: 1, size: 0.9, guns: 3, crew: 1, hp: 0.65, speed: 1.15, turn: 1.4 },
+  { key: 'ketch', name: 'Bomb ketch', desc: 'Slow, but mortars load twice as fast', cost: 6000, cls: 1, size: 1.1, guns: 4, crew: 2, hp: 0.95, speed: 0.85, turn: 0.85, lob: 0.5 },
+  { key: 'clipper', name: 'Clipper', desc: 'The fastest thing afloat, even against the wind', cost: 22000, cls: 2, size: 1.25, guns: 5, crew: 2, hp: 0.65, speed: 1.12, turn: 1.1, upwind: 0.4 },
 ];
 export const TOP_CLASS = 2;
 export const OIL_TIME = 5; // sekunder oljen renner ut, og sekunder hver flekk brenner
