@@ -4,7 +4,7 @@ import { Game } from '../src/server/game.js';
 import { cheat } from '../src/server/cheats.js';
 import { parley } from '../src/client/parley.js';
 import { STORY, CAST, ENDINGS, TROPHIES, savedStory, storyStep, trophies } from '../src/story.js';
-import { saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, GEAR, canBoard, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
+import { WORLD, saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, GEAR, canBoard, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -994,7 +994,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
 // Øyene har ulik form, og skipene stopper ved den kystlinjen som tegnes: uansett retning, også i buktene.
 {
   const islands = makeIslands();
-  assert.equal(islands.length, 26);
+  assert.equal(islands.length, 38);
   assert.ok(new Set(islands.map((o) => o.shape)).size >= 5 && new Set(islands.map((o) => o.land)).size >= 5);
   let bays = 0;
   for (const isl of islands) {
@@ -1005,6 +1005,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
       g.npcRespawns.length = 0;
       const a = g.addPlayer('A');
       for (const o of g.islands) o.rocks = []; // her gjelder det bare stranda
+      [a.story.i, g.seas] = [STORY.length, 2]; // får seile i begge havene
       g.posts = [];
       const ang = (i / 12) * Math.PI * 2;
       const from = isl.r + 25;
@@ -1063,7 +1064,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   assert.ok(volley(fresh) < 1.35 * ((base.cannons * base.damage) / base.reload), 'den nye møter en passe bredside');
   assert.ok(volley(strong) > 4 * volley(fresh), 'den sterke får full bredside');
   const hits = (by, st) => navy.st.maxHp / g.fitDamage(navy, st.damage, by.id);
-  assert.ok(Math.abs(hits(fresh, fresh.st) - g.fitFor(fresh).maxHp / fresh.st.damage) < 0.01, 'og trenger ikke flere treff enn før');
+  assert.ok(Math.abs(hits(fresh, fresh.st) - g.fitFor(fresh, navy).maxHp / fresh.st.damage) < 0.01, 'og trenger ikke flere treff enn før');
   assert.ok(g.bounty(navy, fresh) < g.bounty(navy, strong));
   const merchant = [...g.ships.values()].find((s) => s.kind === 'm');
   assert.equal(g.fitDamage(merchant, 10, fresh.id), 10);
@@ -1438,6 +1439,52 @@ for (let i = 0; i < STORY.length; i++) {
   const had = a.mission.have;
   g.progress(a, a.mission.k);
   assert.deepEqual([a.mission.have, a.task.have], [had + 1, 1]);
+}
+
+// The Other Half: stengt til bok én er ferdig, og med sterkere skip som holder seg der.
+{
+  const g = new Game();
+  const inFar = (list) => [...list.values()].filter((o) => o.x > WORLD);
+  const a = g.addPlayer('A', { lv: [4, 4, 3, 4, 4, 4, 0, 0, 0, 2], gold: 0, score: 9000 });
+  const go = () => Object.assign(a, { x: WORLD - 8, z: 0, rot: Math.PI / 2, speed: 10, slip: 0, aground: 0, hp: a.st.maxHp, missionAt: Infinity });
+  g.islands.length = 0;
+  g.setInput(a.id, 1, 0, false, false);
+  go();
+  run(g, 3);
+  assert.equal(a.x, WORLD, 'grensen er stengt');
+  assert.equal(inFar(g.ships).length + inFar(g.coins).length + inFar(g.barrels).length, 0, 'og det er tomt bak den');
+
+  a.story.i = STORY.length;
+  go();
+  run(g, 4);
+  assert.ok(a.x > WORLD + 10, 'grensen er åpen etter bok én');
+  const kinds = inFar(g.ships).map((s) => s.kind);
+  assert.deepEqual([kinds.filter((k) => k === 'm').length, kinds.filter((k) => k === 'n').length], [8, 5]);
+  assert.ok(inFar(g.coins).length > 100 && inFar(g.bottles).length === 8);
+  for (let i = 0; i < 40; i++) g.refitNavy();
+  const pair = (kind) => [0, 1].map((sea) => [...g.ships.values()].find((s) => s.kind === kind && s.sea === sea));
+  const [m0, m1] = pair('m');
+  assert.ok(m1.st.maxHp > 3 * m0.st.maxHp && g.bounty(m1, a) > 3 * g.bounty(m0, a), 'handelsskipene tåler og frakter mye mer');
+  const [n0, n1] = pair('n');
+  const power = (s) => (s.st.cannons * g.fitDamage(a, s.st.damage, s.id)) / s.st.reload;
+  assert.ok(power(n1) > 1.2 * power(n0) && g.fitFor(a, n1).maxHp > g.fitFor(a, n0).maxHp && g.bounty(n1, a) > g.bounty(n0, a), 'marinen er sterkere');
+  const [g0, g1] = [0, 1].map((sea) => g.spawnNpc('g', sea));
+  assert.ok(g1.st.maxHp > 1.3 * g0.st.maxHp && g1.st.cannons >= g0.st.cannons && g.bounty(g1, a) > 2 * g.bounty(g0, a));
+  g.leave(g0.id);
+  g.leave(g1.id);
+
+  Object.assign(a, { x: 1500, z: 0 });
+  for (let i = 0; i < 20; i++) {
+    g.newTask(a);
+    assert.ok(!a.task.r || a.task.x > WORLD, 'oppdragene derfra blir i det havet');
+  }
+  g.respawn(a);
+  assert.ok(a.x > WORLD, 'man dukker opp igjen i samme hav');
+  for (let i = 0; i < 1200; i++) {
+    a.hp = a.st.maxHp;
+    g.tick(0.05);
+  }
+  for (const s of g.ships.values()) if (s.kind !== 'p') assert.equal(Number(s.x > WORLD), s.sea, 'skipene holder seg i sitt eget hav');
 }
 
 // Skjærene ligger i sjøen, klar av alle øyene, og kanalen kan seiles gjennom med den største skuta.

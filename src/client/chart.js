@@ -12,13 +12,15 @@ const INK_RGB = rgb(INK);
 const EDGE = rgb('#94683f');
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
-// S er kartets bredde i piksler og m hvor store merkene er.
-export function drawChart(islands, S, m) {
+// S er kartets høyde i piksler, som er hele havet fra nord til sør, og m hvor store merkene er. Arket er W piksler
+// bredt og begynner ved x0 i vest.
+export function drawChart(islands, S, m, x0 = -WORLD, W = S) {
   const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
+  [cv.width, cv.height] = [W, S];
   const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(S, S);
+  const img = ctx.createImageData(W, S);
   const step = (WORLD * 2) / S; // meter per piksel
+  const x1 = x0 + W * step;
   const lands = islands.map((isl) => ({ isl, height: islandShape(isl), reach: isl.r + 48 }));
   const blot = (x, z) => Math.sin(x * 0.011 + 1.3 * Math.sin(z * 0.008)) * Math.sin(z * 0.013 + 1.7 * Math.sin(x * 0.006 + 2));
 
@@ -27,17 +29,19 @@ export function drawChart(islands, S, m) {
 
   for (let py = 0; py < S; py++) {
     const z = (py + 0.5) * step - WORLD;
-    for (let px = 0; px < S; px++) {
-      const x = (px + 0.5) * step - WORLD;
+    const row = lands.filter(({ isl, reach }) => Math.abs(z - isl.z) < reach);
+    for (let px = 0; px < W; px++) {
+      const x = (px + 0.5) * step + x0;
       const dith = BAYER[(py & 3) * 4 + (px & 3)];
       // Papiret er flekkete og mørkere ut mot kantene.
-      const rim = Math.max(Math.abs(x), Math.abs(z)) / WORLD;
+      const rim = 1 - Math.min(x - x0, x1 - x, WORLD - Math.abs(z)) / WORLD;
       const age = 0.9 + blot(x, z) * 0.7 + Math.max(0, rim - 0.86) * 12;
       let c = PAPER[Math.min(3, Math.max(0, Math.floor(age + dith)))];
       // Den nærmeste kysten bestemmer. Kanaløya er to øyer tett i tett.
       let shore = null;
-      for (const { isl, height, reach } of lands) {
+      for (const { isl, height, reach } of row) {
         const lx = x - isl.x;
+        if (lx > reach || lx < -reach) continue;
         const lz = z - isl.z;
         const d = Math.hypot(lx, lz);
         if (d > reach) continue;
@@ -61,20 +65,21 @@ export function drawChart(islands, S, m) {
           if (band < 3) c = WASH[Math.max(0, Math.floor(band))];
         }
       }
-      const i = (py * S + px) * 4;
+      const i = (py * W + px) * 4;
       img.data[i] = c[0];
       img.data[i + 1] = c[1];
       img.data[i + 2] = c[2];
       img.data[i + 3] = 255;
-      const left = px < S / 2;
-      const edge = (left ? px : S - 1 - px) / m - worn(py / m, left ? 1 : 4);
+      const left = px < W / 2;
+      const edge = (left ? px : W - 1 - px) / m - worn(py / m, left ? 1 : 4);
       if (edge < 0) img.data[i + 3] = 0;
       else if (edge < 0.6) for (let j = 0; j < 3; j++) img.data[i + j] = EDGE[j];
     }
   }
   ctx.putImageData(img, 0, 0);
 
-  const p = (v) => (v / WORLD / 2 + 0.5) * S;
+  const X = (v) => (v - x0) / step;
+  const Z = (v) => (v + WORLD) / step;
   const clear = (x, z, r) => islands.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + r);
   ctx.strokeStyle = INK;
 
@@ -84,10 +89,10 @@ export function drawChart(islands, S, m) {
   for (const k of islands.flatMap((o) => o.rocks)) {
     const w = Math.max(1.5, m * 0.6);
     ctx.beginPath();
-    ctx.moveTo(p(k.x) - w, p(k.z));
-    ctx.lineTo(p(k.x) + w, p(k.z));
-    ctx.moveTo(p(k.x), p(k.z) - w);
-    ctx.lineTo(p(k.x), p(k.z) + w);
+    ctx.moveTo(X(k.x) - w, Z(k.z));
+    ctx.lineTo(X(k.x) + w, Z(k.z));
+    ctx.moveTo(X(k.x), Z(k.z) - w);
+    ctx.lineTo(X(k.x), Z(k.z) + w);
     ctx.stroke();
   }
 
@@ -95,26 +100,40 @@ export function drawChart(islands, S, m) {
   const rnd = mulberry32(77);
   ctx.lineWidth = Math.max(1, m * 0.3);
   ctx.globalAlpha = 0.4;
-  for (let i = 0; i < 70; i++) {
-    const x = (rnd() * 1.8 - 0.9) * WORLD;
+  for (let i = 0; i < (70 * W) / S; i++) {
+    const x = x0 + (0.05 + 0.9 * rnd()) * (x1 - x0);
     const z = (rnd() * 1.8 - 0.9) * WORLD;
     if (!clear(x, z, 60)) continue;
     const w = m * 1.6;
     ctx.beginPath();
-    ctx.arc(p(x) - w, p(z), w, Math.PI * 1.1, Math.PI * 1.9);
-    ctx.arc(p(x) + w, p(z), w, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.arc(X(x) - w, Z(z), w, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.arc(X(x) + w, Z(z), w, Math.PI * 1.1, Math.PI * 1.9);
     ctx.stroke();
   }
 
+  // Grensen mellom havene er en stiplet strek i rødt blekk.
+  if (x0 < WORLD && x1 > WORLD + 1) {
+    ctx.save();
+    ctx.globalAlpha = 0.7;
+    ctx.strokeStyle = '#a8392f';
+    ctx.lineWidth = Math.max(1, m * 0.5);
+    ctx.setLineDash([m * 2.4, m * 1.8]);
+    ctx.beginPath();
+    ctx.moveTo(X(WORLD), 4 * m);
+    ctx.lineTo(X(WORLD), S - 4 * m);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Kompassrosen i hjørnet, der vindpila dreier, med kurslinjer ut over havet.
-  const [cx, cy, R] = [S - 13 * m, 13 * m, 9.5 * m];
+  const [cx, cy, R] = [W - 13 * m, 13 * m, 9.5 * m];
   ctx.globalAlpha = 0.13;
   ctx.lineWidth = Math.max(1, m * 0.25);
   for (let i = 0; i < 16; i++) {
     const a = (i * Math.PI) / 8;
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
-    ctx.lineTo(cx + Math.cos(a) * S * 1.5, cy + Math.sin(a) * S * 1.5);
+    ctx.lineTo(cx + Math.cos(a) * W * 1.5, cy + Math.sin(a) * W * 1.5);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -143,14 +162,14 @@ export function drawChart(islands, S, m) {
   // Blekkramme
   ctx.strokeStyle = INK;
   ctx.lineWidth = m * 0.5;
-  ctx.strokeRect(m * 3, m * 3, S - m * 6, S - m * 6);
+  ctx.strokeRect(m * 3, m * 3, W - m * 6, S - m * 6);
 
   // Skygge i trinn der arket buer seg inn i rullene, bare der det er papir
   ctx.globalCompositeOperation = 'source-atop';
   ctx.fillStyle = 'rgba(74, 42, 24, 0.17)';
   for (const h of [1.2, 2.6, 4.4, 7]) {
-    ctx.fillRect(0, 0, S, h * m);
-    ctx.fillRect(0, S - h * m * 0.6, S, h * m * 0.6);
+    ctx.fillRect(0, 0, W, h * m);
+    ctx.fillRect(0, S - h * m * 0.6, W, h * m * 0.6);
   }
   return cv;
 }

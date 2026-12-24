@@ -276,7 +276,7 @@
   /* Kartene er en kartrull: et ark mellom to ruller med trestokk i */
   .scroll { padding: var(--roll) var(--knob); line-height: 0; pointer-events: auto; filter: drop-shadow(3px 3px 0 rgba(5, 16, 28, 0.5)); }
   .paper { position: relative; }
-  .paper canvas { display: block; width: var(--size); height: var(--size); }
+  .paper canvas { display: block; width: calc(var(--size) * var(--wide, 1)); height: var(--size); }
   .roll { position: absolute; left: 0; top: 0; width: 100%; height: calc(var(--roll) + 1px); image-rendering: pixelated; }
   .roll.low { top: auto; bottom: 0; }
   #minimap { --size: 188px; --roll: calc(var(--size) * 9 / 94); --knob: calc(var(--size) * 6 / 94); position: absolute; left: 10px; bottom: 12px; cursor: pointer; }
@@ -291,6 +291,8 @@
   /* Stort kart midt på skjermen så lenge Tab holdes */
   #bigmap { --size: min(74vh, 82vw, 640px); --roll: calc(var(--size) * 15 / 220); --knob: calc(var(--size) * 11 / 220);
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; }
+  /* Begge havene ved siden av hverandre */
+  #bigmap.wide { --wide: 1.6667; --size: min(74vh, 50vw, 640px); }
   /* Rulles ut fra midten når det åpnes, og sammen igjen når det lukkes */
   #bigmap .paper { animation: unroll 0.24s ease-out; }
   #bigmap .roll { --from: calc(var(--size) / 2); animation: rollout 0.24s ease-out; }

@@ -234,7 +234,7 @@ const BOOK_ONE = [
 ];
 
 // `lastWords` er det siste som blir sagt i boka.
-const BOOKS = [{ chapters: BOOK_ONE, lastWords: { who: 'fathom', say: 'We still take half the gold when you sink. But now it says so on page one.' } }];
+const BOOKS = [{ chapters: BOOK_ONE, lastWords: { who: 'fathom', say: 'We still take half the gold when you sink. But now it says so on page one. And your papers are in order, so the sea to the east is open. We call it The Other Half. The ships are bigger there, and so is the navy.' } }];
 const CHAPTERS = BOOKS.flatMap(({ chapters, lastWords }, b) => chapters.map((c, i) => ({ ...c, book: b + 1, chapter: i + 1, lastWords: i === chapters.length - 1 ? lastWords : undefined })));
 
 // Alle stegene etter hverandre. Det siste i hvert kapittel har `prize`, nummeret på pynten i TROPHIES.
@@ -277,6 +277,8 @@ const ends = CHAPTERS.map((_, i) => CHAPTERS.slice(0, i + 1).reduce((n, c) => n 
 // Pynten som ett tall, med én bit for hver ting.
 export const trophies = (story) => ends.reduce((mask, end, i) => mask | (story.i >= end ? 1 << i : 0), 0);
 export const hasTrophy = (mask, i) => !!((mask >> i) & 1);
+// Det andre havet er åpent for den som har pynten fra siste kapittel i bok én.
+export const seaOpen = (mask) => hasTrophy(mask, BOOK_ONE.length - 1);
 
 // Steget slik det ble etter valgene: `st` er stedet i historien, `pk` flaggene fra valgene, og `lost` er satt når
 // lasta må hentes der skipet sank.

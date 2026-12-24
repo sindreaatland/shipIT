@@ -1,6 +1,9 @@
 // Autoritativ spillsimulering. Ren JS uten Cloudflare-avhengigheter, så den kan testes i Node.
 import {
   WORLD,
+  SEAS,
+  seaOf,
+  inSea,
   NARROWS,
   GRAVITY,
   BALL_VY,
@@ -48,10 +51,11 @@ import {
   shoreDist,
   yardAt,
 } from '../shared.js';
-import { STORY, savedStory, storyStep, trophies } from '../story.js';
+import { STORY, savedStory, seaOpen, storyStep, trophies } from '../story.js';
 
-const COIN_TARGET = 180;
-const BARREL_TARGET = 80;
+// Det som flyter i hvert av de to havene.
+const COIN_TARGET = [180, 120];
+const BARREL_TARGET = [80, 50];
 const RESPAWN_TIME = 5;
 const NPC_RESPAWN_TIME = 20;
 const SEASONED_SCORE = 150; // så mye må en pirat ha tjent før marinen ruster seg opp etter hen
@@ -64,9 +68,18 @@ const NPC_TYPES = {
   // Navngitte fiender i historien. De venter på én bestemt spiller og bryr seg ikke om andre som er i fred.
   b: { name: '', lv: [], reward: 100, count: 0 },
 };
+// Skipene i The Other Half. Handelsskipene tåler over tre ganger så mye og er lastet deretter, så
+// de flykter ikke i full fart (`flee`).
+const FAR_TYPES = {
+  m: { name: 'Heavy merchant', lv: [4, 1, 0, 0, 0, 0, 0, 0, 0, 2], reward: 500, count: 8, flee: 0.7 },
+  n: { name: 'Royal Navy', lv: [3, 2, 1, 3, 2, 2, 0, 0, 0, 1], reward: 600, count: 5 },
+  g: { name: 'Crown transport', lv: [12, 0, 4, 8, 4, 5, 0, 0, 0, 2], reward: 3500, count: 0, respawn: 240, chest: 100 },
+};
+const FAR_PAY = 2; // oppdragene der betaler så mange ganger mer
 // Marinen følger utviklingen til den sterkeste erfarne piraten med tre firedeler av styrken hens.
 // Hvert marineskip rustes opp ett nivå om gangen, så den aldri er helt i mål.
 const NAVY_FOLLOW = 0.75;
+const FAR_FOLLOW = 1; // i The Other Half er den like sterk som piraten
 const NAVY_REFIT = 8; // sekunder mellom hver opprusting
 // Marinen lar alle være i fred til de gjør ugagn. Skaden en spiller gjør, måles i hele skip, og gir fra én til fem
 // stjerner. Jo flere stjerner, jo lengre unna kommer marineskipene fra.
@@ -112,7 +125,7 @@ const TAIL_SLIP = 3; // sekunder man taper for hvert sekund man er for nær
 const WARD_WAIT = 190;
 const WARD_NEAR = 75;
 const WARD_HARM = 0.45; // andelen av skaden angriperne gjør på skipet spilleren passer på
-const BOTTLE_TARGET = 12; // flaskeposter i sjøen, hver med et oppdrag
+const BOTTLE_TARGET = [12, 8]; // flaskeposter i sjøen, hver med et oppdrag
 const MAX_PALS = 50;
 const MINE_ARM = 1.5; // sekunder før en krutttønne er skarp
 const MINE_LIFE = 90;
@@ -198,18 +211,30 @@ export class Game {
     this.wind = rand(-Math.PI, Math.PI);
     this.windTarget = this.wind;
     this.windHold = 0;
-    for (let i = 0; i < COIN_TARGET; i++) this.spawnCoin();
     this.updateLoot();
-    for (let i = 0; i < BARREL_TARGET; i++) this.spawnBarrel();
-    for (let i = 0; i < BOTTLE_TARGET; i++) this.spawnBottle();
-    for (const kind of Object.keys(NPC_TYPES)) {
-      for (let i = 0; i < NPC_TYPES[kind].count; i++) this.spawnNpc(kind);
-    }
-    this.npcRespawns.push({ at: GOLD_FIRST, kind: 'g' });
+    this.seas = 0; // antallet hav det er liv i
+    this.fillSea();
     this.events.length = 0; // startstatus sendes i init-meldingen
   }
 
   // ---------- spawning ----------
+
+  // Fyller det neste havet. Det andre er tomt til noen som får seile dit, er på nett.
+  fillSea() {
+    const sea = this.seas++;
+    for (let i = 0; i < COIN_TARGET[sea]; i++) this.spawnCoin(undefined, undefined, undefined, undefined, sea);
+    for (let i = 0; i < BARREL_TARGET[sea]; i++) this.spawnBarrel(sea);
+    for (let i = 0; i < BOTTLE_TARGET[sea]; i++) this.spawnBottle(sea);
+    for (const [kind, { count }] of Object.entries(sea ? FAR_TYPES : NPC_TYPES)) {
+      for (let i = 0; i < count; i++) this.spawnNpc(kind, sea);
+    }
+    this.npcRespawns.push({ at: this.time + GOLD_FIRST, kind: 'g', sea });
+  }
+
+  // Får spilleren seile inn i The Other Half?
+  mayPass(s) {
+    return s.kind === 'p' && seaOpen(trophies(s.story));
+  }
 
   // Er det åpent hav med god plass til øyer og skjær?
   clear(x, z, margin) {
@@ -227,21 +252,22 @@ export class Game {
     }
   }
 
-  freeSpot(margin = 14) {
+  freeSpot(margin = 14, sea = 0) {
+    const [west, east] = SEAS[sea];
     for (let i = 0; i < 200; i++) {
-      const x = rand(-WORLD + 40, WORLD - 40);
+      const x = rand(west + 40, east - 40);
       const z = rand(-WORLD + 40, WORLD - 40);
       if (this.clear(x, z, margin)) return { x, z };
     }
-    return { x: 0, z: 0 };
+    return { x: (west + east) / 2, z: 0 };
   }
 
   // Plass langt unna andre spillere og marinen, så man ikke spawner rett i en bredside.
-  safeSpot() {
+  safeSpot(sea) {
     let best = null;
     let bestD = -1;
     for (let i = 0; i < 14; i++) {
-      const p = this.freeSpot(30);
+      const p = this.freeSpot(30, sea);
       let d = Infinity;
       for (const o of this.ships.values()) {
         if (o.dead || o.kind === 'm') continue;
@@ -257,9 +283,9 @@ export class Game {
   }
 
   // `mat` er materialet som ligger i kista, eller som flyter alene når `value` er 0.
-  spawnCoin(x, z, value, mat) {
+  spawnCoin(x, z, value, mat, sea) {
     if (x === undefined) {
-      const p = this.freeSpot(8);
+      const p = this.freeSpot(8, sea);
       x = p.x;
       z = p.z;
       const r = Math.random();
@@ -271,15 +297,15 @@ export class Game {
     return c;
   }
 
-  spawnBottle() {
-    const p = this.freeSpot(6);
+  spawnBottle(sea) {
+    const p = this.freeSpot(6, sea);
     const b = { id: this.nextId++, x: r1(p.x), z: r1(p.z) };
     this.bottles.set(b.id, b);
     this.events.push(['f+', b.id, b.x, b.z]);
   }
 
-  spawnBarrel() {
-    const p = this.freeSpot(10);
+  spawnBarrel(sea) {
+    const p = this.freeSpot(10, sea);
     const b = { id: this.nextId++, x: r1(p.x), z: r1(p.z) };
     this.barrels.set(b.id, b);
     this.events.push(['r+', b.id, b.x, b.z]);
@@ -297,6 +323,7 @@ export class Game {
       st,
       x: pos.x,
       z: pos.z,
+      sea: seaOf(pos.x), // havet det hører til. Spillerne kan seile i begge
       rot: rand(-Math.PI, Math.PI),
       speed: 0,
       slip: 0, // fart sidelengs, mot babord
@@ -364,15 +391,16 @@ export class Game {
     return s;
   }
 
-  spawnNpc(kind) {
-    const def = NPC_TYPES[kind];
+  spawnNpc(kind, sea = 0) {
+    const def = (sea ? FAR_TYPES : NPC_TYPES)[kind];
     // Nye marineskip kommer ferdig rustet opp til det piratene har nå.
-    const s = this.makeShip(kind, def.name, kind === 'n' ? this.navyLevels() : def.lv, 0, this.freeSpot(30));
+    const s = this.makeShip(kind, def.name, kind === 'n' ? this.navyLevels(undefined, sea) : def.lv, 0, this.freeSpot(30, sea));
+    s.def = def;
     s.ai = { wx: 0, wz: 0, until: 0, aggro: 0, aggroUntil: 0, back: 0, escort: 0, flee: false };
     this.newWaypoint(s);
     // Gulltransporten får følge av det nærmeste marineskipet.
     if (kind === 'g') {
-      const navy = [...this.ships.values()].filter((o) => o.kind === 'n' && !o.dead);
+      const navy = [...this.ships.values()].filter((o) => o.kind === 'n' && !o.dead && o.sea === sea);
       navy.sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z));
       if (navy[0]) navy[0].ai.escort = s.id;
     }
@@ -392,18 +420,19 @@ export class Game {
   }
 
   // Nivåene et marineskip skal ha for å være en passe motstander for `top`.
-  navyLevels(top = this.strongestPirate()) {
-    const base = NPC_TYPES.n.lv;
+  navyLevels(top = this.strongestPirate(), sea = 0) {
+    const base = (sea ? FAR_TYPES : NPC_TYPES).n.lv;
+    const follow = sea ? FAR_FOLLOW : NAVY_FOLLOW;
     const lv = UPGRADES.map((_, i) => base[i] || 0);
     if (top && top.score >= SEASONED_SCORE) {
       // Styrken regnes medregnet det skuta er verdt i seg selv. Marinen tar den største skuta som ikke
       // alene gjør den sterkere enn den skal være, og kjøper resten som vanlige oppgraderinger.
-      const want = lv.map((v, i) => Math.max(v, Math.floor((top.lv[i] + CLASS_START[top.st.cls]) * NAVY_FOLLOW)));
+      const want = lv.map((v, i) => Math.max(v + CLASS_START[SHIPS[base[SHIP] || 0].cls], Math.floor((top.lv[i] + CLASS_START[top.st.cls]) * follow)));
       const least = Math.min(...want.slice(0, COMBAT).filter((_, i) => i !== 2));
       const cls = CLASS_START.findLastIndex((v) => v <= least);
       lv[SHIP] = cls;
       for (let i = 0; i < COMBAT; i++) {
-        const need = i === 2 ? Math.floor(top.st.cannons * NAVY_FOLLOW) - SHIPS[cls].guns : want[i] - CLASS_START[cls];
+        const need = i === 2 ? Math.floor(top.st.cannons * follow) - SHIPS[cls].guns : want[i] - CLASS_START[cls];
         lv[i] = Math.max(0, Math.min(levelCap(lv, i), need));
       }
     }
@@ -412,9 +441,10 @@ export class Game {
 
   // Ruster opp hvert marineskip ett nivå mot målet. Trengs det en større skute, bytter det til den først.
   refitNavy() {
-    const goal = this.navyLevels();
+    const goals = SEAS.map((_, sea) => this.navyLevels(undefined, sea));
     for (const s of this.ships.values()) {
       if (s.kind !== 'n' || s.dead) continue;
+      const goal = goals[s.sea];
       if (s.lv[SHIP] < goal[SHIP]) {
         s.lv = changeShip(s.lv, s.lv[SHIP] + 1);
       } else {
@@ -431,9 +461,9 @@ export class Game {
 
   // Skipene er rustet for den sterkeste piraten, men slåss med hver spiller som om de var rustet for hen.
   // Ellers ville én godt oppgradert spiller gjort havet umulig for de nye.
-  fitFor(pirate) {
-    const key = pirate.lv.join() + (pirate.score >= SEASONED_SCORE);
-    if (pirate.fit?.key !== key) pirate.fit = { key, st: shipStats(this.navyLevels(pirate)) };
+  fitFor(pirate, { sea }) {
+    const key = `${pirate.lv}/${pirate.score >= SEASONED_SCORE}/${sea}`;
+    if (pirate.fit?.key !== key) pirate.fit = { key, st: shipStats(this.navyLevels(pirate, sea)) };
     return pirate.fit.st;
   }
 
@@ -442,30 +472,30 @@ export class Game {
     const from = this.ships.get(attackerId);
     if (from?.kind === 'n' && s.kind === 'p') {
       const punch = (st) => (st.cannons * st.damage) / st.reload;
-      return dmg * Math.min(1, punch(this.fitFor(s)) / punch(from.st));
+      return dmg * Math.min(1, punch(this.fitFor(s, from)) / punch(from.st));
     }
     if (s.ai?.friend) return from?.ai?.mark === s.id ? dmg * WARD_HARM : 0;
     if (from?.kind === 'p' && s.ai?.soft) return dmg * s.ai.soft;
-    if (from?.kind === 'p' && s.kind === 'n') return dmg * Math.max(1, s.st.maxHp / this.fitFor(from).maxHp);
+    if (from?.kind === 'p' && s.kind === 'n') return dmg * Math.max(1, s.st.maxHp / this.fitFor(from, s).maxHp);
     return dmg;
   }
 
   // Skuddpremien vokser med hvor godt rustet skipet er, målt mot den som senket det.
   bounty(s, killer) {
-    const base = NPC_TYPES[s.kind];
+    const base = s.def || NPC_TYPES[s.kind];
     const strength = (lv) => {
       const st = shipStats(lv);
       let sum = st.cannons;
       for (let i = 0; i < COMBAT; i++) if (i !== 2) sum += (lv[i] || 0) + CLASS_START[st.cls];
       return sum;
     };
-    const worth = killer && s.kind === 'n' ? Math.min(strength(s.lv), strength(this.navyLevels(killer))) : strength(s.lv);
+    const worth = killer && s.kind === 'n' ? Math.min(strength(s.lv), strength(this.navyLevels(killer, s.sea))) : strength(s.lv);
     return Math.round((base.reward + 15 * Math.max(0, worth - strength(base.lv))) * (1 - s.robbed));
   }
 
   newWaypoint(s) {
     const home = s.ai.home; // fiendene i historien patruljerer der de skal vente
-    const p = home ? { x: home.x + rand(-70, 70), z: home.z + rand(-70, 70) } : this.freeSpot(40);
+    const p = home ? { x: home.x + rand(-70, 70), z: home.z + rand(-70, 70) } : this.freeSpot(40, s.sea);
     s.ai.wx = p.x;
     s.ai.wz = p.z;
     s.ai.until = this.time + 90;
@@ -691,7 +721,7 @@ export class Game {
       const a = rand(0, Math.PI * 2);
       const d = islandBlockRadius(isl) + rand(35, 80);
       const p = { x: isl.x + Math.cos(a) * d, z: isl.z + Math.sin(a) * d };
-      if (Math.max(Math.abs(p.x), Math.abs(p.z)) > WORLD - 30) continue;
+      if (!inSea(p.x, p.z, seaOf(isl.x), 30)) continue;
       if (this.clear(p.x, p.z, 25)) return p;
     }
     return this.freeSpot(30);
@@ -735,7 +765,7 @@ export class Game {
         const a = i < 30 ? ahead + (n % 2 ? -1 : 1) * rand(0.2, 0.7 + i * 0.05) : rand(-Math.PI, Math.PI);
         const d = rand(150, 190);
         const q = { x: at.x + Math.sin(a) * d, z: at.z + Math.cos(a) * d };
-        if (Math.max(Math.abs(q.x), Math.abs(q.z)) > WORLD - 30) continue;
+        if (!inSea(q.x, q.z, seaOf(at.x), 30)) continue;
         if (this.clear(q.x, q.z, 20)) p = q;
       }
       if (p) this.makeFoe(s, name, lv, p, { chase: CHASE_SIGHT, soft: CHASE_SOFT, mark });
@@ -843,7 +873,8 @@ export class Game {
   // steget i den.
   newTask(s) {
     const last = s.lastTask;
-    const far = this.islands.filter((o) => !o.side && Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
+    const sea = seaOf(s.x);
+    const far = this.islands.filter((o) => !o.side && seaOf(o.x) === sea && Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
     const kinds = Object.keys(MISSIONS).filter((k) => k !== last && k !== s.mission?.k && (k !== 'navy' || s.score >= 4 * SEASONED_SCORE) && (k !== 'post' || far.length));
     const k = kinds[Math.floor(Math.random() * kinds.length)];
     const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay };
@@ -851,13 +882,13 @@ export class Game {
       const o = far[Math.floor(Math.random() * far.length)];
       Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26, name: o.name });
     } else if (k === 'treasure') {
-      let p = this.freeSpot(30);
-      for (let i = 0; i < 20 && Math.hypot(p.x - s.x, p.z - s.z) < 250; i++) p = this.freeSpot(30);
+      let p = this.freeSpot(30, sea);
+      for (let i = 0; i < 20 && Math.hypot(p.x - s.x, p.z - s.z) < 250; i++) p = this.freeSpot(30, sea);
       Object.assign(m, { x: r1(p.x), z: r1(p.z), r: 14 });
     }
     // Lange turer betaler bedre, og større skuter får større oppdrag.
     if (m.r) m.pay += Math.hypot(m.x - s.x, m.z - s.z) * 0.12;
-    m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls)) / 10) * 10;
+    m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls) * (sea ? FAR_PAY : 1)) / 10) * 10;
     s.task = m;
     s.lastTask = k;
     this.events.push(['q', s.id, { ...m }]);
@@ -1155,7 +1186,9 @@ export class Game {
     } else if (!near) {
       s.aground = 0;
     }
-    s.x = clamp(s.x, -WORLD, WORLD);
+    // Marinen og handelsskipene holder seg i sitt eget hav.
+    const [west, east] = s.kind === 'p' ? [0, this.mayPass(s) ? 1 : 0] : [s.sea, s.sea];
+    s.x = clamp(s.x, SEAS[west][0], SEAS[east][1]);
     s.z = clamp(s.z, -WORLD, WORLD);
   }
 
@@ -1787,13 +1820,13 @@ export class Game {
             this.events.push(['sm', cloud.x, cloud.z, cloud.r, SMOKE_TIME, 0], ['q', prey.id, { ...m }]);
           }
         }
-      } else this.npcRespawns.push({ at: this.time + (NPC_TYPES[s.kind].respawn ?? NPC_RESPAWN_TIME), kind: s.kind });
+      } else this.npcRespawns.push({ at: this.time + ((s.def || NPC_TYPES[s.kind]).respawn ?? NPC_RESPAWN_TIME), kind: s.kind, sea: s.sea });
       if (s.kind === 'g') {
         // Lasten flyter opp i en ring rundt vraket, fritt fram for alle.
         for (let i = 0; i < GOLD_CHESTS; i++) {
           const a = i * 2.4;
           const d = 9 + 4.2 * Math.sqrt(i);
-          this.spawnCoin(s.x + Math.sin(a) * d, s.z + Math.cos(a) * d, 50);
+          this.spawnCoin(s.x + Math.sin(a) * d, s.z + Math.cos(a) * d, s.def?.chest || 50);
         }
       }
       if (killer && killer.kind === 'p') {
@@ -1805,7 +1838,7 @@ export class Game {
   }
 
   respawn(s) {
-    const p = this.safeSpot();
+    const p = this.safeSpot(seaOf(s.x));
     s.x = p.x;
     s.z = p.z;
     s.rot = rand(-Math.PI, Math.PI);
@@ -1847,9 +1880,13 @@ export class Game {
         this.coins.delete(c.id);
         this.events.push(['c-', c.id, 0]);
       }
-      if (this.coins.size < COIN_TARGET) this.spawnCoin();
-      if (this.barrels.size < BARREL_TARGET) this.spawnBarrel();
-      if (this.bottles.size < BOTTLE_TARGET) this.spawnBottle();
+      if (this.seas === 1 && [...this.ships.values()].some((s) => this.mayPass(s))) this.fillSea();
+      const short = (list, target, sea) => [...list.values()].filter((o) => seaOf(o.x) === sea).length < target[sea];
+      for (let sea = 0; sea < this.seas; sea++) {
+        if (short(this.coins, COIN_TARGET, sea)) this.spawnCoin(undefined, undefined, undefined, undefined, sea);
+        if (short(this.barrels, BARREL_TARGET, sea)) this.spawnBarrel(sea);
+        if (short(this.bottles, BOTTLE_TARGET, sea)) this.spawnBottle(sea);
+      }
     }
     if ((this.refitTimer += dt) >= NAVY_REFIT) {
       this.refitTimer = 0;
@@ -1857,7 +1894,7 @@ export class Game {
     }
     for (let i = this.npcRespawns.length - 1; i >= 0; i--) {
       if (this.time >= this.npcRespawns[i].at) {
-        this.spawnNpc(this.npcRespawns[i].kind);
+        this.spawnNpc(this.npcRespawns[i].kind, this.npcRespawns[i].sea);
         this.npcRespawns.splice(i, 1);
       }
     }
@@ -1911,7 +1948,7 @@ export class Game {
 
     if (target) {
       // Marinen holder også fart og rekkevidde på nivå med den den slåss mot.
-      const fit = s.kind === 'n' ? this.fitFor(target) : s.st;
+      const fit = s.kind === 'n' ? this.fitFor(target, s) : s.st;
       const range = Math.min(cannonRange(s.st), cannonRange(fit));
       // Sikt der målet er når kulene kommer fram, ikke der det er nå.
       const d0 = Math.hypot(target.x - s.x, target.z - s.z);
@@ -1965,7 +2002,7 @@ export class Game {
         let best = Infinity;
         for (const o of this.ships.values()) {
           const d = Math.hypot(o.x - s.x, o.z - s.z);
-          if (o.kind === 'm' && !taken.has(o.id) && d < best) [best, ward] = [d, o];
+          if (o.kind === 'm' && o.sea === s.sea && !taken.has(o.id) && d < best) [best, ward] = [d, o];
         }
         ai.escort = ward ? ward.id : 0;
       }
@@ -1987,7 +2024,7 @@ export class Game {
       desired = Math.atan2(ai.wx - s.x, ai.wz - s.z);
       if (this.time - s.lastHit < 12) {
         // Handelsskip under angrep flykter mot nærmeste marineskip, eller rett vekk fra angriperen.
-        th = 1;
+        th = s.def?.flee || 1;
         let guard = null;
         let best = HELP_RANGE;
         for (const o of this.ships.values()) {

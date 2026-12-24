@@ -6,7 +6,7 @@ import { coastTable } from '../shared.js';
 
 const G = 9.8;
 const STEEP = 0.55;
-const MAX_ISLANDS = 28;
+const MAX_ISLANDS = 28; // så mange øyer har grunne og brenning om gangen, de nærmeste først
 
 // [retning x, retning z, bølgelengde, amplitude]
 const RAW = [
@@ -80,7 +80,7 @@ ${COMMON}
 #define NT 6
 uniform vec3 uFar; // havet ute ved horisonten
 uniform vec3 uSunDir;
-uniform vec3 uIslands[NI]; // x, z, radius
+uniform vec4 uIslands[NI]; // x, z, radius
 uniform sampler2D uCoast; // kystlinjen til hver øy (rad) i alle retninger, som andel av radien
 uniform vec3 uTones[NT]; // dypt vann, mørk → lys
 uniform vec3 uShallow[NT]; // grunt vann rundt øyene
@@ -139,12 +139,12 @@ void main() {
   float area = vnoise(vBase * 0.02 + uTime * 0.012);
   float shore = 0.0, shallow = 0.0;
   for (int i = 0; i < NI; i++) {
-    vec3 isl = uIslands[i];
+    vec4 isl = uIslands[i];
     if (isl.z <= 0.0) continue;
     float d = length(vWorld.xz - isl.xy);
     if (d > isl.z * 2.0 + 14.0) continue;
     float ang = atan(vWorld.z - isl.y, vWorld.x - isl.x) / 6.2831853;
-    float row = (float(i) + 0.5) / float(NI);
+    float row = isl.w;
     float edge = textureLod(uCoast, vec2(ang, row), 0.0).r * isl.z;
     float slope = (textureLod(uCoast, vec2(ang + 0.005, row), 0.0).r * isl.z - edge) / (0.0314 * d);
     float off = (d - edge) / sqrt(1.0 + slope * slope);
@@ -225,15 +225,21 @@ function oceanGeometry(rings = 256, segs = 256, radius = 3600) {
 }
 
 export function createOcean({ far, sunDir, islands }) {
-  const isl = [];
-  for (let i = 0; i < MAX_ISLANDS; i++) {
-    const o = islands[i];
-    isl.push(o ? new THREE.Vector3(o.x, o.z, o.r) : new THREE.Vector3());
+  const isl = Array.from({ length: MAX_ISLANDS }, () => new THREE.Vector4());
+  // `w` er raden øya har i kystteksturen.
+  const all = islands.map((o, i) => ({ o, at: new THREE.Vector4(o.x, o.z, o.r, (i + 0.5) / islands.length), d: 0 }));
+  let [nearX, nearZ] = [Infinity, Infinity];
+  function pick(x, z) {
+    if (Math.hypot(x - nearX, z - nearZ) < 50) return;
+    [nearX, nearZ] = [x, z];
+    for (const k of all) k.d = Math.hypot(k.o.x - x, k.o.z - z) - k.o.r;
+    all.sort((a, b) => a.d - b.d);
+    isl.forEach((v, i) => all[i] && v.copy(all[i].at));
   }
   const N = coastTable(islands[0]).length;
-  const table = new Uint16Array(N * MAX_ISLANDS);
+  const table = new Uint16Array(N * islands.length);
   islands.forEach((o, i) => coastTable(o).forEach((v, j) => (table[i * N + j] = THREE.DataUtils.toHalfFloat(v))));
-  const coastTex = new THREE.DataTexture(table, N, MAX_ISLANDS, THREE.RedFormat, THREE.HalfFloatType);
+  const coastTex = new THREE.DataTexture(table, N, islands.length, THREE.RedFormat, THREE.HalfFloatType);
   coastTex.magFilter = coastTex.minFilter = THREE.LinearFilter;
   coastTex.wrapS = THREE.RepeatWrapping;
   coastTex.needsUpdate = true;
@@ -262,6 +268,7 @@ export function createOcean({ far, sunDir, islands }) {
     update(t, cx, cz) {
       material.uniforms.uTime.value = t;
       mesh.position.set(cx, 0, cz);
+      pick(cx, cz);
     },
   };
 }

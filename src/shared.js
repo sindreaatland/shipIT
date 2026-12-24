@@ -1,6 +1,11 @@
 // Delt mellom server (Durable Object) og klient: konstanter, oppgraderinger og verdensgenerering.
 
-export const WORLD = 900; // halv bredde på kartet
+export const WORLD = 900; // halv bredde på det første havet, og hele høyden på begge
+// Det andre havet, The Other Half, ligger øst for det første. Det åpner for hver spiller når hen er ferdig med bok én.
+export const FAR = 2100; // østkanten av det
+export const seaOf = (x) => (x > WORLD ? 1 : 0);
+export const SEAS = [[-WORLD, WORLD], [WORLD, FAR]]; // vest- og østkanten av hvert hav
+export const inSea = (x, z, sea, margin) => x > SEAS[sea][0] + margin && x < SEAS[sea][1] - margin && Math.abs(z) < WORLD - margin;
 export const GRAVITY = 30;
 export const BALL_VY = 10; // startfart oppover for kanonkuler
 export const CANNON_Y = 2.3; // høyde kanonene skyter fra
@@ -312,6 +317,22 @@ const ISLANDS = [
   ['Smuggler’s Hole', 28, 'claw', 'mesa'],
 ];
 
+// Øyene i The Other Half.
+const FAR_ISLANDS = [
+  ['Iron Harbour', 116, 'claw', 'volcano'],
+  ['Gallows Bay', 98, 'bay', 'mesa'],
+  ['Twice-Drowned Isle', 84, 'twin', 'autumn'],
+  ['Bone Orchard', 76, 'star', 'spruce'],
+  ['Ember Cay', 68, 'round', 'volcano'],
+  ['Half Moon Key', 62, 'bay', 'palm'],
+  ['Widow’s Tooth', 56, 'claw', 'mesa'],
+  ['Saltgrave', 52, 'long', 'sand'],
+  ['Last Candle', 46, 'star', 'autumn'],
+  ['Old Nobody', 42, 'twin', 'mesa'],
+  ['Ledger Rock', 36, 'long', 'spruce'],
+  ['Compass End', 32, 'round', 'sand'],
+];
+
 // De store øyene har faste plasser, der det er god plass mellom de andre.
 const BIG_ISLANDS = [
   { name: 'Thunder Crown', x: -680, z: 660, r: 104, shape: 'claw', land: 'volcano', seed: 5101 },
@@ -363,7 +384,7 @@ function makeRocks(isl, islands) {
     const a = rnd() * Math.PI * 2;
     const d = coast(isl, a) + 12 + rnd() * 26;
     const k = { x: isl.x + Math.cos(a) * d, z: isl.z + Math.sin(a) * d, r: 1.8 + rnd() * 2.4 };
-    if (Math.max(Math.abs(k.x), Math.abs(k.z)) > WORLD - 20 || inNarrows(k.x, k.z)) continue;
+    if (!inSea(k.x, k.z, seaOf(isl.x), 20) || inNarrows(k.x, k.z)) continue;
     if (rocks.some((o) => Math.hypot(o.x - k.x, o.z - k.z) < 26) || islands.some((o) => shoreDist(o, k.x, k.z).d < 8 + k.r)) continue;
     rocks.push(k);
   }
@@ -391,6 +412,16 @@ export function makeIslands() {
     }
   }
   islands.push(...BIG_ISLANDS.map((o) => ({ ...o })), ...makeNarrows());
+  // Det andre havet har sin egen rekke med tall og ligger sist, så øyene i det første blir liggende der de er.
+  const far = mulberry32(3546);
+  for (const [name, r, shape, land] of FAR_ISLANDS) {
+    for (let guard = 0; guard < 5000; guard++) {
+      const [x, z] = [WORLD + far() * (FAR - WORLD), (far() * 2 - 1) * WORLD];
+      if (!inSea(x, z, 1, r + 50) || islands.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 110)) continue;
+      islands.push({ x, z, r, seed: Math.floor(far() * 1e9), name, shape, land });
+      break;
+    }
+  }
   for (const isl of islands) isl.rocks = makeRocks(isl, islands);
   return islands;
 }

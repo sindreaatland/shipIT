@@ -91,6 +91,16 @@ klienten (`src/client/folk.js`).
 skylles inn fire minutter etter at den forrige ble tatt. Kanalen er full av skjær, og åtte vaktposter skyter på alle som
 kommer for nær. Skyter du ut en post, får du 15 gull, og vokterne er borte i halvannet minutt. Det gir ingen stjerner.
 
+## The Other Half
+
+Øst for det første havet ligger et til, og det åpner for hver spiller når hen er ferdig med bok én. Grensen er en rekke
+bøyer med rød lykt, som blir gul når den er åpen. Der ute er handelsskipene galeoner som tåler over tre ganger så mye og
+frakter fire ganger så mye, marinen er like sterk som den sterkeste piraten, gulltransporten er større, og oppdragene
+betaler dobbelt. Skipene holder seg i sitt eget hav. **Tab** viser begge havene når skjermen er bred nok, og kartet i
+hjørnet viser det man er i. Havet er tomt til noen som får seile dit, er på nett.
+
+Størrelsen (`FAR`) og øyene (`FAR_ISLANDS`) står i `src/shared.js`, og skipene (`FAR_TYPES`) i `src/server/game.js`.
+
 ## Oppdrag og gulltransport
 
 Historien, «Half to the Sea», er delt i bøker. Bok én har ni kapitler. Du druknet for sju år siden, og Havet tok

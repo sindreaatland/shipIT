@@ -2,15 +2,15 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, rigged, canBoard, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
+import { WORLD, FAR, seaOf, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, rigged, canBoard, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
-import { createSky, createIslands, createLife, FAR_SEA } from './world.js';
+import { createSky, createIslands, createLife, createBorder, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
 import { drawChart, drawRoll } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
-import { STORY, CAST, ENDINGS, SINKING, SINKING_LATE, TROPHIES, trophies, hasTrophy, storyStep } from '../story.js';
+import { STORY, CAST, ENDINGS, SINKING, SINKING_LATE, TROPHIES, trophies, hasTrophy, seaOpen, storyStep } from '../story.js';
 import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
@@ -48,6 +48,8 @@ const { group: land, chimneys, craters } = createIslands(islands);
 scene.add(land);
 const life = createLife(islands);
 const folk = createFolk(islands);
+const border = createBorder();
+scene.add(border.group);
 scene.add(folk.group);
 scene.add(life.group);
 const ocean = createOcean({ far: FAR_SEA, sunDir: sky.sunDir, islands });
@@ -982,6 +984,7 @@ function nearest(me, list) {
   let best = null;
   let bestD = Infinity;
   for (const o of list) {
+    if (seaOf(o.x) !== seaOf(me.x)) continue;
     const d = Math.hypot(o.x - me.x, o.z - me.z);
     if (d < bestD) [best, bestD] = [o, d];
   }
@@ -1915,6 +1918,8 @@ setCompact();
 // det man ser på. Prøveskytingen foregår langt utenfor kartet, med et eget skip og et mål.
 let berth = null; // øya skuta ligger ved nå
 let inNarrows = false;
+let inFar = false;
+let atBorder = false;
 let mooring = null; // { heading, shown, glide, was } mens verftet er åpent: kameraet, og hvordan det sto før
 let range = null;
 let shot = 0; // kula i prøveskytingen
@@ -2073,7 +2078,7 @@ function stopTest() {
   rings[0].visible = false;
   for (const id of [...state.balls.keys()]) if (id < 0) removeBall(id);
   for (const s of [...state.ships.values()]) if (s.id < 0) removeShip(s);
-  for (const h of hits) if (h.x > WORLD) h.age = Infinity; // tallene fra treffene på banen
+  for (const h of hits) if (h.z > WORLD) h.age = Infinity; // tallene fra treffene på banen
   document.body.classList.remove('testing');
   $('range').hidden = true;
   mooring.glide = 1.2;
@@ -2349,8 +2354,22 @@ function placeGuide() {
 function makeMap(canvasId, namesId, m) {
   const cv = $(canvasId);
   for (const roll of cv.closest('.scroll').querySelectorAll('.roll')) drawRoll(roll);
-  return { ctx: cv.getContext('2d'), S: cv.width, m, names: $(namesId), tags: [], chart: drawChart(islands, cv.width, m) };
+  return { ctx: cv.getContext('2d'), S: cv.height, m, names: $(namesId), tags: [], sheets: new Map() };
 }
+// Er The Other Half åpent for spilleren?
+const farOpen = () => seaOpen(myShip()?.meta.t || 0);
+// Legger fram arket som begynner ved `x0` i vest og er `span` meter bredt. Hvert ark tegnes én gang.
+function layOut(map, x0, span) {
+  const key = `${x0}/${span}`;
+  if (map.key === key) return false;
+  const W = Math.round((span / (2 * WORLD)) * map.S);
+  if (!map.sheets.has(key)) map.sheets.set(key, drawChart(islands, map.S, map.m, x0, W));
+  map.ctx.canvas.width = W;
+  Object.assign(map, { key, x0, span, W, chart: map.sheets.get(key) });
+  return true;
+}
+// Det første havet, eller den østligste delen av verden når spilleren er i det andre.
+const homeSheet = () => (farOpen() && seaOf(myShip().x) ? FAR - 2 * WORLD : -WORLD);
 const miniMap = makeMap('map', 'mapnames', 2.7);
 let bigMap = null; // tegnes først når startskjermen er oppe, se under
 setTimeout(() => {
@@ -2358,10 +2377,27 @@ setTimeout(() => {
   // Kanaløya er to halvdeler med ett navn.
   for (const o of [...islands.filter((o) => !o.side), { ...NARROWS, name: 'The Narrows' }]) {
     const el = bigMap.names.appendChild(Object.assign(document.createElement('em'), { textContent: o.name }));
-    el.style.left = `${(o.x / WORLD / 2 + 0.5) * 100}%`;
     el.style.top = `${((o.z + o.r) / WORLD / 2 + 0.5) * 100}%`;
+    el.at = o.x;
   }
+  layOutBig();
 }, 600);
+// Det store kartet viser begge havene når det andre er åpent og skjermen er bred nok, ellers det spilleren er i.
+function layOutBig() {
+  const wide = farOpen() && innerWidth >= 900;
+  if (!layOut(bigMap, wide ? -WORLD : homeSheet(), wide ? WORLD + FAR : 2 * WORLD)) return;
+  $('bigmap').classList.toggle('wide', wide);
+  for (const el of bigMap.names.querySelectorAll('em')) {
+    const k = (el.at - bigMap.x0) / bigMap.span;
+    el.hidden = k < 0 || k > 1;
+    el.style.left = `${k * 100}%`;
+  }
+  // Rullene er like brede som arket.
+  for (const roll of document.querySelectorAll('#bigmap .roll')) {
+    roll.width = Math.round((220 * bigMap.W) / bigMap.S) + 2 * roll.dataset.knob;
+    drawRoll(roll);
+  }
+}
 
 // Kartet rulles sammen før det blir borte. Åpnes det igjen imens, rulles det bare ut på nytt.
 function showBigMap(open) {
@@ -2373,35 +2409,36 @@ $('bigmap').addEventListener('animationend', (e) => {
   if (e.animationName === 'rollup') $('bigmap').hidden = true;
 });
 
-function drawMap({ ctx: map, S, m, names, tags, chart }) {
-  const p = (v) => (v / WORLD / 2 + 0.5) * S;
+function drawMap({ ctx: map, S, W, x0, m, names, tags, chart }) {
+  const X = (v) => ((v - x0) / WORLD / 2) * S;
+  const Z = (v) => (v / WORLD / 2 + 0.5) * S;
   const me = myShip();
   const target = me && me.alive ? guideTarget(me) : null;
-  map.clearRect(0, 0, S, S); // kantene er revet og gjennomsiktige
+  map.clearRect(0, 0, W, S); // kantene er revet og gjennomsiktige
   map.drawImage(chart, 0, 0);
   const dot = Math.max(1, Math.round(m * 0.8));
   map.fillStyle = '#8a5a3c';
-  for (const b of state.barrels.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot, dot);
+  for (const b of state.barrels.values()) map.fillRect(Math.round(X(b.x)), Math.round(Z(b.z)), dot, dot);
   for (const b of state.bottles.values()) {
-    const [x, y, r] = [Math.round(p(b.x)), Math.round(p(b.z)), Math.round(m * 1.3)];
+    const [x, y, r] = [Math.round(X(b.x)), Math.round(Z(b.z)), Math.round(m * 1.3)];
     map.fillStyle = '#3d2c4d';
     map.fillRect(x - r, y - r, r * 2, r * 2);
     map.fillStyle = TASK_COLOR;
     map.fillRect(x - r + dot, y - r + dot, (r - dot) * 2, (r - dot) * 2);
   }
   map.fillStyle = '#c23a3a';
-  for (const b of state.mines.values()) map.fillRect(Math.round(p(b.x)), Math.round(p(b.z)), dot * 2, dot * 2);
+  for (const b of state.mines.values()) map.fillRect(Math.round(X(b.x)), Math.round(Z(b.z)), dot * 2, dot * 2);
   map.fillStyle = '#e8604a';
-  for (const o of state.oil) map.fillRect(Math.round(p(o.x)), Math.round(p(o.z)), dot, dot);
+  for (const o of state.oil) map.fillRect(Math.round(X(o.x)), Math.round(Z(o.z)), dot, dot);
   for (const c of state.coins.values()) {
     const r = (!c.v ? 3 : c.v >= 40 ? 2 : 1) * dot;
     map.fillStyle = c.v ? '#b8761a' : `#${MATERIALS[c.m].color.toString(16).padStart(6, '0')}`;
-    map.fillRect(Math.round(p(c.x)), Math.round(p(c.z)), r, r);
+    map.fillRect(Math.round(X(c.x)), Math.round(Z(c.z)), r, r);
   }
   for (const [goal, color] of [[task, TASK_COLOR], [mission, '#ff5a3c']]) {
     if (!goal?.r && goal?.k !== 'escort') continue;
     // Kryss der oppdraget skal utføres
-    const [x, y, r] = [p(goal.x), p(goal.z), 4 * m];
+    const [x, y, r] = [X(goal.x), Z(goal.z), 4 * m];
     for (const [c, w] of [['#05101c', 4 * m], [color, 2 * m]]) {
       map.strokeStyle = c;
       map.lineWidth = w;
@@ -2415,14 +2452,14 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
   }
   let used = 0;
   for (const s of state.ships.values()) {
-    if (!s.alive || concealed(s)) continue;
+    if (!s.alive || concealed(s) || X(s.x) < 0 || X(s.x) > W) continue;
     const mine = s.id === state.myId;
     const player = s.meta.k === 'p';
     // Spillere er store med mørk kant; marinen og handelsskipene er små.
     const boss = s.id === mission?.ship;
     const size = (mine ? 5 : player || boss ? 4.2 : s.meta.k === 'g' ? 4.6 : 2.6) * m;
     map.save();
-    map.translate(p(s.x), p(s.z));
+    map.translate(X(s.x), Z(s.z));
     if (s === target) {
       map.strokeStyle = '#c23a3a';
       map.lineWidth = m;
@@ -2450,10 +2487,10 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
       used++;
       const text = mine ? 'You' : s.meta.n;
       if (el.textContent !== text) el.textContent = text;
-      const y = p(s.z) / S;
+      const y = Z(s.z) / S;
       el.hidden = false;
       const half = el.offsetWidth / 2 / names.clientWidth; // hold hele navnet innenfor kartet
-      el.style.left = `${clamp(p(s.x) / S, half, 1 - half) * 100}%`;
+      el.style.left = `${clamp(X(s.x) / W, half, 1 - half) * 100}%`;
       el.style.top = `${y * 100}%`;
       el.classList.toggle('above', y > 0.86);
       el.classList.toggle('target', s === target);
@@ -2462,7 +2499,7 @@ function drawMap({ ctx: map, S, m, names, tags, chart }) {
   for (; used < tags.length; used++) tags[used].hidden = true;
   // Vindpil oppe i hjørnet
   map.save();
-  map.translate(S - 13 * m, 13 * m);
+  map.translate(W - 13 * m, 13 * m);
   map.scale(m, m);
   map.rotate(-state.wind);
   map.fillStyle = '#8c2636';
@@ -2673,9 +2710,17 @@ renderer.setAnimationLoop((nowMs) => {
       const narrow = !!me?.alive && Math.abs(me.x - NARROWS.x) < 45 && Math.abs(me.z - NARROWS.z) < NARROWS.r + 25;
       if (narrow && !inNarrows) feed('The Narrows: treasure, rocks and toll keepers. Mind your hull!');
       inNarrows = narrow;
+      const far = !!me?.alive && seaOf(me.x) === 1;
+      if (far && !inFar) feed('The Other Half: bigger ships, richer cargo and a stronger navy');
+      inFar = far;
+      const shut = !!me?.alive && me.x > WORLD - 15 && !farOpen();
+      if (shut && !atBorder) feed('The sea to the east opens when you finish book 1');
+      atBorder = shut;
       $('shopbtn').hidden = !berth || yardOpen;
       if (yardOpen && me && !yardAt(islands, me.x, me.z, 20)) leaveYard('The ship drifted away from the shipyard');
+      layOut(miniMap, homeSheet(), 2 * WORLD);
       drawMap(miniMap);
+      if (bigMap) layOutBig(); // arket tegnes når havet åpner, så kartet kommer fram med en gang
     }
     const big = keys.has('Tab') || mapPinned;
     showBigMap(big);
@@ -2754,6 +2799,7 @@ renderer.setAnimationLoop((nowMs) => {
   wakes.update([...state.ships.values()].filter((s) => Math.hypot(s.x - focus.x, s.z - focus.z) < 650), t);
   fx.update(dt, t, camera);
   ocean.update(t, camera.position.x, camera.position.z);
+  border.update(t, waveHeight, farOpen());
   sky.update(t, focus);
   pixels.render(scene, camera);
 });

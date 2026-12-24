@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { toon } from './toon.js';
 import { sceneColor } from './pixel.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { mulberry32, coast } from '../shared.js';
+import { WORLD, mulberry32, coast } from '../shared.js';
 
 const SUN_ELEVATION = 24;
 const SUN_AZIMUTH = 215;
@@ -737,6 +737,40 @@ export function createIslands(islands) {
 }
 
 // Liv rundt om på havet: måker som kretser over øyene, og delfiner som hopper i nærheten av skipet.
+// Grensen mellom havene: en rekke bøyer med lykt, røde til The Other Half er åpent for spilleren og så gule.
+export function createBorder() {
+  const buoys = mergeGeometries([
+    tinted(new THREE.CylinderGeometry(1.5, 1.1, 1.6, 8), 0xa8392f),
+    tinted(new THREE.CylinderGeometry(0.75, 1.5, 1.8, 8), 0xf2e3c0).translate(0, 1.7, 0),
+    tinted(new THREE.CylinderGeometry(0.4, 0.75, 1.5, 8), 0xa8392f).translate(0, 3.35, 0),
+    tinted(new THREE.ConeGeometry(0.85, 0.6, 6), 0x3d2c4d).translate(0, 5.6, 0),
+  ]);
+  buoys.computeVertexNormals();
+  const N = Math.floor((WORLD * 2) / 45);
+  const glow = new THREE.MeshBasicMaterial();
+  const meshes = [new THREE.InstancedMesh(buoys, toon({ vertexColors: true, flatShading: true }), N), new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1.2, 6).translate(0, 4.7, 0), glow, N)];
+  const group = new THREE.Group();
+  for (const mesh of meshes) {
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  }
+  const at = new THREE.Object3D();
+  return {
+    group,
+    update(t, wave, open) {
+      glow.color.copy(sceneColor(open ? '#ffd34f' : '#ff5a3c'));
+      for (let i = 0; i < N; i++) {
+        const z = (i + 0.5) * 45 - WORLD;
+        at.position.set(WORLD, wave(WORLD, z, t), z);
+        at.rotation.set(Math.sin(t * 1.1 + i * 1.7) * 0.14, i, Math.cos(t * 0.9 + i * 2.3) * 0.14);
+        at.updateMatrix();
+        for (const mesh of meshes) mesh.setMatrixAt(i, at.matrix);
+      }
+      for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
 export function createLife(islands) {
   const group = new THREE.Group();
   const rnd = mulberry32(4242);
