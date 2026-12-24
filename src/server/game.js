@@ -14,6 +14,9 @@ import {
   SHIPS,
   TOP_CLASS,
   changeShip,
+  savedPaid,
+  sellPrice,
+  shipWorth,
   savedFleet,
   CLASS_START,
   KEGS,
@@ -519,6 +522,7 @@ export class Game {
     const s = this.makeShip('p', name, lv, color, this.safeSpot());
     Object.assign(s, savedArms(saved), { fleet: savedFleet(saved, lv[SHIP]) });
     s.fleet[lv[SHIP]] = s.lv;
+    s.paid = savedPaid(saved, s.fleet);
     this.refit(s);
     s.hp = s.st.maxHp;
     s.gold = whole(saved?.gold);
@@ -627,10 +631,48 @@ export class Game {
     if (!s.fleet[k]) {
       if (s.gold < SHIPS[k].cost) return;
       s.gold -= SHIPS[k].cost;
+      s.paid[k] = SHIPS[k].cost;
     }
     s.fleet[s.lv[SHIP]] = s.lv;
     s.lv = s.fleet[k] = changeShip(s.lv, k, s.fleet[k]);
     this.rebuild(s, true);
+  }
+
+  // Selger noe som er kjøpt: skute `k`, en type kanoner, seil eller skrog, en fra mannskapet, utstyr, eller det øverste
+  // nivået av oppgradering `k`. Skuta man seiler, kan ikke selges, og selges en del som er i bruk, tar den vanlige over.
+  sell(id, what, k) {
+    const s = this.ships.get(id);
+    if (!s || s.kind !== 'p' || s.dead || !this.inYard(s)) return;
+    let sum;
+    if (what === 'ship') {
+      if (!SHIPS[k]?.cost || !s.fleet[k] || k === s.lv[SHIP]) return;
+      sum = shipWorth(s.fleet[k], s.paid[k]);
+      s.fleet[k] = null;
+      s.paid[k] = 0;
+    } else if (what === 'up') {
+      if (!s.lv[k] || k === SHIP || UPGRADES[k].stock) return;
+      sum = UPGRADES[k].costs[--s.lv[k]];
+      const oldMax = s.st.maxHp;
+      this.refit(s);
+      s.hp = Math.max(1, s.hp + s.st.maxHp - oldMax);
+    } else if (what === 'crew' || what === 'gear') {
+      if (!s[what].includes(k)) return;
+      sum = (what === 'gear' ? GEAR : CREW)[k].cost;
+      s[what] = s[what].filter((o) => o !== k);
+      this.rebuild(s, false);
+    } else {
+      if (!Object.hasOwn(PARTS, what)) return;
+      const { list, now, own } = PARTS[what];
+      if (!list[k]?.cost || !s[own][k]) return;
+      sum = list[k].cost;
+      s[own][k] = false;
+      if (s[now] === k) {
+        s[now] = 0;
+        this.rebuild(s, what === 'gun');
+      }
+    }
+    s.gold += sellPrice(sum);
+    s.dirty = true;
   }
 
   // Skuta er like skadet som før, så verken skrog eller skute kan byttes for å reparere.
@@ -986,6 +1028,7 @@ export class Game {
     if (s.kind === 'p') {
       Object.assign(m, { u: s.gun, us: s.guns.map(Number), r: s.rig, rs: s.rigs.map(Number), w: s.wood, ws: s.woods.map(Number), am: s.ammo, ld: s.load });
       m.f = s.fleet;
+      m.pd = s.paid;
       m.cr = s.crew;
       m.gr = s.gear;
       m.mt = s.mats;

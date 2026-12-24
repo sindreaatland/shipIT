@@ -1,6 +1,6 @@
 // Verftet på skjermen: faner for delene av skuta, kort å velge mellom, og hva valget gjør med tallene før man
 // kjøper. Skuta selv, kameraet og prøveskytingen styres fra main.js.
-import { UPGRADES, MATERIALS, matNeed, CREW, GEAR, onDuty, PARTS, AMMO, MAX_AMMO, SHIP, SHIPS, KEGS, OIL, levelCap, changeShip, shipStats, cannonRange } from '../shared.js';
+import { UPGRADES, MATERIALS, matNeed, CREW, GEAR, onDuty, PARTS, AMMO, MAX_AMMO, SHIP, SHIPS, KEGS, OIL, levelCap, changeShip, shipStats, cannonRange, sellPrice, shipWorth } from '../shared.js';
 
 const $ = (id) => document.getElementById(id);
 const up = (key) => ({ up: UPGRADES.findIndex((u) => u.key === key) });
@@ -21,8 +21,8 @@ export const lookStats = (o) => shipStats(o.l, 'p', o.u, o.r, o.w, o.cr);
 
 // Det skuta har et visst antall plasser til: lista, feltet i beskjeden fra serveren, og ordene på kortene.
 const BERTHS = {
-  crew: { list: CREW, own: 'cr', on: 'On duty', off: 'Ashore', use: 'Put on duty', buy: 'Hire', out: 'Takes over from the' },
-  gear: { list: GEAR, own: 'gr', on: 'Rigged', off: 'Owned', use: 'Rig', buy: 'Buy', out: 'Replaces the' },
+  crew: { list: CREW, own: 'cr', on: 'On duty', off: 'Ashore', use: 'Put on duty', buy: 'Hire', sell: 'Let go', out: 'Takes over from the' },
+  gear: { list: GEAR, own: 'gr', on: 'Rigged', off: 'Owned', use: 'Rig', buy: 'Buy', sell: 'Sell', out: 'Replaces the' },
 };
 
 const STATS = [
@@ -91,6 +91,19 @@ function describe(it, m) {
   return { name: u.name, desc: need > m.mt[u.mat] ? `${u.desc}. ${mat.from}` : u.desc, pips: [lv, cap, u.costs.length], tag: cost === undefined ? 'Max' : lv >= cap ? 'Bigger ship' : need ? `${cost} + ${need} ${mat.key}` : cost, act, look: lv < cap ? next : m, send: { t: 'buy', k: it.up }, sale: true };
 }
 
+// Kan det selges, og for hvor mye? Forråd og kuler er til å bruke opp, og skuta man seiler, må man gå fra borde på først.
+function saleOf(it, m) {
+  const offer = (w, k, sum, verb = 'Sell') => ({ label: `${verb} for ${sellPrice(sum)} gold`, send: { t: 'sell', w, k } });
+  if (it.part) {
+    const { cost } = PARTS[it.part].list[it.k];
+    return cost && m[META[it.part][1]][it.k] ? offer(it.part, it.k, cost) : null;
+  }
+  for (const [t, w] of Object.entries(BERTHS)) if (t in it) return m[w.own].includes(it[t]) ? offer(t, it[t], w.list[it[t]].cost, w.sell) : null;
+  if ('ship' in it) return SHIPS[it.ship].cost && m.f[it.ship] && it.ship !== m.l[SHIP] ? offer('ship', it.ship, shipWorth(m.f[it.ship], m.pd[it.ship])) : null;
+  if (!('up' in it) || UPGRADES[it.up].stock || !m.l[it.up]) return null;
+  return offer('up', it.up, UPGRADES[it.up].costs[m.l[it.up] - 1], `Sell level ${m.l[it.up]}`);
+}
+
 // Har spilleren råd til noe som gjør skuta bedre? Forråd og kuler teller ikke.
 const onSale = (tab, m) => tab.groups.some(([, items]) => items.some((it) => {
   const d = describe(it, m);
@@ -104,6 +117,7 @@ export function createYard({ send, show, turn }) {
   let tab = TABS[1];
   let pick = null;
   let cards = [];
+  let asked = ''; // salget som venter på det andre trykket
   let heads = []; // overskriftene som følger med på hva man har
 
   const tabs = TABS.map((o) => {
@@ -142,6 +156,7 @@ export function createYard({ send, show, turn }) {
         el.innerHTML = '<span></span><em></em><small></small>';
         el.addEventListener('click', () => {
           pick = it;
+          asked = '';
           refresh();
         });
         cards.push([el, it]);
@@ -183,6 +198,12 @@ export function createYard({ send, show, turn }) {
     $('yarddesc').textContent = d.desc;
     $('yarddo').textContent = d.act.label;
     $('yarddo').disabled = !d.act.can;
+    // Salg krever to trykk, så ingen selger noe i vanvare.
+    const sale = saleOf(pick, meta);
+    if (sale?.label !== asked) asked = '';
+    $('yardsell').hidden = !sale;
+    $('yardsell').classList.toggle('sure', !!asked);
+    $('yardsell').textContent = asked ? `Sure? ${asked}` : sale?.label || '';
     const [now, then] = [lookStats(meta), lookStats(d.look)];
     STATS.forEach(([, max, digits, unit, get], i) => {
       const [a, b] = [get(now), get(then)];
@@ -204,6 +225,16 @@ export function createYard({ send, show, turn }) {
     if (!d.act.can || performance.now() - bought < 600) return;
     bought = performance.now();
     send(d.send);
+  });
+  $('yardsell').addEventListener('click', () => {
+    const sale = saleOf(pick, meta);
+    if (!sale || performance.now() - bought < 600) return;
+    if (asked) {
+      bought = performance.now();
+      asked = '';
+      send(sale.send);
+    } else asked = sale.label;
+    refresh();
   });
 
   return {

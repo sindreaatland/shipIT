@@ -147,26 +147,36 @@ export const saveOf = (ship) => ({
   pals: [...ship.pals].filter((uid) => uid[0] !== '#'),
   ...Object.fromEntries(Object.values(PARTS).flatMap(({ list, now, own }) => [[own, list.filter((_, i) => i && ship[own][i]).map((o) => o.key)], [now, list[ship[now]].key]])),
   fleet: Object.fromEntries(SHIPS.map(({ key }, k) => [key, k === ship.lv[SHIP] ? ship.lv : ship.fleet[k]]).filter(([, lv]) => lv)),
+  paid: Object.fromEntries(SHIPS.map(({ key }, k) => [key, ship.paid[k]]).filter(([, sum]) => sum)),
   crew: ship.crew.map((k) => CREW[k].key), gear: ship.gear.map((k) => GEAR[k].key), mats: Object.fromEntries(MATERIALS.map((o, i) => [o.key, ship.mats[i]])),
   ammo: Object.fromEntries(AMMO.map((a, i) => [a.key, ship.ammo[i]]).filter(([, n]) => n)), load: AMMO[ship.load].key,
 });
 export const savedLevels = (keys, lv) => UPGRADES.map((up) => lv[keys.indexOf(up.key)] || 0);
 
 // Skutene. Den siste plassen i nivåene er nummeret på den man seiler. Hver skute har sine egne oppgraderinger,
-// som begynner på null, og de man har kjøpt, kan byttes fritt i verftet. `cls` er klassen: hver klasse starter
+// som begynner på null, og de man har kjøpt, kan byttes fritt i verftet.
+// `was` er prisen før skutene ble dyrere, og `cls` er klassen: hver klasse starter
 // litt over der den forrige slutter, og kan oppgraderes ett nivå høyere. `hp`, `speed` og `turn` er ganget med det
 // klassen gir, `guns` er kanoner per side før noen er kjøpt, `crew` køyene til mannskapet og plassene til utstyret, og `lob` ladetiden for mortere. Nye skuter legges
 // til sist, og de tre første er én fra hver klasse i rekkefølge, for det regner marinen med.
 export const SHIP = UPGRADES.length - 1;
 export const SHIPS = [
   { key: 'corvette', name: 'Corvette', desc: 'Where everyone starts. A little of everything', cost: 0, cls: 0, size: 1, guns: 2, crew: 1 },
-  { key: 'frigate', name: 'Frigate', desc: 'Solid all-rounder with chase guns', cost: 5000, cls: 1, size: 1.15, guns: 5, crew: 2 },
-  { key: 'galleon', name: 'Galleon', desc: 'Two gun decks. Heavy, slow and frightening', cost: 45000, cls: 2, size: 1.3, guns: 8, crew: 3, hp: 1.2, speed: 0.85, turn: 0.75 },
-  { key: 'cutter', name: 'Cutter', desc: 'Tiny and quick. Turns on a coin, few guns', cost: 3500, cls: 1, size: 0.9, guns: 3, crew: 1, hp: 0.65, speed: 1.15, turn: 1.4 },
-  { key: 'ketch', name: 'Bomb ketch', desc: 'Slow, but mortars load twice as fast', cost: 6000, cls: 1, size: 1.1, guns: 4, crew: 2, hp: 0.95, speed: 0.85, turn: 0.85, lob: 0.5 },
-  { key: 'clipper', name: 'Clipper', desc: 'The fastest thing afloat, even against the wind', cost: 22000, cls: 2, size: 1.25, guns: 5, crew: 2, hp: 0.65, speed: 1.12, turn: 1.1, upwind: 0.4 },
+  { key: 'frigate', name: 'Frigate', desc: 'Solid all-rounder with chase guns', cost: 5000, was: 2500, cls: 1, size: 1.15, guns: 5, crew: 2 },
+  { key: 'galleon', name: 'Galleon', desc: 'Two gun decks. Heavy, slow and frightening', cost: 45000, was: 9000, cls: 2, size: 1.3, guns: 8, crew: 3, hp: 1.2, speed: 0.85, turn: 0.75 },
+  { key: 'cutter', name: 'Cutter', desc: 'Tiny and quick. Turns on a coin, few guns', cost: 3500, was: 1500, cls: 1, size: 0.9, guns: 3, crew: 1, hp: 0.65, speed: 1.15, turn: 1.4 },
+  { key: 'ketch', name: 'Bomb ketch', desc: 'Slow, but mortars load twice as fast', cost: 6000, was: 2800, cls: 1, size: 1.1, guns: 4, crew: 2, hp: 0.95, speed: 0.85, turn: 0.85, lob: 0.5 },
+  { key: 'clipper', name: 'Clipper', desc: 'The fastest thing afloat, even against the wind', cost: 22000, was: 7000, cls: 2, size: 1.25, guns: 5, crew: 2, hp: 0.65, speed: 1.12, turn: 1.1, upwind: 0.4 },
 ];
 export const TOP_CLASS = 2;
+
+// Salg i verftet: så stor del av gullet får man tilbake. Materialene er brukt opp.
+export const SELL_BACK = 0.6;
+export const sellPrice = (sum) => Math.floor(sum * SELL_BACK);
+// Gullet som er lagt i en skute: det den kostet (`paid`) og oppgraderingene om bord.
+export const shipWorth = (lv, paid) => UPGRADES.reduce((sum, up, i) => sum + (up.stock ? 0 : up.costs.slice(0, i === SHIP ? 0 : lv[i]).reduce((a, b) => a + b, 0)), paid);
+// Hva spilleren betalte for hver skute. Skuter lagret før det ble husket, ble kjøpt til den gamle prisen (`was`).
+export const savedPaid = (saved, fleet) => SHIPS.map(({ key, cost, was = 0 }, k) => (fleet[k] ? Math.min(cost, Math.max(0, Math.floor(Number(saved?.paid?.[key] ?? was) || 0))) : 0));
 export const OIL_TIME = 5; // sekunder oljen renner ut, og sekunder hver flekk brenner
 export const MAX_GUNS_PER_DECK = 6;
 // Så mange nivåer er klassen verdt i seg selv: ett mer enn den forrige klassen kunne kjøpe.

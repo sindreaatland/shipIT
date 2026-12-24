@@ -183,6 +183,13 @@ over. Tallene er uten oppgraderinger:
 Korvetten stopper to nivåer under maks. Kutter, fregatt og ketsj når ett nivå høyere, og klipper og galeon når helt opp.
 Historien krever en større skute enn korvetten i kapittel fem. Klipperen og galeonen er det man sparer lenge til.
 
+### Salg
+
+I verftet kan du selge det du har kjøpt, og får igjen 60 % av gullet: skuter, kanontyper, seil, skrog, mannskap, utstyr og det
+øverste nivået av en oppgradering. En skute selges med oppgraderingene sine, og du får igjen for det du betalte for den.
+Materialer får du ikke tilbake, og tønner, olje og kuler kan ikke selges. Skuta du seiler, må du bytte bort først.
+Knappen må trykkes to ganger.
+
 ### Materialer
 
 De to øverste nivåene av hver oppgradering koster materialer i tillegg til gull: to for det nest øverste, og fire for det

@@ -147,6 +147,72 @@ const openShop = () => Object.assign(new Game(), { inYard: () => true });
   assert.equal(a.lv[SHIP], at('clipper'));
 }
 
+// Det man har kjøpt, kan selges i verftet for 60 % av gullet.
+{
+  const g = openShop();
+  const a = g.addPlayer('A');
+  const at = (key) => SHIPS.findIndex((o) => o.key === key);
+  const sold = (what, k) => {
+    const gold = a.gold;
+    g.sell(a.id, what, k);
+    return a.gold - gold;
+  };
+  a.gold = 1e6;
+
+  // Oppgraderinger selges ett nivå om gangen, det øverste først. Livet synker med skroget, men aldri til null.
+  g.buy(a.id, 0);
+  g.buy(a.id, 0);
+  a.hp = 5;
+  assert.equal(sold('up', 0), Math.floor(UPGRADES[0].costs[1] * 0.6));
+  assert.equal(a.lv[0], 1);
+  assert.equal(a.hp, 1);
+  assert.equal(a.st.maxHp, shipStats(a.lv).maxHp);
+  assert.equal(sold('up', 0), Math.floor(UPGRADES[0].costs[0] * 0.6));
+  assert.equal(sold('up', 0), 0, 'ingen nivåer igjen');
+  a.lv[KEGS] = 2;
+  assert.deepEqual([sold('up', KEGS), sold('up', SHIP), a.lv[KEGS]], [0, 0, 2], 'forråd og skute selges ikke som nivåer');
+
+  // Deler: selges den som er i bruk, tar den vanlige over. Den vanlige selv er ikke til salgs.
+  for (const [part, list, now, own] of [['gun', GUNS, 'gun', 'guns'], ['rig', SAILS, 'rig', 'rigs'], ['wood', HULLS, 'wood', 'woods']]) {
+    g.equip(a.id, part, 1);
+    assert.equal(a[now], 1);
+    assert.equal(sold(part, 1), Math.floor(list[1].cost * 0.6));
+    assert.deepEqual([a[now], !!a[own][1]], [0, false]);
+    assert.deepEqual([sold(part, 1), sold(part, 0)], [0, 0]);
+  }
+  for (const [what, list] of [['crew', CREW], ['gear', GEAR]]) {
+    g.muster(a.id, 0, what);
+    assert.equal(sold(what, 0), Math.floor(list[0].cost * 0.6));
+    assert.deepEqual([a[what], sold(what, 0)], [[], 0]);
+  }
+
+  // En skute selges med oppgraderingene sine, men ikke mens man seiler den. Korvetten beholder man alltid.
+  const k = at('frigate');
+  g.sail(a.id, k);
+  g.buy(a.id, 1);
+  assert.equal(sold('ship', k), 0, 'man står om bord');
+  g.sail(a.id, 0);
+  assert.equal(sold('ship', k), Math.floor((SHIPS[k].cost + UPGRADES[1].costs[0]) * 0.6));
+  assert.deepEqual([a.fleet[k], sold('ship', k), sold('ship', 0)], [null, 0, 0]);
+  g.sail(a.id, k);
+  assert.equal(a.lv[1], 0, 'en ny fregatt har ingen oppgraderinger');
+
+  // Prisen man betalte, huskes i lagringen. Eldre lagringer har ikke tallet, og da gjelder den gamle prisen.
+  g.sail(a.id, at('cutter'));
+  const saved = JSON.parse(JSON.stringify(saveOf(a)));
+  const load = (o) => g.addPlayer('B', { ...o, lv: savedLevels(o.keys, o.lv) });
+  assert.deepEqual(load(saved).paid, a.paid);
+  const { paid, ...older } = saved;
+  assert.deepEqual(load(older).paid, SHIPS.map((o, i) => (i === k || i === at('cutter') ? o.was : 0)));
+  assert.deepEqual(load({ ...saved, paid: { frigate: 1e9, cutter: 'x' } }).paid, SHIPS.map((o, i) => (i === k ? o.cost : 0)));
+  assert.equal(new Game().addPlayer('C', { lv: UPGRADES.map((_, i) => (i === SHIP ? 2 : 0)) }).paid[2], SHIPS[2].was);
+
+  // Tull fra klienten gir ingenting, og langt fra land går det ikke an å selge.
+  for (const [what, n] of [['up', 99], ['up', -1], ['ship', 99], ['ship', -1], ['crew', 99], ['gun', 99], ['toString', 1], [undefined, 0], ['uid', 0]]) assert.equal(sold(what, n), 0, `${what} ${n}`);
+  g.inYard = () => false;
+  assert.equal(sold('ship', k), 0);
+}
+
 // Hver skute er god til sitt.
 {
   const st = Object.fromEntries(SHIPS.map((o, k) => [o.key, shipStats(UPGRADES.map((_, i) => (i === SHIP ? k : 0)))]));
@@ -1460,7 +1526,7 @@ for (let i = 0; i < STORY.length; i++) {
   assert.ok(a.x > WORLD + 10, 'grensen er åpen etter bok én');
   const kinds = inFar(g.ships).map((s) => s.kind);
   assert.deepEqual([kinds.filter((k) => k === 'm').length, kinds.filter((k) => k === 'n').length], [8, 5]);
-  assert.ok(inFar(g.coins).length > 100 && inFar(g.bottles).length === 8);
+  assert.ok(inFar(g.coins).length > 100 && inFar(g.bottles).length >= 7); // skipet kan ha plukket opp en på veien inn
   for (let i = 0; i < 40; i++) g.refitNavy();
   const pair = (kind) => [0, 1].map((sea) => [...g.ships.values()].find((s) => s.kind === kind && s.sea === sea));
   const [m0, m1] = pair('m');

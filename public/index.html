@@ -255,6 +255,9 @@
   #yard #yarddo, #yard #rangefire { color: #2a1a05; background: var(--gold); border: 0; box-shadow: 0 4px 0 #8a6217; }
   #yard #yarddo { width: 100%; margin-top: 12px; padding: 7px; font-size: 24px; }
   #yard #yarddo:hover:enabled, #yard #rangefire:hover { background: #ffd774; }
+  #yard #yardsell { width: 100%; margin-top: 8px; padding: 4px; font-size: 18px; color: var(--muted); }
+  #yard #yardsell[hidden] { display: none; }
+  #yard #yardsell:hover, #yard #yardsell.sure { color: var(--text); border-color: var(--bad); }
   #yard #yarddo:disabled { color: var(--muted); background: #1b3a52; box-shadow: none; cursor: default; }
   #spots button { position: absolute; left: 0; top: 0; padding: 2px 9px; pointer-events: auto; background: rgba(10, 26, 44, 0.8); }
   #yard #spots .on { color: #2a1a05; background: var(--gold); border-color: #fff0b0; }
@@ -502,6 +505,7 @@
     body.compact #yardstats { grid-template-columns: 1fr 1fr 1fr; gap: 2px 10px; }
     body.compact #yardstats div { font-size: 13px; }
     body.compact #yard #yarddo { margin-top: 6px; padding: 3px; font-size: 20px; }
+    body.compact #yard #yardsell { margin-top: 6px; padding: 1px; font-size: 15px; }
     body.compact #range { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
     body.compact #range header, body.compact #range #rangesay { margin: 0; }
     body.compact #range #rangefire { margin-top: 6px; }
@@ -661,7 +665,7 @@
       <div id="yardmats"></div>
       <div id="yardtabs"></div>
       <div id="yardcards"></div>
-      <div id="yardinfo"><b id="yardname"></b><p id="yarddesc"></p><div id="yardstats"></div><button id="yarddo" type="button"></button></div>
+      <div id="yardinfo"><b id="yardname"></b><p id="yarddesc"></p><div id="yardstats"></div><button id="yarddo" type="button"></button><button id="yardsell" type="button" hidden></button></div>
     </div>
   </div>
 
