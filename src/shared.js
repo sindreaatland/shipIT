@@ -436,6 +436,56 @@ export function makeIslands() {
   return islands;
 }
 
+// Battle: to lag stjeler skattekister fra hverandres havn. Rødt lag holder til i vest og blått i øst.
+export const BATTLE = {
+  time: 15 * 60, // sekunder en runde varer
+  extra: 3 * 60, // så lenge ventes det på neste kiste når det står likt
+  chests: 5, // i hver havn, og så mange som skal til for å vinne
+  load: 4, // sekunder skuta må ligge stille for å få kista om bord
+  drag: 0.8, // farten med kiste om bord
+  adrift: 45, // sekunder en kiste flyter før den driver hjem igjen
+  gold: 6 * 60, // da legger gulltransporten ut
+};
+// Koden til rommet i en adresse som ender på ?battle=koden, eller null når den ikke gjelder en Battle.
+export const battleCode = (search) => /^[a-z0-9]{4,12}$/.exec(new URLSearchParams(search).get('battle') || '')?.[0] || null;
+export const TEAMS = ['Red', 'Blue'];
+// Havnene: det merkede vannet i bukta foran hver hjemøy.
+export const HARBOURS = [-1, 1].map((side) => ({ x: side * 530, z: 0, r: 26, side }));
+const HOME = { x: -600, z: 0, r: 92, shape: 'bay', land: 'spruce', seed: 6100, turn: 0 };
+// Øyene i vest, med navnet på tvillingen i øst til slutt.
+const BATTLE_ISLANDS = [
+  ['Skeleton Island', 66, 'claw', 'volcano', 'Cinder Island'],
+  ['Hangman’s Hill', 60, 'long', 'autumn', 'Hangman’s Rest'],
+  ['Port Regret', 56, 'twin', 'spruce', 'Port Relief'],
+  ['Heads Cove', 52, 'bay', 'palm', 'Tails Cove'],
+  ['Morning Isle', 48, 'star', 'autumn', 'Evening Isle'],
+  ['Low Table', 44, 'long', 'mesa', 'High Table'],
+  ['Rum Key', 40, 'star', 'palm', 'Gin Key'],
+  ['Salt Isle', 36, 'twin', 'spruce', 'Pepper Isle'],
+  ['Left Boot', 30, 'round', 'mesa', 'Right Boot'],
+  ['Crab Skerry', 28, 'claw', 'sand', 'Clam Skerry'],
+];
+const LANE = 130; // så langt fra midten holder øyene seg, så leia der er åpen
+
+// Den vestlige halvdelen trekkes, og den østlige er den samme sett i speilet.
+export function makeBattleIslands() {
+  const rnd = mulberry32(2024);
+  const west = [{ ...HOME, name: `${TEAMS[0]} Harbour` }];
+  const names = [`${TEAMS[1]} Harbour`];
+  for (const [name, r, shape, land, twin] of BATTLE_ISLANDS) {
+    for (let guard = 0; guard < 5000; guard++) {
+      const [x, z] = [-rnd() * WORLD, (rnd() * 2 - 1) * WORLD];
+      if (x > -LANE - r || !inSea(x, z, 0, r + 50) || Math.hypot(HARBOURS[0].x - x, z) < r + 120) continue;
+      if (west.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 85)) continue;
+      west.push({ x, z, r, seed: Math.floor(rnd() * 1e9), name, shape, land });
+      names.push(twin);
+      break;
+    }
+  }
+  for (const isl of west) isl.rocks = makeRocks(isl, west).filter((k) => k.x < -LANE / 2 && Math.hypot(k.x - HARBOURS[0].x, k.z) > 75);
+  return [...west, ...west.map((o, i) => ({ ...o, x: -o.x, name: names[i], twin: o, rocks: o.rocks.map((k) => ({ ...k, x: -k.x })) }))];
+}
+
 // Omrisset som andel av r i retning u: bukter der man kan seile inn, lange nes, odder og avrundede holmer.
 const notch = (u, at, width) => Math.exp(-((Math.atan2(Math.sin(u - at), Math.cos(u - at)) / width) ** 2));
 const SHAPES = {
@@ -456,9 +506,15 @@ export function coastTable(isl) {
     table = Float32Array.from(halfTable(isl.side), (v) => v / isl.r);
     coasts.set(isl, table);
   }
+  if (!table && isl.twin) {
+    const west = coastTable(isl.twin);
+    table = west.map((_, i) => west[(COAST_N * 1.5 - i) % COAST_N]);
+    coasts.set(isl, table);
+  }
   if (!table) {
     const rnd = mulberry32(isl.seed + 3);
-    const [turn, p1, p2, p3] = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
+    const [drawn, p1, p2, p3] = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
+    const turn = isl.turn ?? drawn;
     const outline = SHAPES[isl.shape] || SHAPES.round;
     table = new Float32Array(COAST_N);
     for (let i = 0; i < COAST_N; i++) {

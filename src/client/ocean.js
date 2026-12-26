@@ -84,6 +84,8 @@ uniform vec4 uIslands[NI]; // x, z, radius
 uniform sampler2D uCoast; // kystlinjen til hver øy (rad) i alle retninger, som andel av radien
 uniform vec3 uTones[NT]; // dypt vann, mørk → lys
 uniform vec3 uShallow[NT]; // grunt vann rundt øyene
+uniform vec4 uZones[2]; // havnene i Battle: x, z, radius. Radius 0 når det ikke er noen
+uniform vec3 uZoneTones[2];
 uniform vec3 uFoam;
 uniform vec3 uGlint;
 
@@ -173,6 +175,15 @@ void main() {
   int tone = int(base) + (clamp((v - base - 0.5) * 5.0 + 0.5, 0.0, 1.0) > dith ? 1 : 0);
   vec3 col = isShallow > 0.5 ? uShallow[tone] : uTones[tone];
 
+  // Havnene i Battle: vannet er farget som laget, med en lys ring ytterst som bølger litt.
+  for (int i = 0; i < 2; i++) {
+    vec4 zone = uZones[i];
+    if (zone.z <= 0.0) continue;
+    float off = length(vWorld.xz - zone.xy) - zone.z + (vnoise(vBase * 0.22 + uTime * 0.25) - 0.5) * 1.2;
+    if (off < 0.0) col = mix(col, uZoneTones[i] * (0.4 + 0.16 * float(tone)), 0.85);
+    if (abs(off) < 1.1) col = uZoneTones[i] * 1.9 + 0.12;
+  }
+
   // Solglimt: enkeltpiksler som blinker i solgata.
   vec3 H = normalize(V + uSunDir);
   vec3 ng = normalize(n + vec3(ripple - 0.5, 0.0, area - 0.5) * 0.25);
@@ -224,7 +235,8 @@ function oceanGeometry(rings = 256, segs = 256, radius = 3600) {
   return g;
 }
 
-export function createOcean({ far, sunDir, islands }) {
+// `zones` er havnene i Battle: { x, z, r, color }.
+export function createOcean({ far, sunDir, islands, zones = [] }) {
   const isl = Array.from({ length: MAX_ISLANDS }, () => new THREE.Vector4());
   // `w` er raden øya har i kystteksturen.
   const all = islands.map((o, i) => ({ o, at: new THREE.Vector4(o.x, o.z, o.r, (i + 0.5) / islands.length), d: 0 }));
@@ -256,6 +268,8 @@ export function createOcean({ far, sunDir, islands }) {
       uCoast: { value: coastTex },
       uTones: { value: ['#14203f', '#1c3560', '#17406a', '#25528a', '#25528a', '#2f78b5'].map(sceneColor) },
       uShallow: { value: ['#17406a', '#15707c', '#15707c', '#1f979b', '#3dbbb0', '#86dccb'].map(sceneColor) },
+      uZones: { value: [0, 1].map((i) => new THREE.Vector4(zones[i]?.x || 0, zones[i]?.z || 0, zones[i]?.r || 0, 0)) },
+      uZoneTones: { value: [0, 1].map((i) => sceneColor(zones[i]?.color || '#000000')) },
       uFoam: { value: sceneColor('#fdf4d3') },
       uGlint: { value: sceneColor('#f9e6a8') },
     },

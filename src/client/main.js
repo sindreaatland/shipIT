@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, FAR, seaOf, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, rigged, canBoard, GRAVITY, MISSIONS, BOTTLES, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
+import { battleCode, HARBOURS, makeBattleIslands, WORLD, FAR, seaOf, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, rigged, canBoard, GRAVITY, MISSIONS, BOTTLES, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, createBorder, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -19,6 +19,7 @@ import { createTerminal } from './terminal.js';
 import { drawLogo } from './logo.js';
 import { createYard, canImprove, META } from './yard.js';
 import { createFolk } from './folk.js';
+import { createBattle, TEAM_COLORS } from './battle.js';
 import { createRange, RANGE_AT, isLob } from './range.js';
 
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
@@ -42,17 +43,19 @@ scene.fog = new THREE.FogExp2(0, 0.00045);
 scene.fog.color.copy(sceneColor('#74c0a8'));
 const camera = new THREE.PerspectiveCamera(60, 1, 1, 8000);
 
-const islands = makeIslands();
+// I en Battle er havet et annet, så modusen står i adressen: /?battle=koden.
+const room = battleCode(location.search);
+const islands = room ? makeBattleIslands() : makeIslands();
 const sky = createSky(scene);
 const { group: land, chimneys, craters } = createIslands(islands);
 scene.add(land);
 const life = createLife(islands);
 const folk = createFolk(islands);
 const border = createBorder();
-scene.add(border.group);
+if (!room) scene.add(border.group);
 scene.add(folk.group);
 scene.add(life.group);
-const ocean = createOcean({ far: FAR_SEA, sunDir: sky.sunDir, islands });
+const ocean = createOcean({ far: FAR_SEA, sunDir: sky.sunDir, islands, zones: room ? HARBOURS.map((h, i) => ({ ...h, color: TEAM_COLORS[i] })) : [] });
 scene.add(ocean.mesh);
 const fx = new Particles(renderer);
 const debris = new Debris();
@@ -648,7 +651,7 @@ function addOil(x, z, r, until) {
 
 const inSmoke = (s) => state.smoke.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r);
 // Andre skip som ligger i røyk, mister navneskiltet og merket på kartet. Allierte ser hverandre likevel.
-const concealed = (s) => s.id !== state.myId && bonds.get(s.id) !== 'ally' && inSmoke(s);
+const concealed = (s) => s.id !== state.myId && !battle?.carrying(s.id) && bonds.get(s.id) !== 'ally' && inSmoke(s);
 
 // Røyken er dekkende for andre, men man må kunne se sin egen skute gjennom den.
 function updateSmoke(rt, dt) {
@@ -827,6 +830,19 @@ function makeBeacon(color) {
   scene.add(beacon);
   return beacon;
 }
+// Battle: lyssøylene over kistene er de samme som ved oppdragene, uten korset i vannet.
+const battle = room && createBattle({
+  scene, islands, ships: state.ships, chest: [chestGeo, chestTrimGeo, woodMat], myShip: () => myShip(), feed, sfx,
+  makePillar(color) {
+    const beacon = makeBeacon(color);
+    beacon.children[1].visible = false;
+    return beacon;
+  },
+  clock: () => performance.now() / 1000 + state.timeOffset,
+  send: (msg) => order(msg),
+});
+document.body.classList.toggle('battle', !!room);
+if (room) $('crewhead').textContent = 'Your team';
 const beacons = { mission: makeBeacon(0xffd34f), task: makeBeacon(new THREE.Color(TASK_COLOR)) };
 
 // Tåka i historien: flere halvgjennomsiktige skall rundt skipet, så alt blekner jo lenger unna det er.
@@ -1001,6 +1017,17 @@ function updateMission(me, t, dt) {
   mistMat.opacity += clamp(thick - mistMat.opacity, -dt * 0.08, dt * 0.08);
   mist.visible = mistMat.opacity > 0.002;
   mist.position.set(focus.x, 0, focus.z);
+  const goal = battle?.goal(me);
+  $('goal').hidden = !goal;
+  if (goal) {
+    const part = (name) => $('goal').querySelector(`.${name}`);
+    part('text').textContent = goal.text;
+    $('goal').classList.toggle('warn', !!goal.warn);
+    part('bar').hidden = goal.done === undefined;
+    part('bar').firstElementChild.style.width = `${(goal.done || 0) * 100}%`;
+    part('arrow').style.transform = `rotate(${bearing(goal.x - me.x, goal.z - me.z).toFixed(2)}rad)`;
+    part('dist').textContent = `${Math.round(Math.hypot(goal.x - me.x, goal.z - me.z))} m`;
+  }
   if (mission?.until) {
     const left = Math.ceil(mission.until - (performance.now() / 1000 + state.timeOffset));
     $('mission').querySelector('.have').textContent = left > 0 ? `${left} s` : '';
@@ -1033,6 +1060,12 @@ const myShip = () => state.ships.get(state.myId);
 
 function handleEvent(e, time, fresh) {
   switch (e[0]) {
+    case 'bt':
+      battle?.set(e[1]);
+      break;
+    case 'bc':
+      if (fresh) battle?.event(...e.slice(1));
+      break;
     case 'c+':
       addCoin(...e.slice(1));
       break;
@@ -1394,8 +1427,9 @@ function onMessage(msg) {
     for (const [x, z, r, left, owner] of msg.smoke) state.smoke.push({ x, z, r, until: msg.time + left, owner });
     for (const [from, to, board, left] of msg.ropes) addRope(from, to, board, msg.time, msg.time + left);
     state.joined = true;
+    battle?.set(msg.battle);
     const mine = msg.ships.find((m) => m.i === msg.id);
-    if (!solo && (mine.g || mine.l.some((v) => v))) feed('Welcome back! Your ship is just as you left it.');
+    if (!solo && !battle && (mine.g || mine.l.some((v) => v))) feed('Welcome back! Your ship is just as you left it.');
     cam.dist = Math.max(78, viewDist(myShip()));
     cam.pitch = 0.42;
     $('start').hidden = true;
@@ -1435,8 +1469,8 @@ function onMessage(msg) {
 }
 
 function connect(name) {
-  const room = new URLSearchParams(location.search).get('room');
-  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${room ? `?room=${encodeURIComponent(room)}` : ''}`;
+  const sea = new URLSearchParams(location.search).get('room');
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${room ? `?battle=${room}` : sea ? `?room=${encodeURIComponent(sea)}` : ''}`;
   ws = new WebSocket(url);
   let quiet = 0;
   ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, key: playerKey() }));
@@ -1482,7 +1516,7 @@ function playerKey() {
 async function reconnect(code) {
   const taken = code === 4001; // spillet er åpnet et annet sted med samme skip, så det skal ikke tas tilbake
   $('aground').hidden = false;
-  $('aground').textContent = 'Connection lost. Reconnecting …';
+  $('aground').textContent = code === 4002 ? 'A new round begins …' : 'Connection lost. Reconnecting …';
   while (!taken && !(await fetch('/', { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok, () => false))) {
     await new Promise((r) => setTimeout(r, 2000));
   }
@@ -1642,7 +1676,8 @@ function openMenu(open) {
 }
 $('resume').addEventListener('click', () => openMenu(false));
 $('menuhelp').addEventListener('click', () => openHelp(true));
-$('quit').addEventListener('click', () => location.reload()); // skipet er alt lagret, og startsiden kommer opp på nytt
+// Skipet er alt lagret, og startsiden kommer opp på nytt. Fra en Battle går det til den vanlige startsiden.
+for (const id of ['quit', 'battlequit', 'back']) $(id).addEventListener('click', () => (room ? location.assign('/') : location.reload()));
 $('menuterm').addEventListener('click', () => {
   openMenu(false);
   terminal.open(true);
@@ -1663,6 +1698,13 @@ addEventListener('keydown', (e) => {
     else if (e.code === 'KeyH') openHelp();
     else if (range && (e.code === 'KeyQ' || e.code === 'KeyE')) fireTest();
     else if (range && /^Digit[1-5]$/.test(e.code)) pickShot(e.code[5] - 1);
+    return;
+  }
+  if (battle && !battle.on) {
+    // Før og etter runden ligger skutene stille.
+    if (e.code === 'Escape' && $('help').hidden) openMenu(true);
+    else if (e.code === 'KeyM') toggleSound();
+    else if (e.code === 'KeyH') openHelp();
     return;
   }
   if (e.code === 'KeyW' || e.code === 'ArrowUp') changeSail(1);
@@ -1830,9 +1872,21 @@ $('joinform').addEventListener('submit', (e) => {
   } catch {}
   initAudio();
   showMusic(initMusic());
-  if (e.submitter === $('go')) connect($('name').value);
+  if (e.submitter === $('go') || room) connect($('name').value);
   else playSolo($('name').value);
 });
+// Battle: et nytt rom med en egen lenke. Siden lastes på nytt med det andre havet, og går rett inn i rommet.
+$('newbattle').addEventListener('click', () => {
+  try {
+    localStorage.setItem('shipit-name', $('name').value);
+    sessionStorage.setItem('shipit-back', 'battle');
+  } catch {}
+  location.assign(`/?battle=${Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('')}`);
+});
+if (room) $('go').textContent = 'Join the battle';
+$('back').hidden = !room;
+$('solo').hidden = $('newbattle').hidden = !!room;
+if (room) $('saved').hidden = true;
 
 // Siden ble lastet på nytt etter et brudd: gå rett inn i spillet igjen.
 {
@@ -1841,7 +1895,7 @@ $('joinform').addEventListener('submit', (e) => {
   if (back === 'taken') $('status').textContent = 'Your ship is now sailing in another window.';
   else if (back) {
     $('go').disabled = $('solo').disabled = true;
-    $('status').textContent = 'Reconnecting …';
+    $('status').textContent = back === 'battle' ? 'Opening the room …' : 'Reconnecting …';
     connect($('name').value);
     // Nettleseren slipper først til lyden når man gjør noe.
     const sound = () => {
@@ -1960,7 +2014,7 @@ const YARD_VIEWS = {
 
 function openYard() {
   const me = myShip();
-  if (yardOpen || !me?.alive) return;
+  if (yardOpen || !me?.alive || (battle && !battle.on)) return;
   if (!berth) {
     feed('Sail close to an island to use its shipyard');
     return;
@@ -2141,6 +2195,7 @@ function updateBonds() {
     const was = bonds.get(s.id) || '';
     if (now === was) continue;
     bonds.set(s.id, now);
+    if (battle) continue; // laget er alliansen
     if (now === 'ally') feed('You are now allied with ', other(s));
     else if (was === 'ally') feed('The alliance with ', other(s), ' is over');
     else if (was === 'asked') feed(other(s), ' declined the alliance');
@@ -2177,12 +2232,13 @@ let crewKey = '';
 function updateCrew() {
   if ($('crew').hidden) return;
   const gold = myShip()?.meta.g || 0;
-  const list = [...state.ships.values()].filter((s) => s.meta.k === 'p' && s.id !== state.myId).sort((a, b) => a.id - b.id);
+  const list = [...state.ships.values()].filter((s) => s.meta.k === 'p' && s.id !== state.myId && (!battle || bonds.get(s.id) === 'ally')).sort((a, b) => a.id - b.id);
   // Lista bygges bare når noe i den er endret, så en knapp ikke byttes ut midt i et trykk.
   const key = list.map((s) => [s.id, s.meta.n, bonds.get(s.id)]).join('|') + GIFTS.map((g) => gold >= g);
   if (key === crewKey) return;
   crewKey = key;
-  $('crewhint').textContent = list.length ? 'Allies cannot hurt each other, and can send each other gold.' : 'You are alone at sea right now.';
+  if (battle) $('crewhint').textContent = list.length ? 'You cannot hurt each other, and can send each other gold.' : 'You are alone on your team.';
+  else $('crewhint').textContent = list.length ? 'Allies cannot hurt each other, and can send each other gold.' : 'You are alone at sea right now.';
   $('crewlist').replaceChildren(
     ...list.map((s) => {
       const bond = bonds.get(s.id);
@@ -2190,7 +2246,7 @@ function updateCrew() {
       row.className = bond || '';
       const ally = (text, on) => bondButton(text, { t: 'ally', o: s.id, on });
       const buttons = {
-        ally: () => [...GIFTS.map((g) => bondButton(`Give ${g}`, { t: 'give', o: s.id, g }, gold < g)), ally('End', 0)],
+        ally: () => [...GIFTS.map((g) => bondButton(`Give ${g}`, { t: 'give', o: s.id, g }, gold < g)), ...(battle ? [] : [ally('End', 0)])],
         asks: () => [ally('Accept', 1), ally('Decline', 0)],
         asked: () => ['Waiting for a reply', ally('Cancel', 0)],
       }[bond] || (() => [ally('Ask for an alliance', 1)]);
@@ -2214,6 +2270,7 @@ function updateBoard() {
   updateBonds();
   updateCrew();
   updateAsk();
+  battle?.redraw();
   const list = [...state.ships.values()].filter((s) => s.meta.k === 'p' && s.id > 0).sort((a, b) => b.meta.s - a.meta.s).slice(0, 8);
   $('boardlist').replaceChildren(
     ...list.map((s) => {
@@ -2301,6 +2358,7 @@ function guideTarget(me) {
   for (const s of state.ships.values()) {
     if (s.meta.k !== 'p' || s.id === state.myId || !s.alive || s.sinking >= 0 || concealed(s)) continue;
     if (s.id === follow) return s;
+    if (battle && bonds.get(s.id) === 'ally') continue; // pila går til motstanderne
     const d = Math.hypot(s.x - me.x, s.z - me.z);
     if (d < bestD) {
       bestD = d;
@@ -2384,7 +2442,7 @@ let bigMap = null; // tegnes først når startskjermen er oppe, se under
 setTimeout(() => {
   bigMap = makeMap('bigmapcv', 'bigmapnames', 4.4);
   // Kanaløya er to halvdeler med ett navn.
-  for (const o of [...islands.filter((o) => !o.side), { ...NARROWS, name: 'The Narrows' }]) {
+  for (const o of [...islands.filter((o) => !o.side), ...(room ? [] : [{ ...NARROWS, name: 'The Narrows' }])]) {
     const el = bigMap.names.appendChild(Object.assign(document.createElement('em'), { textContent: o.name }));
     el.style.top = `${((o.z + o.r) / WORLD / 2 + 0.5) * 100}%`;
     el.at = o.x;
@@ -2444,6 +2502,21 @@ function drawMap({ ctx: map, S, W, x0, m, names, tags, chart }) {
     map.fillStyle = c.v ? '#b8761a' : `#${MATERIALS[c.m].color.toString(16).padStart(6, '0')}`;
     map.fillRect(Math.round(X(c.x)), Math.round(Z(c.z)), r, r);
   }
+  for (const h of battle?.marks() || []) {
+    // Havnene er en ring i lagets farge, og kista som flyter, en firkant.
+    map.beginPath();
+    map.arc(X(h.x), Z(h.z), 6 * m, 0, 6.3);
+    for (const [c, w] of [['#05101c', 4 * m], [h.color, 2.4 * m]]) {
+      map.strokeStyle = c;
+      map.lineWidth = w;
+      map.stroke();
+    }
+    if (h.loose?.[1] !== 'sea') continue;
+    for (const [c, r] of [['#05101c', 4 * m], [h.color, 3 * m], ['#ffd34f', 1.6 * m]]) {
+      map.fillStyle = c;
+      map.fillRect(X(h.loose[2]) - r, Z(h.loose[3]) - r, 2 * r, 2 * r);
+    }
+  }
   for (const [goal, color] of [[task, TASK_COLOR], [mission, '#ff5a3c']]) {
     if (!goal?.r && goal?.k !== 'escort') continue;
     // Kryss der oppdraget skal utføres
@@ -2475,6 +2548,12 @@ function drawMap({ ctx: map, S, W, x0, m, names, tags, chart }) {
       map.beginPath();
       map.arc(0, 0, size + 3 * m, 0, 6.3);
       map.stroke();
+    }
+    if (battle?.carrying(s.id)) {
+      // Kista om bord blinker, så ingen kan gjemme seg med den.
+      map.strokeStyle = '#ffd34f';
+      map.lineWidth = 2 * m;
+      if (performance.now() % 800 < 500) map.strokeRect(-size * 1.7, -size * 1.7, size * 3.4, size * 3.4);
     }
     map.rotate(-s.rot);
     map.beginPath();
@@ -2708,6 +2787,7 @@ renderer.setAnimationLoop((nowMs) => {
       for (let i = 0; i < 4; i++) fx.gust(focus.x + Math.cos(a) * r - wx * i * 1.3, focus.z + Math.sin(a) * r - wz * i * 1.3, wx * 24, wz * 24);
     }
     ambience(dt, me && me.alive ? clamp(me.speed / me.stats.maxSpeed, 0, 1.25) / 1.25 : 0, me && me.alive ? 0.35 + 0.5 * clamp(me.speed / me.stats.maxSpeed, 0, 1.25) : 0.3, me ? Math.abs(me.steer) : 0);
+    if (battle?.over && yardOpen) closeYard();
     updateHud(nowMs);
     updateFlying(dt);
     updateMission(me, t, dt);
@@ -2716,16 +2796,16 @@ renderer.setAnimationLoop((nowMs) => {
     if ((mapTimer += dt) > 0.15) {
       mapTimer = 0;
       berth = me?.alive ? yardAt(islands, me.x, me.z) : null;
-      const narrow = !!me?.alive && Math.abs(me.x - NARROWS.x) < 45 && Math.abs(me.z - NARROWS.z) < NARROWS.r + 25;
+      const narrow = !room && !!me?.alive && Math.abs(me.x - NARROWS.x) < 45 && Math.abs(me.z - NARROWS.z) < NARROWS.r + 25;
       if (narrow && !inNarrows) feed('The Narrows: treasure, rocks and toll keepers. Mind your hull!');
       inNarrows = narrow;
       const far = !!me?.alive && seaOf(me.x) === 1;
       if (far && !inFar) feed('The Other Half: bigger ships, richer cargo and a stronger navy');
       inFar = far;
-      const shut = !!me?.alive && me.x > WORLD - 15 && !farOpen();
+      const shut = !room && !!me?.alive && me.x > WORLD - 15 && !farOpen();
       if (shut && !atBorder) feed('The sea to the east opens when you finish book 1');
       atBorder = shut;
-      $('shopbtn').hidden = !berth || yardOpen;
+      $('shopbtn').hidden = !berth || yardOpen || (!!battle && !battle.on);
       if (yardOpen && me && !yardAt(islands, me.x, me.z, 20)) leaveYard('The ship drifted away from the shipyard');
       layOut(miniMap, homeSheet(), 2 * WORLD);
       drawMap(miniMap);
@@ -2808,7 +2888,8 @@ renderer.setAnimationLoop((nowMs) => {
   wakes.update([...state.ships.values()].filter((s) => Math.hypot(s.x - focus.x, s.z - focus.z) < 650), t);
   fx.update(dt, t, camera);
   ocean.update(t, camera.position.x, camera.position.z);
-  border.update(t, waveHeight, farOpen());
+  if (!room) border.update(t, waveHeight, farOpen());
+  battle?.update(t, state.wind);
   sky.update(t, focus);
   pixels.render(scene, camera);
 });

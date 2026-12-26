@@ -10,6 +10,7 @@ spillere, og bruk gullet på å oppgradere skuta. All tekst i spillet er på eng
   i nettleseren. Mister du kontakten, kobler spillet seg til igjen av seg selv.
   To spillere kan inngå allianse (**P**): da kan de ikke skade hverandre, og de kan sende gull til hverandre.
   Den som blir spurt, får et varsel som står til hen svarer.
+- **Battle:** to lag i et eget rom, i runder på et kvarter. Se under.
 
 - **Klient:** Three.js (`src/client`), bygges med esbuild til `public/game.js`.
 - **Server:** Cloudflare Worker + Durable Object (`src/server`). Hvert rom er én Durable Object som
@@ -63,7 +64,7 @@ bare om den endres: `npx wrangler deploy --config redirect/wrangler.jsonc`.
 | B | Åpne og lukke verftet når du er nær en øy |
 | Tab | Hold inne for stort kart |
 | T | Velg hvilken spiller pila peker mot (ellers nærmeste) |
-| P | Allianser i flerspiller |
+| P | Allianser i flerspiller, og gull til laget i Battle |
 | N | Kast oppdraget fra flaskeposten (historien kan ikke kastes) |
 | J | Les siste beskjed i historien om igjen |
 | K / L | Svar når historien gir deg et valg |
@@ -100,6 +101,24 @@ betaler dobbelt. Skipene holder seg i sitt eget hav. **Tab** viser begge havene 
 hjørnet viser det man er i. Havet er tomt til noen som får seile dit, er på nett.
 
 Størrelsen (`FAR`) og øyene (`FAR_ISLANDS`) står i `src/shared.js`, og skipene (`FAR_TYPES`) i `src/server/game.js`.
+
+## Battle
+
+«Battle» på startsiden lager et rom med en egen lenke (`/?battle=koden`). Den som laget rommet, starter runden. Spillerne deles
+i et rødt og et blått lag på et eget hav, der den østlige halvdelen er den vestlige sett i speilet.
+
+- Hvert lag har fem skattekister i havna si. Ligg stille i havna til de andre i fire sekunder, så har du en om bord. Seil den hjem.
+- Bare én kiste fra hver havn er ute om gangen. Med kiste om bord går skuta 20 % saktere, og alle ser den på kartet.
+- Senkes skuta, flyter kista i 45 sekunder. Motstanderne kan ta den videre, og eierne redder den hjem ved å seile over den.
+- Først til fem kister vinner, ellers laget med flest etter 15 minutter. Står det likt, avgjør neste kiste, og etter tre
+  minutter til er det uavgjort.
+- Alle begynner med en korvett og 300 gull. Handelsskip, marinen, mynter og flaskepost er som ellers, men alt gull er verdt tre
+  ganger så mye. Å skyte på det andre laget gir ingen stjerner. Etter seks minutter seiler gulltransporten langs midten av kartet.
+- Vinden skifter hele tiden. Den heller mot det ene laget, og så like mye og like lenge mot det andre.
+
+Ingenting lagres, og det vanlige skipet ditt er urørt. Faller du ut, får du skuta og laget ditt igjen når du kommer tilbake.
+Tallene står i `BATTLE` og øyene i `BATTLE_ISLANDS` i `src/shared.js`, reglene i `src/server/battle.js` og skjermene i
+`src/client/battle.js`.
 
 ## Oppdrag og gulltransport
 

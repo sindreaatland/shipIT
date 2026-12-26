@@ -182,6 +182,10 @@ const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 
 // Høydeprofil for en øy i lokale koordinater. Den følger kystlinjen serveren stopper skipene ved.
 export function islandShape(isl) {
+  if (isl.twin) {
+    const west = islandShape(isl.twin);
+    return (x, z) => west(-x, z);
+  }
   const rnd = mulberry32(isl.seed);
   const p1 = rnd() * 6.28;
   const p2 = rnd() * 6.28;

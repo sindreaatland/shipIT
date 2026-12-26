@@ -1,6 +1,7 @@
 // Autoritativ spillsimulering. Ren JS uten Cloudflare-avhengigheter, så den kan testes i Node.
 import {
   WORLD,
+  BATTLE,
   SEAS,
   seaOf,
   inSea,
@@ -198,8 +199,10 @@ const hullDist = (s, x, z) => {
 const coinData = (c) => [c.id, c.x, c.z, c.v, ...(c.m === undefined ? [] : [c.m])];
 
 export class Game {
-  constructor() {
-    this.islands = makeIslands();
+  // `pay` er hvor mange ganger så mye alt av gull er verdt. I Battle er runden kort, så der er det mer.
+  constructor(islands = makeIslands(), pay = 1) {
+    this.islands = islands;
+    this.pay = pay;
     this.ships = new Map();
     this.balls = [];
     this.coins = new Map();
@@ -299,7 +302,7 @@ export class Game {
       x = p.x;
       z = p.z;
       const r = Math.random();
-      value = r < 0.68 ? 5 : r < 0.93 ? 15 : 50;
+      value = (r < 0.68 ? 5 : r < 0.93 ? 15 : 50) * this.pay;
     }
     const c = { id: this.nextId++, x: r1(x), z: r1(z), v: value, m: mat, until: value ? Infinity : this.time + MAT_TIME };
     this.coins.set(c.id, c);
@@ -503,7 +506,7 @@ export class Game {
       return sum;
     };
     const worth = killer && s.kind === 'n' ? Math.min(strength(s.lv), strength(this.navyLevels(killer, s.sea))) : strength(s.lv);
-    return Math.round((base.reward + 15 * Math.max(0, worth - strength(base.lv))) * (1 - s.robbed));
+    return Math.round((base.reward + 15 * Math.max(0, worth - strength(base.lv))) * (1 - s.robbed) * this.pay);
   }
 
   newWaypoint(s) {
@@ -1011,7 +1014,7 @@ export class Game {
     }
     // Lange turer betaler bedre, og større skuter får større oppdrag.
     if (m.r) m.pay += Math.hypot(m.x - s.x, m.z - s.z) * 0.12;
-    m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls) * (sea ? FAR_PAY : 1) * BOTTLES[tier].pay) / 10) * 10;
+    m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls) * (sea ? FAR_PAY : 1) * BOTTLES[tier].pay * this.pay) / 10) * 10;
     s.task = m;
     s.lastTask = k;
     this.events.push(['q', s.id, { ...m }]);
@@ -1153,10 +1156,7 @@ export class Game {
     // Vinden dreier sakte mot et nytt mål med ujevne mellomrom.
     const turn = wrap(this.windTarget - this.wind);
     this.wind = wrap(this.wind + clamp(turn, -0.05 * dt, 0.05 * dt));
-    if (Math.abs(turn) < 0.02 && (this.windHold -= dt) <= 0) {
-      this.windTarget = wrap(this.wind + rand(-1.6, 1.6));
-      this.windHold = rand(25, 60);
-    }
+    if (Math.abs(turn) < 0.02 && (this.windHold -= dt) <= 0) this.shiftWind();
     for (const s of this.ships.values()) {
       if (s.dead) {
         if (this.time >= s.respawnAt) this.respawn(s);
@@ -1222,6 +1222,16 @@ export class Game {
     this.updateLoot();
     this.updateMissions();
     this.replenish(dt);
+    this.tellShips();
+  }
+
+  shiftWind() {
+    this.windTarget = wrap(this.wind + rand(-1.6, 1.6));
+    this.windHold = rand(25, 60);
+  }
+
+  // Sender ut det som er nytt om skipene.
+  tellShips() {
     for (const s of this.ships.values()) {
       if (s.dirty) {
         s.dirty = false;
@@ -1247,6 +1257,7 @@ export class Game {
     const th = s.input.th;
     const rig = 1 - 0.65 * s.torn; // revne seil gir mindre fart og biter dårligere i svingene
     let target = th >= 0 ? st.maxSpeed * rig * th * windFactor(s.rot, this.wind, st.upwind) : st.maxSpeed * 0.35 * th;
+    if (s.chest) target *= BATTLE.drag;
     // På grunn står skipet fast og kommer bare løs samme vei som det kom.
     if (s.aground) target = s.aground > 0 ? Math.min(target, 0) : Math.max(target, 0);
     // Skipet er tungt: det glir lenge når seilene reves, men bremser hardere når seilene bakkes.
@@ -1549,7 +1560,7 @@ export class Game {
     Object.assign(prey, { robbed: share, robbedUntil: player ? this.time + ROBBED_TIME : Infinity, dirty: true });
     this.events.push(['lo', s.id, prey.id, sum]);
     if (sum) this.addGold(s, sum, player);
-    if (prey.kind !== 'b') this.crime(s, BOARD_CRIME);
+    if (prey.kind !== 'b') this.wrong(prey, s.id, BOARD_CRIME);
   }
 
   // ---------- røykpotter ----------
@@ -1854,6 +1865,11 @@ export class Game {
     s.cool = 0;
   }
 
+  // Det er `s` det går ut over.
+  wrong(s, attackerId, harm) {
+    this.crime(this.ships.get(attackerId), harm);
+  }
+
   // Avstanden til det nærmeste marineskipet.
   navyDist(s) {
     let best = Infinity;
@@ -1901,7 +1917,7 @@ export class Game {
       if (s.hp <= 0) this.sink(s, attackerId);
       return;
     }
-    if (s.kind !== 'b') this.crime(this.ships.get(attackerId), (Math.min(dmg, s.hp + dmg) / s.st.maxHp) * (s.kind === 'g' ? GOLD_HARM : 1));
+    if (s.kind !== 'b') this.wrong(s, attackerId, (Math.min(dmg, s.hp + dmg) / s.st.maxHp) * (s.kind === 'g' ? GOLD_HARM : 1));
     this.provoke(s, attackerId);
     if (s.hp <= 0) this.sink(s, attackerId);
   }
@@ -1940,7 +1956,7 @@ export class Game {
       s.respawnAt = this.time + RESPAWN_TIME;
       s.dirty = true;
       if (killer && killer.kind === 'p') {
-        this.addGold(killer, 50 + 15 * s.lv.reduce((a, b) => a + b, 0));
+        this.addGold(killer, (50 + 15 * s.lv.reduce((a, b) => a + b, 0)) * this.pay);
       }
     } else {
       this.ships.delete(s.id);
@@ -1970,7 +1986,7 @@ export class Game {
         for (let i = 0; i < GOLD_CHESTS; i++) {
           const a = i * 2.4;
           const d = 9 + 4.2 * Math.sqrt(i);
-          this.spawnCoin(s.x + Math.sin(a) * d, s.z + Math.cos(a) * d, s.def?.chest || 50);
+          this.spawnCoin(s.x + Math.sin(a) * d, s.z + Math.cos(a) * d, (s.def?.chest || 50) * this.pay);
         }
       }
       if (killer && killer.kind === 'p') {

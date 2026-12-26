@@ -2,13 +2,16 @@
 // og kringkaster øyeblikksbilder til alle tilkoblede spillere over WebSocket.
 import { DurableObject } from 'cloudflare:workers';
 import { Game } from './game.js';
+import { Battle } from './battle.js';
 import { cheat } from './cheats.js';
-import { MAX_PLAYERS, SEASON, saveOf, savedLevels } from '../shared.js';
+import { MAX_PLAYERS, SEASON, battleCode, saveOf, savedLevels } from '../shared.js';
 
 const TICK_MS = 50;
 const SAVE_TICKS = 200; // hvor ofte framgangen lagres mens man spiller
 const TABLE = `players_${SEASON}`; // den første sesongen ligger i `players`
 const TAKEN = 4001; // lukkekode: samme spiller koblet til fra et annet sted
+const AGAIN = 4002; // og: en ny runde begynner, så siden lastes på nytt
+const KEEP_BATTLE = 60000; // så lenge venter en runde på at noen kommer tilbake når alle har falt ut
 
 export class GameRoom extends DurableObject {
   constructor(ctx, env) {
@@ -17,10 +20,16 @@ export class GameRoom extends DurableObject {
     this.game = null;
     this.clients = new Set();
     this.timer = null;
+    this.battle = false; // rommet er en Battle, der ingenting lagres
     this.last = 0;
     this.ticks = 0;
-    // Framgangen til hver spiller. Nøkkelen er hemmelig, lages i nettleseren og sendes aldri til andre.
-    this.sql = ctx.storage.sql;
+    this.sql = null;
+  }
+
+  // Framgangen til hver spiller. Nøkkelen er hemmelig, lages i nettleseren og sendes aldri til andre.
+  open() {
+    if (this.sql || this.battle) return;
+    this.sql = this.ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS ${TABLE} (key TEXT PRIMARY KEY, data TEXT NOT NULL, seen INTEGER NOT NULL)`);
   }
 
@@ -32,7 +41,7 @@ export class GameRoom extends DurableObject {
   }
 
   save(c) {
-    const ship = c.key && this.game?.ships.get(c.id);
+    const ship = !this.battle && c.key && this.game?.ships.get(c.id);
     if (!ship) return;
     const data = JSON.stringify(saveOf(ship));
     if (data === c.saved) return;
@@ -40,7 +49,9 @@ export class GameRoom extends DurableObject {
     this.sql.exec(`INSERT OR REPLACE INTO ${TABLE} (key, data, seen) VALUES (?, ?, ?)`, c.key, data, Date.now());
   }
 
-  async fetch() {
+  async fetch(request) {
+    this.battle = !!battleCode(new URL(request.url).search);
+    this.open();
     const [client, server] = Object.values(new WebSocketPair());
     // Vanlig accept() (ikke hibernation): objektet må ligge i minnet for at spill-loopen skal gå.
     server.accept();
@@ -72,8 +83,9 @@ export class GameRoom extends DurableObject {
       const key = /^[0-9a-f]{32}$/.test(m.key) ? m.key : '';
       // Samme spiller en gang til, gjerne etter et brudd serveren ikke har merket: den nye overtar skipet.
       for (const o of this.clients) if (key && o.key === key) this.drop(o, TAKEN);
-      if (!this.game) this.game = new Game();
-      const ship = this.game.addPlayer(name, key && this.load(key), key);
+      clearTimeout(this.closing);
+      if (!this.game) this.game = this.battle ? new Battle() : new Game();
+      const ship = this.battle ? this.game.join(name, key) : this.game.addPlayer(name, key && this.load(key), key);
       c.id = ship.id;
       c.key = key;
       c.saved = JSON.stringify(saveOf(ship)); // et helt nytt skip lagres først når det har noe å huske
@@ -96,6 +108,10 @@ export class GameRoom extends DurableObject {
       else if (m.t === 'crew' || m.t === 'gear') this.game.muster(c.id, m.k | 0, m.t);
       else this.game.buyAmmo(c.id, m.k | 0);
       this.save(c);
+    } else if (c.id && m.t === 'battle' && this.battle) {
+      if (m.a === 'start') this.game.start(c.id);
+      else if (m.a === 'team') this.game.swap(c.id);
+      else if (m.a === 'again') this.again(c.id);
     } else if (c.id && m.t === 'load') {
       this.game.loadAmmo(c.id, m.k | 0);
     } else if (c.id && m.t === 'skip') {
@@ -124,8 +140,17 @@ export class GameRoom extends DurableObject {
       // Ingen spillere igjen: stopp loopen og slipp verdenen, så objektet kan sovne.
       clearInterval(this.timer);
       this.timer = null;
-      this.game = null;
+      if (this.battle) this.closing = setTimeout(() => (this.game = null), KEEP_BATTLE);
+      else this.game = null;
     }
+  }
+
+  // En ny runde i samme rom og med de samme lagene. Klientene laster siden på nytt og kommer rett inn igjen.
+  again(id) {
+    if (this.game.phase !== 'over' || id !== this.game.host()) return;
+    const next = new Battle(this.game.roster);
+    for (const o of [...this.clients]) this.drop(o, AGAIN);
+    this.game = next;
   }
 
   tick() {
@@ -156,7 +181,10 @@ export default {
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected WebSocket', { status: 426 });
       }
-      const room = (url.searchParams.get('room') || 'main').slice(0, 32);
+      const battle = battleCode(url.search);
+      const open = (url.searchParams.get('room') || 'main').slice(0, 32);
+      // Et vanlig rom kan ikke hete det samme som en Battle, ellers kunne man kommet inn i den utenom reglene.
+      const room = battle ? `battle-${battle}` : open.startsWith('battle-') ? 'main' : open;
       return env.ROOM.get(env.ROOM.idFromName(room)).fetch(request);
     }
     return new Response('Not found', { status: 404 });

@@ -1,10 +1,11 @@
 // Røyktest av simuleringen: kjøres med `npm test`.
 import assert from 'node:assert/strict';
 import { Game } from '../src/server/game.js';
+import { Battle } from '../src/server/battle.js';
 import { cheat } from '../src/server/cheats.js';
 import { parley } from '../src/client/parley.js';
 import { STORY, CAST, ENDINGS, TROPHIES, savedStory, storyStep, trophies } from '../src/story.js';
-import { WORLD, saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, GEAR, canBoard, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, shoreDist } from '../src/shared.js';
+import { WORLD, saveOf, savedLevels, savedArms, windFactor, yardAt, cannonRange, shipStats, levelCap, GUNS, CREW, GEAR, canBoard, STEEL, SILK, OAK, matNeed, onDuty, SAILS, HULLS, AMMO, MAX_AMMO, LOB_MIN, UPGRADES, SHIP, SHIPS, KEGS, OIL, NARROWS, makeIslands, makeBattleIslands, battleCode, shoreDist, BATTLE, HARBOURS } from '../src/shared.js';
 
 const DT = 0.05;
 const run = (g, secs) => {
@@ -2108,6 +2109,194 @@ const geared = (kind) => {
     assert.ok(text && text !== last && !/\{|getgoldcoin \[|mats \[/.test(text), text);
     last = text;
   }
+}
+
+// ---------- Battle ----------
+
+// Havet er likt sett fra begge sider, og havnene og leia i midten er åpne.
+{
+  const islands = makeBattleIslands();
+  const [west, east] = [islands.filter((o) => o.x < 0), islands.filter((o) => o.x > 0)];
+  assert.equal(west.length, 11);
+  assert.equal(new Set(islands.map((o) => o.name)).size, 22, 'hver øy har sitt eget navn');
+  const near = (list, x, z) => Math.min(...list.map((o) => Math.min(shoreDist(o, x, z).d, ...o.rocks.map((k) => Math.hypot(k.x - x, k.z - z) - k.r))));
+  for (let x = -890; x < 0; x += 37) for (let z = -890; z < 900; z += 37) assert.ok(Math.abs(near(west, x, z) - near(east, -x, z)) < 1e-6);
+  for (const h of HARBOURS) assert.ok(near(islands, h.x, h.z) > h.r, 'havna er åpent vann');
+  for (let z = -890; z < 900; z += 10) assert.ok(near(islands, 0, z) > 50, 'leia i midten er åpen');
+}
+
+// Koden i adressen.
+assert.equal(battleCode('?battle=abc123'), 'abc123');
+for (const bad of ['', '?battle=', '?battle=a', '?battle=../../x', '?battle=ABCDEF', '?room=abc123']) assert.equal(battleCode(bad), null);
+
+// En runde uten andre skip og uten gull i sjøen, så ingenting tilfeldig griper inn.
+const battle = (n = 2) => {
+  const g = new Battle();
+  for (const s of [...g.ships.values()]) g.ships.delete(s.id);
+  g.coins.clear();
+  g.barrels.clear();
+  g.bottles.clear();
+  g.spawnTimer = -1e9;
+  return [g, ...Array.from({ length: n }, (_, i) => g.join(`P${i}`, `k${i}`))];
+};
+const put = (s, x, z) => Object.assign(s, { x, z, speed: 0, slip: 0, yaw: 0 });
+const steal = (g, s) => {
+  put(s, HARBOURS[1 - s.team].x, 0);
+  return run(g, BATTLE.load + 0.3);
+};
+
+// Rommet: lagene fylles likt, bare den første kan starte, og før det ligger alle stille.
+{
+  const [g, a, b, c] = battle(3);
+  assert.deepEqual([a.team, b.team, c.team], [0, 1, 0]);
+  assert.ok(g.allied(a.id, c.id) && !g.allied(a.id, b.id));
+  assert.deepEqual([a.gold, a.lv.reduce((x, y) => x + y)], [300, 0], 'alle begynner likt');
+  const x = a.x;
+  g.setInput(a.id, 1, 0, true, true);
+  run(g, 2);
+  assert.equal(a.x, x);
+  assert.equal(g.balls.length, 0);
+  g.start(b.id);
+  assert.equal(g.phase, 'lobby');
+  g.swap(c.id);
+  assert.equal(c.team, 1);
+  g.start(a.id);
+  assert.equal(g.phase, 'play');
+  g.swap(c.id);
+  assert.equal(c.team, 1, 'ingen bytter lag midt i runden');
+  run(g, 1);
+  assert.notEqual(a.x, x);
+}
+
+// En kiste: om bord etter noen sekunder i ro, saktere hjem, og i havn teller den.
+{
+  const [g, a, b, c] = battle(3);
+  g.start(a.id);
+  put(a, HARBOURS[1].x, 0);
+  run(g, BATTLE.load - 1);
+  assert.ok(!a.chest);
+  const events = steal(g, a);
+  assert.ok(a.chest && events.some((e) => e[0] === 'bc' && e[1] === 'took' && e[2] === a.id));
+  steal(g, c);
+  assert.ok(!c.chest, 'bare én kiste fra hver havn er ute om gangen');
+  put(c, -300, 700);
+  g.wind = g.windTarget = Math.PI;
+  g.windHold = 1e9;
+  for (const s of [a, c]) {
+    Object.assign(s, { rot: 0, x: s === a ? 0 : 40, z: -800, speed: 0 });
+    g.setInput(s.id, 1, 0);
+  }
+  run(g, 12);
+  assert.ok(a.speed < c.speed * 0.85 && a.speed > c.speed * 0.75, 'kista gjør skuta tyngre');
+  g.setInput(a.id, 0, 0);
+  put(a, HARBOURS[0].x, 0);
+  run(g, 0.2);
+  assert.deepEqual([g.score, a.delivered, a.chest], [[1, 0], 1, null]);
+  assert.equal(g.state().ch.filter((c) => c[0] === 1 && c[1] === 'home').length, 4);
+  assert.ok(b.team === 1);
+}
+
+// Synker man, flyter kista. Tyvene kan ta den igjen, eierne redder den hjem, og ellers driver den hjem selv.
+{
+  const [g, a, b, c] = battle(3);
+  g.start(a.id);
+  steal(g, a);
+  const sinkAt = (s, x, z) => {
+    put(s, x, z);
+    g.sink(s, b.id);
+    run(g, 0.1);
+  };
+  put(b, 700, 700);
+  sinkAt(a, 0, 0);
+  assert.equal(b.sunk, 1);
+  const chest = g.chests.find((o) => o.at === 'sea');
+  assert.deepEqual([chest.x, chest.z, chest.team], [0, 0, 1]);
+  put(c, 5, 0);
+  run(g, 0.1);
+  assert.equal(c.chest, chest);
+  sinkAt(c, 0, 100);
+  put(b, 5, 100);
+  run(g, 0.1);
+  assert.deepEqual([chest.at, b.chest ?? null], ['home', null]);
+  put(b, 700, 700);
+  run(g, 6);
+  assert.ok(!a.dead && Math.hypot(a.x - HARBOURS[0].x, a.z) < 110, 'nytt skip ved egen havn');
+  steal(g, a);
+  sinkAt(a, 0, 0);
+  put(c, 300, -700);
+  run(g, BATTLE.adrift + 1);
+  assert.equal(g.chests.filter((o) => o.at === 'home').length, 10);
+}
+
+// Først til fem. Etterpå ligger havet stille.
+{
+  const [g, a] = battle();
+  g.start(a.id);
+  for (let i = 0; i < 5; i++) {
+    steal(g, a);
+    put(a, HARBOURS[0].x, 0);
+    run(g, 0.2);
+  }
+  assert.deepEqual([g.phase, g.winner, g.score], ['over', 0, [5, 0]]);
+  const z = a.z;
+  g.setInput(a.id, 1, 0);
+  run(g, 2);
+  assert.equal(a.z, z);
+}
+
+// Når tiden er ute, vinner den som leder. Står det likt, avgjør neste kiste, og til slutt er det uavgjort.
+{
+  const late = (score) => {
+    const [g, a] = battle();
+    g.start(a.id);
+    g.score = score;
+    g.until = g.time + 0.1;
+    run(g, 0.3);
+    return [g, a];
+  };
+  assert.equal(late([1, 2])[0].winner, 1);
+  const [g, a] = late([2, 2]);
+  assert.ok(g.phase === 'play' && g.extra);
+  steal(g, a);
+  put(a, HARBOURS[0].x, 0);
+  run(g, 0.2);
+  assert.deepEqual([g.phase, g.winner], ['over', 0]);
+  const [h] = late([0, 0]);
+  h.until = h.time;
+  run(h, 0.1);
+  assert.deepEqual([h.phase, h.winner], ['over', 2]);
+}
+
+// Faller man ut midt i runden, får man skuta, laget og kistene sine igjen. Kista om bord blir igjen på sjøen.
+{
+  const [g, a, b] = battle();
+  g.start(a.id);
+  a.gold = 777;
+  a.lv[0] = 2;
+  a.delivered = 3;
+  steal(g, a);
+  g.removePlayer(a.id);
+  assert.equal(g.chests.filter((o) => o.at === 'sea').length, 1);
+  assert.equal(g.host(), b.id);
+  const back = g.join('P0', 'k0');
+  assert.deepEqual([back.team, back.gold, back.lv[0], back.delivered, g.host()], [0, 777, 2, 3, back.id]);
+}
+
+// Vinden skifter, men heller like mye mot begge lag. Gulltransporten kommer og holder seg i midten.
+{
+  const [g, a] = battle();
+  g.start(a.id);
+  let [lean, most, gold] = [0, 0, 0];
+  for (let i = 0; i < BATTLE.time / DT; i++) {
+    g.tick(DT);
+    g.events = [];
+    lean += Math.sin(g.wind) * DT;
+    most = Math.max(most, Math.abs(Math.sin(g.wind)));
+    for (const s of g.ships.values()) if (s.kind === 'g') gold = Math.max(gold, Math.abs(s.x));
+  }
+  assert.ok(Math.abs(lean / BATTLE.time) < 0.08, `vinden er rettferdig (${lean / BATTLE.time})`);
+  assert.ok(most > 0.5, 'og den skifter');
+  assert.ok([...g.ships.values()].some((s) => s.kind === 'g') && gold < 70, `gulltransporten holder leia (${gold})`);
 }
 
 console.log('ok');
