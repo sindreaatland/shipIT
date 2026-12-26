@@ -337,9 +337,10 @@ const RIGS = [
 ];
 
 // `cannons` er portene i det fargede beltet, `lower` portene på dekket under (bare de største skipene).
-function hullTexture(kind, trim, cannons, lower) {
+// `paint` er lagfargen i Battle: den går foran treverkets eget belte, og males også på rekka og i vannlinja.
+function hullTexture(kind, trim, cannons, lower, paint) {
   const st = STYLE[kind];
-  return canvasTexture(`hull${kind}${trim}${cannons}/${lower}/${F.castle}/${F.fore}`, 512, 256, (ctx, W, H) => {
+  return canvasTexture(`hull${kind}${trim}/${paint}/${cannons}/${lower}/${F.castle}/${F.fore}`, 512, 256, (ctx, W, H) => {
     const py = (y) => H * (1 - vOf(y));
     const band = (y0, y1, color) => {
       ctx.fillStyle = color;
@@ -348,10 +349,10 @@ function hullTexture(kind, trim, cannons, lower) {
     ctx.fillStyle = css(st.rail);
     ctx.fillRect(0, 0, W, H);
     band(TEX_Y0, 0.14, css(st.bottom));
-    band(0.14, 0.32, '#e6dfcb');
+    band(0.14, 0.32, paint ? css(paint) : '#e6dfcb');
     band(0.32, 1.06, css(st.hull));
     band(1.06, 1.18, css(st.rail));
-    band(1.18, 2.04, css(st.belt ?? trim));
+    band(1.18, 2.04, css(paint ?? st.belt ?? trim));
     band(2.04, 2.16, css(st.rail));
     band(2.16, TEX_Y1, css(st.upper));
     if (st.copper) band(0.14, 0.72, css(st.copper)); // kobberplatene går høyere enn vannlinja, så de synes
@@ -416,7 +417,7 @@ function hullTexture(kind, trim, cannons, lower) {
     ctx.beginPath();
     for (let x = 0; x <= W; x += 2) ctx.lineTo(x, py(railY(x / W) - 0.22));
     ctx.stroke();
-    ctx.fillStyle = css(st.rail);
+    ctx.fillStyle = css(paint ?? st.rail);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     for (let x = 0; x <= W; x += 2) ctx.lineTo(x, py(railY(x / W) - 0.08));
@@ -426,9 +427,9 @@ function hullTexture(kind, trim, cannons, lower) {
 }
 
 // Akterspeil med vindusrekke. `lit` gir bare vinduene, til bruk som lyskart.
-function transomTexture(kind, trim, lit) {
+function transomTexture(kind, trim, lit, paint) {
   const st = STYLE[kind];
-  return canvasTexture(`transom${kind}${trim}${lit}`, 256, 256, (ctx, W, H) => {
+  return canvasTexture(`transom${kind}${trim}/${paint}/${lit}`, 256, 256, (ctx, W, H) => {
     const px = (x) => ((x + 2.4) / 4.8) * W;
     const py = (y) => H * (1 - (y - TEX_Y0) / (TEX_Y1 - TEX_Y0));
     const rect = (x0, y0, x1, y1, color) => {
@@ -438,9 +439,9 @@ function transomTexture(kind, trim, lit) {
     rect(-2.4, TEX_Y0, 2.4, TEX_Y1, lit ? '#000' : css(st.hull));
     if (!lit) {
       rect(-2.4, -1.6, 2.4, 0.14, css(st.bottom));
-      rect(-2.4, 0.14, 2.4, 0.32, '#e6dfcb');
+      rect(-2.4, 0.14, 2.4, 0.32, paint ? css(paint) : '#e6dfcb');
       for (let y = 0.5; y < 1.6; y += 0.2) rect(-2.4, y, 2.4, y + 0.02, 'rgba(0,0,0,0.3)');
-      rect(-2.4, 1.6, 2.4, TEX_Y1, css(st.belt ?? trim));
+      rect(-2.4, 1.6, 2.4, TEX_Y1, css(paint ?? st.belt ?? trim));
       rect(-2.4, 4.45, 2.4, TEX_Y1, css(trim));
       rect(-2.4, 1.52, 2.4, 1.68, '#d9a72b');
       rect(-2.4, 3.2, 2.4, 3.32, '#eba352');
@@ -644,10 +645,10 @@ vec3 transformed = position + vec3(
 const CLOTH_SHADE = /* glsl */ `#include <map_fragment>
 diffuseColor.rgb = diffuseColor.rgb * (1.0 + 0.45 * vFold) + vec3(0.05, 0.032, 0.085) * smoothstep(0.15, 0.6, vFold);`;
 
-function flagTexture(kind) {
-  return canvasTexture(`flag${kind}`, 128, 80, (ctx) => {
+function flagTexture(kind, ground = '#0c0c0e') {
+  return canvasTexture(`flag${kind}${ground}`, 128, 80, (ctx) => {
     if (kind === 'p') {
-      ctx.fillStyle = '#0c0c0e';
+      ctx.fillStyle = ground;
       ctx.fillRect(0, 0, 128, 80);
       ctx.strokeStyle = '#f2efe6';
       ctx.lineWidth = 7;
@@ -800,11 +801,13 @@ function sailor(shirt, golden) {
 
 // `won` er pynten fra historien, se trophies() i src/story.js.
 // `gun`, `rig` og `wood` er typen kanoner i bredsiden, seil og skrog.
-export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, crew = [], gear = []) {
+export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, crew = [], gear = [], team = false) {
   const skin = kind === 'p' ? WOODS[wood] : kind; // utseendet på skroget
   const style = STYLE[skin] || STYLE.p;
   const cut = RIGS[rig];
-  const trim = kind === 'p' ? color : style.trim;
+  // I Battle går lagfargen foran treverket og seiltypen. Den er lysere enn ellers, så blått ikke går i ett med havet.
+  const paint = team ? new THREE.Color(color).offsetHSL(0, 0.1, 0.13).getHex() : undefined;
+  const trim = paint ?? (kind === 'p' ? color : style.trim);
   const st = shipStats(lv, kind);
   F = FORMS[lv[SHIP] || 0];
   // Oppgraderinger på toppnivået gir beslag av gull, hver på sitt sted.
@@ -838,14 +841,14 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, 
   };
 
   // ----- skrog, akterspeil, dekk og skott -----
-  const hullMat = own(toon({ map: hullTexture(skin, trim, upper, lower), side: THREE.DoubleSide }));
+  const hullMat = own(toon({ map: hullTexture(skin, trim, upper, lower, paint), side: THREE.DoubleSide }));
   add(hullGeometry(), hullMat);
   add(
     transomGeometry(),
     own(
       toon({
-        map: transomTexture(skin, trim, false),
-        emissiveMap: transomTexture(skin, trim, true),
+        map: transomTexture(skin, trim, false, paint),
+        emissiveMap: transomTexture(skin, trim, true, paint),
         emissive: 0xffffff,
         emissiveIntensity: 1.6,
         side: THREE.DoubleSide,
@@ -960,8 +963,8 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, 
   const turning = [];
   const braces = [];
   // Piratenes seil har spillerens farge, mørknet mot lilla.
-  const dye = new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38);
-  const cloth = style.sail ?? (cut.cloth ? cut.cloth(dye) : dye).getHex();
+  const dye = team ? new THREE.Color(paint) : new THREE.Color(color).lerp(new THREE.Color(0x2b1f48), 0.38);
+  const cloth = style.sail ?? (cut.cloth && !team ? cut.cloth(dye) : dye).getHex();
   const plain = own(sailMaterial(sailTexture(cloth)));
   const marked = kind === 'm' ? plain : own(sailMaterial(sailTexture(cloth, kind)));
   const main = hasTrophy(won, 4) ? own(sailMaterial(sailTexture(cloth, kind, true))) : marked; // storseilet
@@ -1318,7 +1321,7 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, 
     return m;
   };
   const flagGeo = (w, h, segs) => new THREE.PlaneGeometry(w, h, segs, 3).translate(w / 2, 0, 0);
-  const flagMap = flagTexture(kind);
+  const flagMap = flagTexture(kind, paint && css(paint));
   const flag = add(flagGeo(2.8, 1.75, 16), waving({ map: flagMap }, 2.8), false);
   flag.position.set(0, mainHead[1] - 0.95, mainHead[2]);
   const staffTop = [0, sternTop + 3.6, sternZ - 0.9];

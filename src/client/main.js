@@ -271,6 +271,7 @@ function drawLabel(s) {
   s.label.key = key;
   s.label.name.textContent = s.meta.n;
   s.label.el.dataset.kind = ally ? 'ally' : s.meta.k;
+  if (s.meta.tm !== undefined) s.label.el.dataset.team = s.meta.tm; // i Battle: navnet på en bunn i lagfargen
   s.label.el.classList.toggle('own', s.id === state.myId); // eget skip: bare livsstolpen, uten navn
   s.label.bar.style.width = `${frac * 100}%`;
   s.label.bar.className = frac > 0.35 ? '' : 'low';
@@ -327,7 +328,7 @@ function dress(s, m) {
   const key = `${m.k}${m.c}${m.l.filter((_, i) => !UPGRADES[i].stock).join()}/${m.t}/${m.u}/${m.r}/${m.w}/${m.cr && onDuty(m.cr, m.l[SHIP])}/${m.gr && onDuty(m.gr, m.l[SHIP])}`;
   if (key === s.viewKey) return;
   const old = s.view;
-  s.view = buildShip(m.lk || (m.k === 'b' && m.c ? 'p' : m.k), m.c, m.l, m.t, m.u, m.r, m.w, m.cr, m.gr); // «Better Half» ligner spillerens egen
+  s.view = buildShip(m.lk || (m.k === 'b' && m.c ? 'p' : m.k), m.c, m.l, m.t, m.u, m.r, m.w, m.cr, m.gr, m.tm !== undefined); // «Better Half» ligner spillerens egen
   s.viewKey = key;
   s.view.root.visible = false;
   scene.add(s.view.root);

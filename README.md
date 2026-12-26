@@ -107,6 +107,7 @@ Størrelsen (`FAR`) og øyene (`FAR_ISLANDS`) står i `src/shared.js`, og skipen
 «Battle» på startsiden lager et rom med en egen lenke (`/?battle=koden`). Den som laget rommet, starter runden. Spillerne deles
 i et rødt og et blått lag på et eget hav, der den østlige halvdelen er den vestlige sett i speilet.
 
+- Seil, flagg og malingen på skroget har lagets farge, uansett seiltype og treverk, og navnet står på en bunn i samme farge.
 - Hvert lag har fem skattekister i havna si. Ligg stille i havna til de andre i fire sekunder, så har du en om bord. Seil den hjem.
 - Bare én kiste fra hver havn er ute om gangen. Med kiste om bord går skuta 20 % saktere, og alle ser den på kartet.
 - Senkes skuta, flyter kista i 45 sekunder. Motstanderne kan ta den videre, og eierne redder den hjem ved å seile over den.
