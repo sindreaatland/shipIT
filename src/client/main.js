@@ -10,7 +10,7 @@ import { drawChart, drawRoll } from './chart.js';
 import { Particles, Debris } from './effects.js';
 import { Wakes } from './wake.js';
 import { initAudio, sfx, ambience, setListener, setMuted } from './audio.js';
-import { STORY, CAST, ENDINGS, SINKING, SINKING_LATE, TROPHIES, trophies, hasTrophy, seaOpen, storyStep } from '../story.js';
+import { STORY, CAST, ENDINGS, SINKING, SINKING_LATE, SINKING_FREE, TROPHIES, trophies, hasTrophy, seaOpen, storyStep } from '../story.js';
 import { drawPortrait } from './portraits.js';
 import { initMusic, toggleMusic, muteMusic } from './music.js';
 import { createPixelView, sceneColor, EXPOSURE } from './pixel.js';
@@ -494,7 +494,7 @@ function updateShip(s, rt, t, dt) {
   const full = clamp(s.speed / (s.stats.maxSpeed * 1.25), 0, 1);
   s.fill = lerp(s.fill, 0.2 + 0.8 * Math.max(full, 0.55 * windFactor(s.rot, state.wind)), k * 0.5); // vinden fyller duken før farten kommer
   // Bidevind står seilene fulle. Først når baugen peker nesten rett i vinden, begynner de å blafre.
-  view.trim({ dt, t: t + s.id, level: yardOpen && s.id === state.myId ? 1 : s.sail < 0 ? 0.4 : s.sail, rel, fill: s.fill, luff: clamp(against * 4 - 3.1, 0, 0.6), steer: s.steer });
+  view.trim({ dt, t: t + s.id, sea: t, level: yardOpen && s.id === state.myId ? 1 : s.sail < 0 ? 0.4 : s.sail, rel, fill: s.fill, luff: clamp(against * 4 - 3.1, 0, 0.6), steer: s.steer });
   view.flags.forEach((flag, i) => {
     flag.rotation.y = rel - Math.PI / 2 + Math.sin(t * (1.3 + i * 0.3) + s.id + i * 2) * 0.1;
   });
@@ -840,6 +840,7 @@ for (let i = 0; i < 9; i++) {
 scene.add(mist);
 
 let mission = null; // steget i historien
+let drowning = false; // historien ba spilleren synke
 let task = null; // det vanlige oppdraget ved siden av
 const heard = new Set(); // stegene karakterene alt har fortalt om
 function setMission(m, done, fresh) {
@@ -855,9 +856,10 @@ function setMission(m, done, fresh) {
   el.hidden = false;
   el.classList.toggle('done', done);
   part('title').textContent = step ? `Book ${step.book}, chapter ${step.chapter}` : 'Quest';
-  // Den som skygger et skip, får vite det når avstanden er feil.
-  const off = !done && (m.near > 0 ? 'Too close! Drop back before you are seen' : m.near < 0 && m.have && 'Too far away! Catch up');
-  el.classList.toggle('warn', m.near > 0 && !done);
+  // Den som skygger et skip, får vite det når avstanden er feil. Andre oppdrag har et nytt mål underveis.
+  const next = !done && (m.k === 'race' && m.r ? `Go! Beat the “${step.ship.name}” to ${step.to}` : m.near === 2 && `The “${step.ship.name}” has surrendered. Lie alongside it`);
+  const off = next || (!done && (m.near > 0 ? 'Too close! Drop back before you are seen' : m.near < 0 && m.have && 'Too far away! Catch up'));
+  el.classList.toggle('warn', m.near === 1 && !done);
   part('text').textContent = off || (step ? step.text : MISSIONS[m.k].text.replace('{n}', m.n).replace('{name}', m.name));
   if (step && isNew && !done) {
     // Kobler man fra og til, holder det å høre beskjeden én gang.
@@ -885,13 +887,15 @@ function setMission(m, done, fresh) {
     if (last) setTimeout(() => (el.hidden = !mission), 6000); // boksen har gjort sitt
   }
   part('pay').textContent = done ? (m.pay ? `Done! +${m.pay}` : 'Done!') : m.pay ? `${m.pay} gold` : m.k === 'choice' ? 'Make a choice' : '';
-  part('bar').hidden = m.n === 1;
+  const counted = m.n > 1 && (m.k !== 'capture' || m.near === 2);
+  part('bar').hidden = !counted;
   part('bar').firstElementChild.style.width = `${(m.have / m.n) * 100}%`;
-  part('have').textContent = m.n > 1 ? `${m.have} / ${m.n}` : '';
+  part('have').textContent = counted ? `${m.have} / ${m.n}` : '';
   const beacon = beacons[id];
   beacon.visible = !done && !!m.r;
   // Øyas midte ligger på land, så lyset står der oppe og korset bare ute på havet.
-  beacon.children[1].visible = m.k === 'treasure';
+  beacon.children[1].visible = m.k === 'treasure' || m.k === 'sink';
+  if (m.k === 'sink') drowning = done; // da er det siste som skjer, at skuta synker med vilje
   if (isNew) el.animate([{ transform: 'translateX(-110%)' }, { transform: 'none' }], { duration: 260, easing: 'steps(6)' });
   // Boksen til oppdraget står bare framme så lenge man har et.
   if (done && !story) setTimeout(() => (el.hidden = !task), 5000);
@@ -1004,7 +1008,7 @@ function updateMission(me, t, dt) {
   }
   for (const [id, m] of [['mission', mission], ['task', task]]) {
     const beacon = beacons[id];
-    if (beacon.visible) beacon.position.set(m.x, m.k === 'treasure' ? waveHeight(m.x, m.z, t) : 0, m.z);
+    if (beacon.visible) beacon.position.set(m.x, m.k === 'treasure' || m.k === 'sink' ? waveHeight(m.x, m.z, t) : 0, m.z);
     beacon.rotation.y = t * 0.5;
     const target = me && me.alive ? missionTarget(me, m) : null;
     const arrow = $(id).querySelector('.arrow');
@@ -1289,7 +1293,9 @@ function handleEvent(e, time, fresh) {
         state.killedBy = killer ? killer.meta.n : toll ? 'the toll keepers' : 'the Sea';
         $('dead').hidden = false;
         // Etter kapittel 4 vet man hva Havet tok første gang.
-        const lines = hasTrophy(myShip().meta.t, 3) ? [...SINKING, SINKING_LATE] : SINKING;
+        state.toll = drowning ? 'The Sea took nothing.' : 'The Sea took half your gold.';
+        const lines = drowning ? [SINKING_FREE] : hasTrophy(myShip().meta.t, 3) ? [...SINKING, SINKING_LATE] : SINKING;
+        drowning = false;
         $('deadsay').textContent = named(lines[Math.floor(Math.random() * lines.length)]);
         cam.shake = 1.8;
         if (fresh) sfx.lost();
@@ -1340,6 +1346,9 @@ function handleEvent(e, time, fresh) {
       if (fresh) sfx.bell();
       break;
     }
+    case 'lr':
+      if (e[1] === state.myId) feed(`The “${e[2]}” got there first. It is waiting at the start again`);
+      break;
     case 'wd':
       // Skipet man skygget eller passet på, gikk ned.
       if (e[1] === state.myId) feed(`The “${e[2]}” went down, and came straight back up. Try again`);
@@ -2278,7 +2287,7 @@ function updateHud(now) {
   $('wind').dataset.w = factor > 1.2 ? 'good' : factor < 0.8 ? 'bad' : '';
   if (!$('dead').hidden) {
     const left = Math.max(0, Math.ceil((state.deadUntil - now) / 1000));
-    $('deadtext').textContent = `Sunk by ${state.killedBy}. The Sea took half your gold. New ship in ${left} …`;
+    $('deadtext').textContent = `Sunk by ${state.killedBy}. ${state.toll} New ship in ${left} …`;
   }
 }
 

@@ -2,6 +2,7 @@
 // Skroget er et lukket skall: ytterhud, rekke, innside av skansekledningen, tre dekk, skott og akterspeil.
 import * as THREE from 'three';
 import { toon } from './toon.js';
+import { waveHeight } from './ocean.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hasTrophy } from '../story.js';
 import { cannonOffset, gunOffset, shipStats, MAX_GUNS_PER_DECK, SHIP, mulberry32, UPGRADES, CREW, onDuty, rigged } from '../shared.js';
@@ -703,6 +704,52 @@ const deceasedTexture = () =>
     ctx.fillRect(14, 73, 132, 5);
   });
 
+const freeTexture = () =>
+  canvasTexture('free', 128, 48, (ctx) => {
+    ctx.fillStyle = '#8a5a14';
+    ctx.fillRect(0, 0, 128, 48);
+    ctx.fillStyle = '#ffd34f';
+    ctx.fillRect(4, 4, 120, 40);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#8a1f3a';
+    ctx.font = 'bold 38px monospace';
+    ctx.fillText('FREE', 64, 37, 108);
+  });
+const receiptTexture = () =>
+  canvasTexture('receipt', 48, 112, (ctx) => {
+    ctx.fillStyle = '#fdf4d3';
+    ctx.fillRect(0, 0, 48, 112);
+    ctx.fillStyle = '#5a4a6a';
+    for (let y = 10; y < 84; y += 9) {
+      ctx.fillRect(5, y, 16 + ((y * 7) % 11), 3);
+      ctx.fillRect(34, y, 9, 3);
+    }
+    ctx.fillStyle = '#c4283a';
+    ctx.fillRect(5, 92, 38, 4);
+    ctx.fillRect(21, 99, 22, 6);
+  });
+const clockTexture = () =>
+  canvasTexture('clock', 96, 96, (ctx) => {
+    ctx.fillStyle = '#fdf4d3';
+    ctx.fillRect(0, 0, 96, 96);
+    ctx.fillStyle = '#4aa8b8';
+    ctx.fillRect(0, 48, 96, 48); // fjære over og flo under
+    ctx.fillStyle = '#2b1f38';
+    for (let i = 0; i < 12; i++) ctx.fillRect(45 + Math.sin(i * 0.5236) * 38, 45 + Math.cos(i * 0.5236) * 38, 6, 6);
+  });
+const moonTexture = () =>
+  canvasTexture('moon', 160, 100, (ctx) => {
+    ctx.fillStyle = '#1c2540';
+    ctx.fillRect(0, 0, 80, 100);
+    ctx.fillStyle = '#4aa8b8';
+    ctx.fillRect(80, 0, 80, 100);
+    for (const [color, x] of [['#ffe9a8', 80], ['#1c2540', 98]]) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, 50, 34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
 const paidTexture = () =>
   canvasTexture('paid', 160, 100, (ctx) => {
     ctx.fillStyle = '#1f5a63';
@@ -1368,12 +1415,109 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, 
     flags.push(paid);
   }
 
+  // Pynten fra bok to.
+  const merged = (list) => mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)));
+  let dinghy = null;
+  let towline = null;
+  if (hasTrophy(won, 9)) {
+    // Den veldig lille båten på slep. Den følger bølgene der den ligger, ikke rullingen til skuta.
+    dinghy = new THREE.Group();
+    const bowl = new THREE.SphereGeometry(1, 12, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1.05, 0.95, 2);
+    const parts = [
+      [bowl, MAT.nest],
+      [merged([new THREE.TorusGeometry(1, 0.1, 5, 16).rotateX(Math.PI / 2).scale(1.05, 1, 2), new THREE.BoxGeometry(1.8, 0.12, 0.5).translate(0, -0.2, -0.3)]), MAT.dark],
+      [new THREE.CircleGeometry(0.93, 14).rotateX(-Math.PI / 2).scale(1.05, 1, 2).translate(0, -0.3, 0), MAT.nest], // dørken holder bølgene ute
+      [merged([new THREE.ConeGeometry(1.15, 0.55, 8).translate(0, 2.1, -0.5)]), MAT.silver],
+      [merged([new THREE.CylinderGeometry(0.05, 0.05, 2.2, 5).translate(0, 0.95, -0.5)]), MAT.iron],
+    ];
+    for (const [g, m] of parts) dinghy.add(add(g, m));
+    dinghy.position.set(0, 0.9, sternZ - 8.5);
+    root.add(dinghy);
+    towline = add(spar([0, 0, 0], [0, 2.55 - sternTop, -6.6], 0.05, 0.05, 4), MAT.coil, false);
+    towline.position.set(0, sternTop - 1.6, sternZ);
+  }
+  if (hasTrophy(won, 10)) {
+    // Gullskiltet, på begge sider av akterdekket.
+    const t = 0.2;
+    const y = railY(t) - 0.75;
+    const face = own(toon({ map: freeTexture() }));
+    const x = Math.max(...[-0.05, 0, 0.05].flatMap((d) => [hullX(t + d, y - 0.65), hullX(t + d, y + 0.65)])) + 0.12;
+    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.14, 1.25, 3.3).translate(sx * x, y, zOf(t)), face);
+  }
+  if (hasTrophy(won, 11)) {
+    // Kvitteringen, spikret foran på stormasten.
+    const [, , z] = mainHead;
+    const y = DECK.waist(0.5) + 2.5;
+    add(new THREE.PlaneGeometry(1.15, 2.7).translate(0, y, z + 0.62), own(toon({ map: receiptTexture(), side: THREE.DoubleSide })), false);
+    add(new THREE.SphereGeometry(0.11, 6, 5).translate(0, y + 1.2, z + 0.66), MAT.iron, false);
+  }
+  let needle = null;
+  if (hasTrophy(won, 12)) {
+    // Kompasset på bakken. Nåla peker alltid feil vei.
+    const t = 0.83;
+    const [y, z] = [DECK.fore(t), zOf(t)];
+    add(merged([new THREE.CylinderGeometry(0.28, 0.4, 1, 8).translate(0, y + 0.5, z), new THREE.CylinderGeometry(0.95, 0.7, 0.35, 12).translate(0, y + 1.15, z)]), MAT.gold);
+    add(new THREE.CylinderGeometry(0.78, 0.78, 0.06, 12).translate(0, y + 1.34, z), MAT.silver, false);
+    needle = add(merged([new THREE.ConeGeometry(0.2, 0.75, 4).rotateX(Math.PI / 2).translate(0, 0, 0.35), new THREE.ConeGeometry(0.2, 0.4, 4).rotateX(-Math.PI / 2).translate(0, 0, -0.2)]), own(toon({ color: 0xc4283a })), false);
+    needle.position.set(0, y + 1.5, z);
+  }
+  const clock = [];
+  if (hasTrophy(won, 13)) {
+    // Klokka som viser flo og fjære, midt på akterspeilet.
+    const y = sternTop - 0.5;
+    const z = sternZ - 0.35;
+    add(new THREE.TorusGeometry(1.05, 0.16, 6, 16).translate(0, y, z), MAT.gold);
+    add(new THREE.CircleGeometry(1, 16).rotateY(Math.PI).translate(0, y, z), own(toon({ map: clockTexture(), emissive: 0x302a20 })), false);
+    for (const len of [0.8, 0.55]) {
+      const hand = add(new THREE.BoxGeometry(0.14, len, 0.06).translate(0, len / 2, 0), MAT.iron, false);
+      hand.position.set(0, y, z - 0.08);
+      clock.push(hand);
+    }
+  }
+  if (hasTrophy(won, 14)) {
+    // Lyktene fra Saltgrave, på snor mellom mastetoppene.
+    const lamps = [[], [], []];
+    const [a, b] = [foreHead, mainHead];
+    for (let i = 1; i < 10; i++) {
+      const k = i / 10;
+      lamps[i % 3].push(new THREE.SphereGeometry(0.27, 7, 6).scale(1, 1.25, 1).translate(0, lerp(a[1], b[1], k) - 0.6 - Math.sin(k * Math.PI) * 2.2, lerp(a[2], b[2], k)));
+    }
+    [0xffc860, 0xff7a5a, 0x7ae0c8].forEach((hex, i) => add(merged(lamps[i]), own(new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(1.7) })), false));
+  }
+  if (hasTrophy(won, 15)) {
+    // Bolten Betty utelot, tvers gjennom baugsprydet.
+    const z = sprit1[2] - 1.6;
+    const y = onSprit(z);
+    add(merged([new THREE.CylinderGeometry(0.62, 0.62, 0.42, 6).translate(0, y + 0.55, z), new THREE.CylinderGeometry(0.26, 0.26, 2.1, 8).translate(0, y - 0.4, z), new THREE.CylinderGeometry(0.46, 0.46, 0.3, 6).translate(0, y - 1.1, z)]), MAT.gold);
+  }
+  if (hasTrophy(won, 16)) {
+    // Skjell og tang langs vannlinja, fra turen til bunnen.
+    const [weed, pale, coral] = [[], [], []];
+    for (let i = 0; i < 26; i++) {
+      const t = 0.1 + (i / 26) * 0.76;
+      const sx = i % 2 ? 1 : -1;
+      const y = 1.1 + ((i * 7) % 5) * 0.22;
+      const p = [sx * (hullX(t, y) + 0.06), y, zOf(t)];
+      if (i % 3 === 0) weed.push(new THREE.ConeGeometry(0.24, 1.7, 5).rotateX(Math.PI).translate(p[0], p[1] - 0.2, p[2]), new THREE.ConeGeometry(0.18, 1.2, 5).rotateX(Math.PI).translate(p[0], p[1] + 0.1, p[2] + 0.45));
+      else (i % 3 === 1 ? pale : coral).push(new THREE.SphereGeometry(0.34, 7, 5).scale(0.5, 1, 1).translate(...p), new THREE.SphereGeometry(0.2, 6, 5).scale(0.5, 1, 1).translate(p[0], p[1] - 0.35, p[2] + 0.4));
+    }
+    add(merged(weed), own(toon({ color: 0x3f8a4a })), false);
+    add(merged(pale), own(toon({ color: 0xf0d8c0 })), false);
+    add(merged(coral), own(toon({ color: 0xe8788a })), false);
+  }
+  if (hasTrophy(won, 17)) {
+    // Flagget med månen, øverst på mesanmasten.
+    const moon = add(flagGeo(3.6, 2.25, 16), waving({ map: moonTexture() }, 3.6), false);
+    moon.position.set(0, mizzenHead[1] - 1.9, mizzenHead[2]);
+    flags.push(moon);
+  }
+
   return {
     root,
     tilt,
     // Seil og ror, hvert bilde. `level` er seilføringen (0 til 1), `rel` vindens retning sett fra skipet, `fill`
-    // hvor fulle seilene står, `luff` hvor mye de blafrer, og `steer` hvor hardt det svinges (−1 til 1).
-    trim({ dt, t, level, rel, fill, luff, steer }) {
+    // hvor fulle seilene står, `luff` hvor mye de blafrer, `sea` klokka til bølgene, og `steer` hvor hardt det svinges (−1 til 1).
+    trim({ dt, t, sea, level, rel, fill, luff, steer }) {
       // Rærne brases mot vinden, og bommen svinger ut til le.
       const ease = 1 - Math.exp(-dt * 2.2);
       const brace = clamp(rel * 0.45, -0.6, 0.6);
@@ -1387,6 +1531,14 @@ export function buildShip(kind, color, lv, won = 0, gun = 0, rig = 0, wood = 0, 
         d.position.y = d.userData.y + k * 3.2;
         d.scale.setScalar(Math.max(0.01, Math.min(1, k * 6) * (1 - k)));
       });
+      if (dinghy) {
+        const at = root.localToWorld(new THREE.Vector3(0, 0, dinghy.position.z));
+        dinghy.position.y = 0.75 + waveHeight(at.x, at.z, sea) - at.y;
+        towline.rotation.x = (dinghy.position.y - 0.9) / 6.6;
+        dinghy.rotation.set(Math.sin(t * 1.7 + 1) * 0.09, steer * 0.25, Math.sin(t * 1.3) * 0.12);
+      }
+      if (needle) needle.rotation.y = Math.PI + Math.sin(t * 0.7) * 1.3;
+      clock.forEach((o, i) => (o.rotation.z = t * (i ? 0.05 : 0.6)));
       rudder.rotation.y = -steer * 0.6;
       wheel.rotation.z = -steer * 5;
       // Mannskapet vipper litt på føttene og ser seg om.

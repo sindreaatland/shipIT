@@ -5,7 +5,10 @@
 // Slags steg: barrels, coins, merchant (tell opp `n`), go (seil til øya `to`), treasure (hent noe ved et kryss
 // nær øya `at`, eller i kanalen med `canal`), hunt (senk skipet i `ship`, som venter ved øya `at`), galleon (skaff en
 // større skute enn korvetten), posts (skyt ut `n` tollvoktere i kanalen), shadow (følg skipet i `ship` usett i `n` sekunder)
-// og escort (pass på skipet i `ship` fra øya `at` til øya `to`, mens skipene i `waves` angriper det bølge for bølge).
+// escort (pass på skipet i `ship` fra øya `at` til øya `to`, mens skipene i `waves` angriper det bølge for bølge),
+// navy (senk `n` marineskip), capture (skyt skipet i `ship` til det gir seg, og ligg inntil det i `n` sekunder), race (seil
+// om kapp med skipet i `ship` fra øya `at` til øya `to`), defend (forsvar skipet i `ship` ved øya `at` mot bølgene i `waves`)
+// og sink (ligg i ro i `n` sekunder ved korset nær øya `at`, og synk med vilje).
 // {navn} blir spillerens navn.
 //
 // Nye bøker legges bakerst i BOOKS, med pynt for hvert kapittel i TROPHIES. De som er ferdige, fortsetter rett på den
@@ -14,6 +17,7 @@
 // Det som kan skje underveis:
 //   haste   så mye ekstra får man for å bli ferdig i tide
 //   chase   skip som ligger på lur: `ships` er navnene, og `who` sier `say` når de dukker opp
+//   friends vennlige skip som slår følge og skyter på fiendene
 //   hunted  så mange stjerner har spilleren på turen, uansett hvor fredelig hen er
 //   fog     tåke rundt skipet
 //   cargo   det man har om bord. Blir man senket, ligger det igjen der, og må hentes før turen går videre
@@ -34,6 +38,8 @@ export const CAST = {
   voice: { name: 'The Admiral', role: 'Now a voice in your head', look: { ...ADMIRAL, bg: '#4a3a6a' } },
   hush: { name: 'Hush', role: 'The quiet half of Betty', look: { bg: '#2c4650', skin: '#d8b8a0', hair: '#4a4550', style: 'long', coat: '#3c5a78', trim: '#8fa6b0', hat: 'scarf', broad: true, note: true } },
   ebb: { name: 'Mr Ebb', role: 'The Sea’s auditor', look: { bg: '#4a1f2a', skin: '#d9c9b4', hair: '#a8a49a', style: 'combed', coat: '#2b2338', trim: '#c4283a', glasses: true, quill: true } },
+  flood: { name: 'Commodore Flood', role: 'Gives everything away', look: { bg: '#c98a2e', skin: '#8a5a3c', hair: '#c4452a', style: 'long', coat: '#1f8f8a', trim: '#ffe08a', hat: 'plume', grin: true, pearls: true, broad: true } },
+  nobody: { name: 'Nobody', role: 'That really is the name', look: { bg: '#4a5a6a', skin: '#d8a888', hair: '#e8e4da', style: 'short', beard: 'full', coat: '#e0a82e', trim: '#8a6420', hat: 'souwester' } },
 };
 
 const BOOK_ONE = [
@@ -233,8 +239,175 @@ const BOOK_ONE = [
   },
 ];
 
+const BOOK_TWO = [
+  {
+    title: 'A very small boat',
+    hook: 'What frightens a man like Mr Ebb?',
+    steps: [
+      { k: 'go', to: 'Bone Orchard', pay: 1500, who: 'fathom', text: 'Sail east to Bone Orchard, in The Other Half', say: 'When you sink, {navn}, the Sea takes half your gold and sends it east. I have asked for a receipt every year, and never had one. Let’s find out where it goes. Start at Bone Orchard.' },
+      { k: 'treasure', at: 'Bone Orchard', pay: 1500, fog: true, who: 'betty', text: 'Find what is drifting at the cross near Bone Orchard', say: 'There’s something out there in the fog. It’s too small for a ship and too tidy for driftwood. Take us closer, {navn}, and I’ll get the hammer.' },
+      {
+        k: 'go', to: 'Widow’s Tooth', pay: 2000, who: 'betty', text: 'Take Mr Ebb to Widow’s Tooth',
+        choice: {
+          who: 'ebb', text: 'What do you do with Mr Ebb?', say: 'Good day, {navn}. Yes, it’s me, and yes, this is a very small boat. Somebody here is looking for me, and I would like to stand behind you when she arrives. May I?',
+          options: [{ flag: 'aboard', label: '“Get in. Touch nothing.”', gold: 2500 }, { flag: 'tow', label: '“You can have a rope.”', repair: true }],
+        },
+        alt: {
+          aboard: { say: 'He paid 2500 gold for his ticket, put our rum in alphabetical order and went to bed at eight. I don’t trust him, {navn}. He wants to go to Widow’s Tooth.' },
+          tow: { say: 'He’s sitting back there under an umbrella, nodding at the waves. I patched up the ship while he looked for a comfortable position. Widow’s Tooth, {navn}, and take your turns nice and wide.' },
+        },
+        chase: { ships: ['Warm Welcome'] },
+      },
+      { k: 'hunt', at: 'Widow’s Tooth', ship: { name: 'Welcome Committee', like: 0.7, soft: 1.1 }, pay: 3500, who: 'ebb', text: 'Sink the enemy ship “Welcome Committee” at Widow’s Tooth', say: 'That is the “Welcome Committee”. It greets everybody who comes to this sea, {navn}, and then it counts how many are left.' },
+    ],
+  },
+  {
+    title: 'Free ships',
+    hook: 'Who can afford to give ships away?',
+    steps: [
+      { k: 'go', to: 'Iron Harbour', pay: 1500, who: 'lucky', text: 'Sail to Iron Harbour', say: '{navn}! Commodore Flood is giving away ships in Iron Harbour. Free ones! I’ve signed for two. And it’s all above board, the contract is written in gold letters.' },
+      { k: 'coins', n: 15, pay: 1500, who: 'flood', text: 'Fish up 15 coins, a gift from Commodore Flood', say: 'So you’re {navn}! I’m Commodore Flood. The Sea takes half when you sink? Half? Darling, think bigger. I’ve thrown some coins in the water for you, so help yourself.' },
+      { k: 'treasure', at: 'Ember Cay', pay: 1500, who: 'hush', text: 'Retrieve one of Flood’s contracts at the cross near Ember Cay', say: '(She holds up a note.) “Lucky signed without reading. One contract fell overboard near Ember Cay. I think we should read it for him.”' },
+      { k: 'go', to: 'Ledger Rock', pay: 2000, who: 'fathom', text: 'Bring the contract to Mrs Fathom on Ledger Rock', cargo: 'Retrieve Flood’s contract where you went down', say: 'You found one? Then hold it up to the lamp, {navn}, and read me page one. “If you sink, the Sea takes everything.” The gold, the ship and the sailor. Bring it to me on Ledger Rock.', chase: { ships: ['Gift Wrap', 'Ribbon'], who: 'flood', say: 'That one’s used, darling. Give it back and I’ll find you a fresh one!' } },
+      { k: 'hunt', at: 'Ledger Rock', ship: { name: 'Free Gift', like: 0.75, soft: 1.1 }, pay: 4000, who: 'flood', text: 'Sink the enemy ship “Free Gift” at Ledger Rock', say: 'You don’t want a ship? But everybody wants a ship! Then the “Free Gift” will just have to come to you, {navn}. No, no, don’t thank me.' },
+    ],
+  },
+  {
+    title: 'Your contribution',
+    hook: 'One person can stop every contract. Who signed the first one?',
+    steps: [
+      { k: 'shadow', at: 'Saltgrave', n: 45, ship: { name: 'Loose Change', lv: [6, 0, 0, 0, 0, 0, 0, 0, 0, 2], look: 'g' }, pay: 2500, who: 'fathom', text: 'Follow the “Loose Change” without being seen', say: 'Here it comes: the Sea’s half of all the gold, aboard the “Loose Change”. It crosses the border near Saltgrave. Follow it, {navn}, and don’t let them see you.' },
+      { k: 'capture', at: 'Ember Cay', n: 4, ship: { name: 'Petty Cash', like: 0.6, soft: 1.1 }, pay: 3000, who: 'ebb', text: 'Make the “Petty Cash” surrender at Ember Cay, then lie alongside it', say: 'It all goes to Flood. The accounts are aboard the “Petty Cash”, and I would very much like to see them. Please don’t sink it, {navn}. Fire until it surrenders, then lie alongside while I read.' },
+      { k: 'go', to: 'Twice-Drowned Isle', pay: 2000, haste: 1000, hunted: 4, who: 'ebb', text: 'Take the accounts to Twice-Drowned Isle', say: 'Your name is on every page, {navn}. You sink, the Sea takes half, and Flood spends it on warships. You have been paying for the navy that hunts you. I must say, it is rather elegant. And here it comes.' },
+      { k: 'merchant', n: 4, pay: 3000, who: 'betty', text: 'Sink 4 merchant ships carrying Flood’s presents', say: 'So every time I fished you out of the water, we’d bought them another cannon? Right. Those merchant ships are full of her presents, {navn}, and I want a refund.' },
+      { k: 'hunt', at: 'Twice-Drowned Isle', ship: { name: 'Your Contribution', like: 0.8, soft: 1 }, pay: 4500, who: 'flood', text: 'Sink the enemy ship “Your Contribution” at Twice-Drowned Isle', say: 'You’ve seen the accounts! Then you know we’re partners, {navn}. I named this one after you: the “Your Contribution”. Hasn’t your money been well spent?' },
+    ],
+  },
+  {
+    title: 'Nobody knows',
+    hook: 'Nobody has met Mr Ebb before. Where?',
+    steps: [
+      { k: 'go', to: 'Last Candle', pay: 2000, fog: true, who: 'ebb', text: 'Ask for the first signature on Last Candle', say: 'If the first contract is cancelled, they all are. But only the one who signed it can do that. I have always taken the signature for a clerical error, {navn}, because it says “Nobody”. Let us ask on Last Candle.' },
+      { k: 'barrels', n: 15, pay: 2500, who: 'lucky', text: 'Shoot 15 barrels and look for letters', say: 'I’ve asked the whole island! Who signed it? Nobody. Who lives out here? Nobody. Who sends them letters in barrels? Nobody! These people are hopeless, {navn}. Shoot some barrels open and have a look.' },
+      { k: 'race', at: 'Old Nobody', to: 'Compass End', ship: { name: 'Second Wind', lv: [0, 0, 0, 2, 0, 0, 0, 0, 0, 5], look: 'p' }, pay: 3500, who: 'betty', text: 'Find the “Second Wind” at Old Nobody, then beat it to Compass End', say: 'Lucky, you turnip, it’s a NAME! Somebody is called Nobody, and the letters come from Compass End. Flood has read them too. Her “Second Wind” is at Old Nobody and sets off when it sees us. Get there first, {navn}.' },
+      {
+        k: 'hunt', at: 'Compass End', ship: { name: 'Second Wind', like: 0.8, soft: 1, forms: [5] }, pay: 5000, who: 'nobody', text: 'Sink the enemy ship “Second Wind” at Compass End', say: 'Good evening. I’m Nobody. {lines} We can talk about that contract, {navn}, once the “Second Wind” has stopped shooting at my kitchen.',
+        lines: { all: 'My whistle came back to me the other day, so I’m in a good mood.', keep: 'That bottle of yours, the one that whistles at night? That’s my whistle.' },
+      },
+    ],
+  },
+  {
+    title: 'High and low',
+    steps: [
+      { k: 'go', to: 'Half Moon Key', pay: 2000, who: 'nobody', text: 'Take Mr Ebb to Half Moon Key', say: 'Mr Ebb and Commodore Flood were one person once, {navn}. The name was Tide, and Tide knew when to give and when to take. Now one can only take and the other can only give. They lived on Half Moon Key. Take him home.' },
+      { k: 'treasure', at: 'Half Moon Key', pay: 2500, fog: true, who: 'ebb', text: 'Retrieve the clock hand at the cross near Half Moon Key', say: 'I had forgotten this house. There is a clock on the wall that shows high water and low water, but one of the hands is gone. I believe I threw it in the sea, {navn}. I believe I was upset.' },
+      { k: 'hunt', at: 'Gallows Bay', ship: { name: 'High Water', like: 0.85, soft: 0.95 }, pay: 5500, who: 'flood', text: 'Sink the enemy ship “High Water” at Gallows Bay', say: 'Your friend Lucky sank this morning, darling, and he’d signed twice, so now I own him twice. He’s in Gallows Bay. The “High Water” will show you in, {navn}.' },
+      {
+        k: 'go', to: 'Compass End', pay: 0, who: 'ebb', text: 'Bring Lucky to Compass End',
+        choice: {
+          who: 'flood', text: 'Trade Mr Ebb for Lucky?', say: 'Let’s not quarrel! I have something of yours, and you have something of mine. Give me my little man, {navn}, and you can have Lucky back, moustache and all.',
+          options: [{ flag: 'swap', label: '“Take him.”', gold: 5000 }, { flag: 'refuse', label: '“Nobody gets traded.”' }],
+        },
+        alt: {
+          swap: { say: 'It is a fair price, {navn}. I would have done the same, and I find I don’t like that at all. Do give my pen to Mrs Fathom.' },
+          refuse: { to: 'Gallows Bay', pay: 3000, hunted: 4, text: 'Sail into Gallows Bay and get Lucky out', say: 'You kept me. That is not good business, {navn}. Please don’t tell anyone I said thank you. Now, about Lucky: the guards change at noon, and they are always late.' },
+        },
+      },
+    ],
+    ends: ['swap', 'refuse'],
+  },
+  {
+    title: 'The best shipyard in the world',
+    hook: 'What is Betty building?',
+    steps: [
+      {
+        k: 'go', to: 'Iron Harbour', pay: 2500, who: 'betty', text: 'Sail Betty to Iron Harbour',
+        choice: {
+          who: 'betty', text: 'What do you tell Betty?', say: 'Flood has offered me a shipyard, {navn}. The best in the world, with cranes, forty carpenters and a chair that spins. I know what she’s like. But I’ve been patching holes for years, and I’d love to build something whole.',
+          options: [{ flag: 'stay', label: '“Please don’t go.”', gold: 2000 }, { flag: 'let', label: '“You should build it.”', repair: true }],
+        },
+        alt: {
+          stay: { say: 'You’ve never said please before. Here, take what’s left of my hammer money, because I’m going anyway. Sail me to Iron Harbour, {navn}, and don’t wave, or I’ll cry on the carpenters.' },
+          let: { say: 'And here I’d prepared a whole argument. I’ve fixed everything that leaks, so you’ll manage for a week. Sail me to Iron Harbour, {navn}, before I change my mind.' },
+        },
+      },
+      { k: 'go', to: 'Saltgrave', pay: 2500, haste: 1500, who: 'hush', text: 'Sail to Saltgrave', say: '(A note.) “It is very quiet without her. I thought I would enjoy that.” (Another note.) “The sailors who won’t sign are hiding on Saltgrave. Flood knows. Hurry.”' },
+      {
+        k: 'defend', at: 'Saltgrave', ship: { name: 'Open House', lv: [8, 0, 0, 0, 0, 0, 0, 0, 0, 2], look: 'm' }, waves: [['Peer Review'], ['Everyone Else', 'Next Door'], ['Limited Offer', 'Last Chance']], pay: 5000, who: 'fathom', text: 'Defend the “Open House” at Saltgrave', say: 'The “Open House” is full of sailors who said no, and there isn’t a cannon on board. Flood’s ships are on their way, {navn}. Keep them off her.',
+        alt: {
+          one: { who: 'voice', say: 'Four hundred sailors aboard the “Open House”, and not a single cannon. I’d have had words with them, if I still had a mouth. Keep Flood’s ships off her, {navn}. I’ll be quiet while you aim.' },
+          two: { who: 'halford', say: 'Half my navy has taken her free ships, {navn}, and the other half is asking me why it can’t have one. You’ll have to hold Saltgrave without us. Keep her ships off the “Open House”.' },
+        },
+      },
+      { k: 'hunt', at: 'Saltgrave', ship: { name: 'Peer Pressure', like: 0.85, soft: 0.9 }, pay: 6000, who: 'flood', text: 'Sink the enemy ship “Peer Pressure” at Saltgrave', say: 'But everybody else has signed, {navn}! Isn’t it lonely, being the only one who hasn’t? I’m sending the “Peer Pressure” to keep you company.' },
+    ],
+  },
+  {
+    title: 'One bolt missing',
+    hook: 'Mrs Fathom knows the way to the Sea’s office. You won’t like it.',
+    steps: [
+      { k: 'treasure', at: 'Iron Harbour', pay: 2500, fog: true, who: 'hush', text: 'Retrieve Betty’s bottle at the cross near Iron Harbour', say: '(A note.) “Betty has thrown a bottle over the harbour wall. She writes the way she talks, so it sank at once. It is at the cross near Iron Harbour.”' },
+      { k: 'go', to: 'Iron Harbour', pay: 2500, haste: 1500, hunted: 4, who: 'betty', text: 'Bring Hush to Iron Harbour', say: '(A very long letter.) “It’s the finest ship I’ve ever built, {navn}, and now I know what it’s for. It’s for you. They lock the gate at night, so send the quiet one, nobody ever hears her coming. PS: I’ve left out one bolt.”' },
+      { k: 'escort', at: 'Iron Harbour', to: 'Twice-Drowned Isle', ship: { name: 'Spinning Chair', lv: [8, 0, 0, 0, 0, 0, 0, 0, 0, 2], look: 'm' }, waves: [['Night Shift'], ['Overtime', 'Foreman']], pay: 5500, who: 'hush', text: 'Get Betty and the “Spinning Chair” safely to Twice-Drowned Isle', say: '(The gate is locked. She puts down her notes, takes a deep breath and shouts.) “BETTY! COME HOME!” (Every dog in Iron Harbour starts to bark, and something large comes crashing through the gate.)' },
+      { k: 'hunt', at: 'Twice-Drowned Isle', ship: { name: 'Betty’s Best', like: 1, soft: 1.2, forms: [2] }, pay: 6500, who: 'betty', text: 'Sink the enemy ship “Betty’s Best” at Twice-Drowned Isle', say: 'She shouted! Did you hear that, {navn}? I heard it through two walls! Oh. And there’s my ship. Isn’t she beautiful? Sink her. There’s one bolt missing, so she can’t take as much as she thinks.' },
+    ],
+  },
+  {
+    title: 'Going down',
+    hook: 'The chair is empty. Who gets there first?',
+    steps: [
+      { k: 'go', to: 'Compass End', pay: 2500, who: 'fathom', text: 'Fetch Nobody at Compass End', say: 'Contracts are cancelled at the top desk in the Sea’s office. I have worked there for years, {navn}, and I’ve never met the one who sits at it. We’ll need Nobody with us. Fetch him at Compass End.' },
+      { k: 'sink', at: 'Last Candle', n: 5, pay: 3000, who: 'fathom', text: 'Lie still at the cross near Last Candle and let the water in', say: 'The office is at the bottom, so I need you to sink, {navn}. Yes, on purpose. Take in your sails at the cross near Last Candle and let the water in. I’ll waive the fee.' },
+      { k: 'treasure', at: 'Old Nobody', pay: 3000, fog: true, who: 'nobody', text: 'Retrieve the big stamp at the cross near Old Nobody', say: 'Now you’ve seen it, {navn}: an empty desk and a dusty chair. Who runs the Sea? Nobody. I got tired one day and went home, and after that no one told the tide when to turn. I threw the stamp in the water near Old Nobody.' },
+      { k: 'hunt', at: 'Old Nobody', ship: { name: 'Deep Trouble', like: 0.9, soft: 0.8 }, pay: 7000, who: 'flood', text: 'Sink the enemy ship “Deep Trouble” at Old Nobody', say: 'An empty chair? At the very top? Oh, darling, why didn’t you say so? I’ll go and sit down at once. The “Deep Trouble” will keep you busy in the meantime.' },
+    ],
+  },
+  {
+    title: 'The turn of the tide',
+    steps: [
+      { k: 'go', to: 'Saltgrave', pay: 3000, who: 'lucky', text: 'Take the stamp to Saltgrave', say: 'CANCELLED! Look at that, {navn}, both my contracts, stamped by Nobody himself! I’ve never felt so uninsured. They’re queueing for it on Saltgrave, so let’s get the stamp over there.', chase: { ships: ['Fine Print', 'Terms Apply'], who: 'flood', say: 'Cancelled? You can’t cancel a present, darling. That’s just rude!' } },
+      {
+        k: 'navy', n: 3, pay: 5000, who: 'fathom', text: 'Sink 3 of the navy’s ships in The Other Half', say: 'The way to Gallows Bay is full of warships, {navn}, and you paid for every one of them. I think you may have three back.',
+        alt: {
+          one: { who: 'voice', say: 'I know those captains, {navn}. I trained half of them, and they were dreadful. The way to Gallows Bay is full of warships, so let’s make some room.' },
+          two: { who: 'halford', say: 'My navy came back, {navn}! The free ships leaked. It’s clearing the north side, so you take the south. Three warships should open the way to Gallows Bay.' },
+        },
+      },
+      {
+        k: 'go', to: 'Gallows Bay', pay: 4000, haste: 2500, hunted: 4, who: 'ebb', text: 'Sail to Gallows Bay', say: 'Flood is in Gallows Bay, {navn}, and she means to sail down to that chair tonight.',
+        alt: {
+          swap: { say: '(A letter in very neat handwriting.) “She gave me an office and a cushion, {navn}, and I have counted her ships for you. There are too many. She sails for the chair tonight, so I have left the chain across Gallows Bay unlocked. Hurry.”' },
+          refuse: { say: 'I have done the sum, {navn}, and we can’t win. Betty says that’s the wrong sum, and that we are leaving in five minutes. I find I have already packed. Flood is in Gallows Bay.' },
+        },
+      },
+      {
+        k: 'hunt', at: 'Gallows Bay', ship: { name: 'All In', like: 1, soft: 0.6 }, friends: [{ name: 'Boom Boom', look: 'm' }, { name: 'No Refunds', look: 'm' }, { name: 'Hush Money', look: 'g' }], chase: { ships: ['Second Helping', 'One for the Road'] }, pay: 12000, who: 'flood', text: 'Sink the enemy ship “All In” at Gallows Bay', say: 'You came! And you brought everybody! I’ve brought everything I own, {navn}, I never could do things by halves. {lines} Shall we?',
+        lines: {
+          swap: 'Even my little man is smiling, and he left the gate open, the rascal.',
+          refuse: 'Is that my little man at your side? He’s got some colour in his cheeks!',
+        },
+      },
+      {
+        k: 'go', to: 'Half Moon Key', pay: 8000, who: 'ebb', text: 'Sail to Half Moon Key and mend the clock',
+        choice: {
+          who: 'nobody', text: 'Who gets the chair?', say: 'There she sits on a barrel, laughing, and Mr Ebb is holding out his hand to her. I didn’t know he could do that. So, {navn}: the chair is free. They can share it, or you can sit down yourself. I’m not going back.',
+          options: [{ flag: 'share', label: '“Let them share it.”' }, { flag: 'desk', label: '“I’ll sit down.”', gold: 25000 }],
+        },
+        alt: {
+          share: { say: 'Six hours for her and six for me, {navn}. I have drawn up a contract for it. It is one page long, everybody has read it, and Flood has drawn a fish in the margin. Now, that clock on Half Moon Key.' },
+          desk: { who: 'fathom', to: 'Old Nobody', pay: 0, text: 'Sail to Old Nobody and collect your papers', say: 'So you’re my new director, {navn}. The pay is 25,000 gold, in advance, and the chair squeaks. Your papers are on Old Nobody. There are quite a few of them.' },
+        },
+      },
+    ],
+    ends: ['share', 'desk'],
+  },
+];
+
 // `lastWords` er det siste som blir sagt i boka.
-const BOOKS = [{ chapters: BOOK_ONE, lastWords: { who: 'fathom', say: 'We still take half the gold when you sink. But now it says so on page one. And your papers are in order, so the sea to the east is open. We call it The Other Half. The ships are bigger there, and so is the navy.' } }];
+const BOOKS = [
+  { chapters: BOOK_ONE, lastWords: { who: 'fathom', say: 'We still take half the gold when you sink. But now it says so on page one. And your papers are in order, so the sea to the east is open. We call it The Other Half. The ships are bigger there, and so is the navy.' } },
+  { chapters: BOOK_TWO, lastWords: { who: 'nobody', say: 'I’m going home, {navn}. The kettle’s on, and there’s a kitchen wall to mend. If anybody asks who helped you save the Sea, tell them the truth: Nobody did.' } },
+];
 const CHAPTERS = BOOKS.flatMap(({ chapters, lastWords }, b) => chapters.map((c, i) => ({ ...c, book: b + 1, chapter: i + 1, lastWords: i === chapters.length - 1 ? lastWords : undefined })));
 
 // Alle stegene etter hverandre. Det siste i hvert kapittel har `prize`, nummeret på pynten i TROPHIES.
@@ -248,6 +421,10 @@ export const ENDINGS = {
   two: { title: 'Two wholes', who: 'halford', say: 'The Admiral gets a name of their own and picks “Halford”. You part as siblings, and the navy gets an unusually kind boss. Later, a message in a bottle arrives: “I’ve found a third signature on the contract. It isn’t ours.”' },
   all: { title: 'Paid in full', who: 'hush', say: 'Ten thousand bottles open at once, and every island starts to sing. Betty and Hush decide to stay two, since it’s nice to have somebody to talk at. Hush starts writing a note, then puts it down and says it out loud: “Thank you.”' },
   keep: { title: 'Half a whistle', who: 'betty', say: 'The islands sing, all but one old sailor who can’t find the tune. You have 10,000 gold and a bottle that whistles at night. Betty looks at it, then at you. “We’ll give it back tomorrow, won’t we?” You both know how that goes.' },
+  swap: { title: 'A fair price', who: 'lucky', say: 'Lucky is home, and he hasn’t told a joke all day. In Gallows Bay, Flood has given Mr Ebb an office with a view. He counts and she gives, and by Friday her navy is twice the size. “She’s asked for me too,” says Betty. “She wants a shipbuilder.”' },
+  refuse: { title: 'Bad business', who: 'lucky', say: 'Lucky walks out of Gallows Bay on his own. He has sold life insurance to all eleven guards, and they were too moved to stop him. Mr Ebb makes tea for everybody and forgets to charge for it. Then a letter in gold ink arrives. It’s for Betty.' },
+  share: { title: 'In and out', who: 'flood', say: 'The clock on Half Moon Key has two hands again, and the sea goes out and comes back in, right on time. Ebb and Flood share a house and argue about the curtains. Lucky sells tide tables, and they’re even correct. Betty and Hush are building a ship together. You can hear only one of them.' },
+  desk: { title: 'Management', who: 'betty', say: 'You run the Sea now. Every morning there is a queue of wet people at your desk, and they all want a stamp. One day Betty comes by with coffee and finds the window open and the chair still spinning. “Who’s in charge here?” asks the queue. Betty drinks both coffees. “Nobody,” she says.' },
 };
 
 // Mrs Fathom når man synker. Den siste kommer først når man vet hva Havet tok første gang.
@@ -259,6 +436,8 @@ export const SINKING = [
   'New ship coming right up. Do try to keep it on top.',
 ];
 export const SINKING_LATE = 'Only gold this time. I promise.';
+// Når man synker med vilje.
+export const SINKING_FREE = 'Mind the step, {navn}. The office is down the hall on the left. No charge.';
 
 // Pynten skuta får for hvert kapittel.
 export const TROPHIES = [
@@ -271,6 +450,15 @@ export const TROPHIES = [
   'Hush’s silver hammer on the bow',
   'glowing bottles along the rail',
   'a flag that says PAID IN FULL',
+  'a very small boat in tow',
+  'a gold sign that says FREE',
+  'a receipt nailed to the mast',
+  'a compass that points the wrong way',
+  'a tide clock on the stern',
+  'the lanterns from Saltgrave',
+  'one golden bolt on the bow',
+  'shells and seaweed along the hull',
+  'a flag with the moon on it',
 ];
 const ends = CHAPTERS.map((_, i) => CHAPTERS.slice(0, i + 1).reduce((n, c) => n + c.steps.length, 0));
 

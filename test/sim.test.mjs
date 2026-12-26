@@ -1156,10 +1156,10 @@ for (const answer of [0, 1]) {
   let g = new Game();
   let a = g.addPlayer('A');
   g.bottles.clear();
-  const seen = { choices: 0, chases: 0, cargo: 0, haste: 0, shadow: 0, escort: 0, posts: 0 };
+  const seen = { choices: 0, chases: 0, cargo: 0, haste: 0, shadow: 0, escort: 0, posts: 0, capture: 0, race: 0, defend: 0, sink: 0, navy: 0, mates: 0 };
   a.gold = a.score = 1000;
   for (let turn = 0; a.story.i < STORY.length; turn++) {
-    assert.ok(turn < 90, 'historien går i ring');
+    assert.ok(turn < 180, 'historien går i ring');
     quiet(g);
     a.x = a.z = 895; // langt fra alt
     let m = next(g, a);
@@ -1237,7 +1237,25 @@ for (const answer of [0, 1]) {
       seen.cargo++;
     }
     const before = a.gold;
-    if (m.r) {
+    if (m.k === 'sink') {
+      // Man må ligge i ro ved korset i flere sekunder på rad. Så synker skuta, og Havet tar ingenting.
+      seen.sink++;
+      const wait = (x, speed) => {
+        Object.assign(a, { x: m.x + x, z: m.z, speed });
+        g.time += 1.01;
+        g.updateMissions();
+      };
+      wait(0, 0);
+      wait(0, 10);
+      assert.equal(m.have, 0, 'skuta er i fart');
+      wait(0, 0);
+      wait(60, 0);
+      assert.equal(m.have, 0, 'for langt unna korset');
+      for (let k = 0; k < m.n; k++) wait(0, 0);
+      assert.ok(a.dead && a.gold === before + step.pay, where);
+      a.respawnAt = 0;
+      g.respawn(a);
+    } else if (m.r) {
       if (step.haste) {
         seen.haste++;
         if (answer) g.time = m.until + 1;
@@ -1259,6 +1277,17 @@ for (const answer of [0, 1]) {
       Object.assign(a, { x: boss.x - 40, z: boss.z });
       g.think(boss);
       assert.ok(calm < 0.6 && boss.input.th > 0.6, `${boss.name} jakter på feil skip`);
+      // Venner følger spilleren og skyter bare på fiendene.
+      const mates = foes(g).filter((s) => s.ai.mate);
+      assert.deepEqual(mates.map((s) => s.name), (step.friends || []).map((o) => o.name));
+      for (const mate of mates) {
+        seen.mates++;
+        Object.assign(mate, { x: boss.x + 30, z: boss.z });
+        g.think(mate);
+        assert.equal(mate.ai.target, boss.id);
+        assert.ok(g.harms({ owner: mate.id }, boss) && !g.harms({ owner: mate.id }, a) && !g.harms({ owner: a.id }, mate));
+        assert.equal(g.fitDamage(boss, 50, mate.id), 10);
+      }
       g.damage(boss, 1e6, i % 2 ? a.id : other.id);
       // «The Bottom Line» dukker opp igjen som en ny skute til alle er senket.
       for (let k = 1; k < m.n; k++) {
@@ -1347,21 +1376,100 @@ for (const answer of [0, 1]) {
       a.gold = before;
       sail(1.02);
       assert.ok(!foes(g).length && ship.ai.leaveAt, 'skipet blir liggende litt');
+    } else if (m.k === 'capture') {
+      // Skipet kan ikke senkes. Når det har gitt seg, tas det ved å ligge inntil.
+      seen.capture++;
+      const ship = g.ships.get(m.ship);
+      const by = (d) => {
+        Object.assign(a, { x: ship.x + d, z: ship.z });
+        g.time += 1.01;
+        g.updateMissions();
+      };
+      by(8);
+      assert.equal(m.have, 0, 'det har ikke gitt seg ennå');
+      g.damage(ship, 1e6, a.id);
+      g.damage(ship, 1e6, a.id);
+      assert.ok(g.ships.has(ship.id) && ship.hp > 0 && m.near === 2 && !g.harms({ owner: a.id }, ship));
+      g.think(ship);
+      assert.deepEqual([ship.input.th, ship.input.fl], [0, false]);
+      by(100);
+      assert.equal(m.have, 0, 'for langt unna');
+      while (!m.done) by(8);
+      assert.equal(a.gold - before, step.pay);
+    } else if (m.k === 'race') {
+      // Den andre venter ved start. Er den først i mål, begynner det på nytt.
+      seen.race++;
+      const goal = g.islands.find((o) => o.name === step.to);
+      const start = () => {
+        const ship = g.ships.get(a.mission.ship);
+        g.think(ship);
+        assert.deepEqual([ship.input.th, a.mission.r], [0, undefined]);
+        Object.assign(a, { x: ship.x + 60, z: ship.z });
+        g.updateMissions();
+        g.think(ship);
+        assert.ok(ship.input.th > 0.3 && a.mission.r > 0);
+        return ship;
+      };
+      Object.assign(start(), { x: goal.x + goal.r, z: goal.z });
+      g.updateMissions();
+      assert.ok(m.done && a.story.i === i, 'tapte');
+      a.x = a.z = 895;
+      m = next(g, a);
+      start();
+      Object.assign(a, { x: goal.x + goal.r + 10, z: goal.z });
+      g.updateMissions();
+      assert.equal(a.gold - before, step.pay);
+    } else if (m.k === 'defend') {
+      // Bølgene kommer når den forrige er senket, og tellingen huskes når man synker eller kobler fra.
+      seen.defend++;
+      const raiders = () => foes(g).filter((s) => s.ai.mark);
+      const near = () => {
+        const ship = g.ships.get(a.mission.ship);
+        Object.assign(a, { x: ship.x + 60, z: ship.z });
+        g.updateMissions();
+        g.updateMissions();
+      };
+      g.updateMissions();
+      assert.equal(raiders().length, 0, 'de venter til spilleren er framme');
+      near();
+      assert.deepEqual(raiders().map((s) => s.name), step.waves[0]);
+      g.think(g.ships.get(m.ship));
+      assert.equal(g.ships.get(m.ship).input.th, 0);
+      g.damage(raiders()[0], 1e6, a.id);
+      near();
+      assert.deepEqual([m.have, raiders().map((s) => s.name)], [1, step.waves[1]]);
+      g.damage(raiders()[0], 1e6, a.id);
+      const gold = a.gold;
+      g.damage(a, 1e6, 0);
+      assert.equal(raiders().length, 0);
+      a.respawnAt = 0;
+      g.respawn(a);
+      a.gold = gold;
+      near();
+      assert.deepEqual([m.have, raiders().map((s) => s.name)], [2, [step.waves[1][1]]]);
+      const back = savedStory(JSON.parse(JSON.stringify(a.story)));
+      assert.equal(back.have, 2);
+      while (!m.done) {
+        g.damage(raiders()[0], 1e6, a.id);
+        if (!m.done) near();
+      }
+      assert.equal(m.have, step.waves.flat().length);
     } else if (m.k === 'posts') {
       seen.posts++;
       for (let k = 0; k < m.n; k++) g.hitPost(g.posts[k], { id: 0, owner: a.id, kind: 0, dmg: 99, x: 0, y: 1, z: 0 });
     } else {
+      if (m.k === 'navy') seen.navy++;
       for (let k = 0; k < m.n; k++) g.progress(a, m.k);
       assert.ok(a.gold >= before + step.pay, `${where}: feil betaling`);
     }
     assert.equal(a.story.i, i + 1, `${where} ble ikke fullført`);
   }
-  assert.deepEqual(seen, { choices: 6, chases: answer ? 5 : 6, cargo: 4, haste: 4, shadow: 2, escort: 3, posts: 1 });
+  assert.deepEqual(seen, { choices: 10, chases: answer ? 9 : 10, cargo: 5, haste: 8, shadow: 3, escort: 4, posts: 1, capture: 1, race: 1, defend: 1, sink: 1, navy: 1, mates: 3 });
   assert.equal(next(g, a), null, 'historien er ferdig');
   assert.ok(CAST[ENDINGS[a.story.picks.at(-1)].who]);
-  assert.equal(g.meta(a).t, 0b111111111);
+  assert.equal(g.meta(a).t, 2 ** 18 - 1);
   assert.deepEqual(STORY.filter((s) => s.prize !== undefined).map((s) => s.prize), TROPHIES.map((_, n) => n));
-  assert.deepEqual(STORY.filter((s) => s.lastWords).map((s) => [s.book, s.chapter]), [[1, 9]]);
+  assert.deepEqual(STORY.filter((s) => s.lastWords).map((s) => [s.book, s.chapter]), [[1, 9], [2, 9]]);
   for (const s of STORY.filter((o) => o.ends)) assert.equal(s.ends.filter((flag) => ENDINGS[flag] && a.story.picks.includes(flag)).length, 1);
 }
 

@@ -65,6 +65,27 @@ export function drawPortrait(canvas, p) {
     box(INK, 17, 12, 1, 1);
     box('#ff8a3a', 18, 11, 1, 1);
   }
+  if (p.beard === 'full') {
+    // Stort og hvitt, ned på brystet
+    box(p.hair, 7, 12, 10, 7);
+    box(p.hair, 8, 19, 8, 2);
+    box(p.hair, 10, 21, 4, 1);
+    box(hair2, 15, 13, 2, 6);
+    box(shade(p.skin, 0.55), 10, 14, 4, 1);
+    for (const [x, y] of [[9, 16], [12, 18], [10, 20], [14, 15]]) box(hair2, x, y, 1, 2);
+  }
+  if (p.grin) {
+    // Et bredt smil med tenner
+    box(INK, 9, 13, 6, 3);
+    box('#fff6dc', 10, 13, 4, 2);
+    box('#e0607a', 8, 12, 1, 1);
+    box('#e0607a', 15, 12, 1, 1);
+  }
+  if (p.pearls) {
+    for (let i = 0; i < 6; i++) box(i % 2 ? '#fff6dc' : '#d8cfe0', 8 + i + (i > 2 ? 2 : 0), 18 + Math.min(i, 5 - i), 1, 1);
+    box('#ffd34f', 5, 13, 1, 3);
+    box('#ffd34f', 18, 13, 1, 3);
+  }
   if (p.glasses) {
     c.strokeStyle = '#ffd34f';
     c.lineWidth = 1;
@@ -134,6 +155,23 @@ export function drawPortrait(canvas, p) {
         box(INK, x, 13, 1, 1);
       }
     }
+  } else if (p.hat === 'plume') {
+    // Bredbremmet hatt med en alt for stor fjær
+    box(INK, 1, 4, 22, 2);
+    box(p.coat, 2, 3, 20, 2);
+    box(p.coat, 6, 0, 11, 3);
+    box(shade(p.coat, 0.7), 6, 2, 11, 1);
+    box(p.trim, 2, 4, 20, 1);
+    for (let i = 0; i < 6; i++) box(i % 2 ? '#ffb0c8' : '#ff7aa8', 15 + i, Math.max(0, 3 - i), 3, 2);
+    box('#ffb0c8', 21, 1, 2, 5);
+  } else if (p.hat === 'souwester') {
+    // Gul sydvest, lengst bak
+    box(INK, 3, 5, 18, 1);
+    box(p.coat, 4, 3, 16, 2);
+    box(p.coat, 7, 0, 10, 3);
+    box(shade(p.coat, 1.2), 8, 0, 4, 1);
+    box(shade(p.coat, 0.72), 3, 5, 3, 4);
+    box(shade(p.coat, 0.72), 18, 5, 3, 4);
   } else if (p.hat === 'bicorne') {
     box(INK, 2, 3, 20, 3);
     box(p.coat, 3, 2, 18, 3);
