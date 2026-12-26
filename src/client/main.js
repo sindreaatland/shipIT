@@ -22,6 +22,7 @@ import { createFolk } from './folk.js';
 import { createBattle, TEAM_COLORS } from './battle.js';
 import { createRange, RANGE_AT, isLob } from './range.js';
 
+const GLIDE = 1.5; // så mange sekunder seiler skipene videre på egen hånd når nettet står stille
 const INTERP = 0.12; // sekunder vi ligger bak serveren for å ha to øyeblikksbilder å interpolere mellom
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -380,33 +381,54 @@ function removeShip(s) {
 }
 
 // Finn skipets posisjon ved visningstiden rt ut fra bufrede øyeblikksbilder [t, x, z, rot, fart, hp].
-function sampleShip(s, rt) {
+function sampleShip(s, rt, dt) {
   const buf = s.buf;
   while (buf.length > 1 && buf[1][0] <= rt) buf.shift();
   const a = buf[0];
   if (!a || a[0] > rt || a.length === 1) return false; // bare et tidspunkt: skipet var senket eller borte
   const b = buf[1];
-  if (b && b.length > 1) {
-    const k = (rt - a[0]) / (b[0] - a[0]);
+  const [shownX, shownZ, shownRot] = [s.x, s.z, s.rot];
+  const next = b && b.length > 1;
+  if (next) {
+    const span = b[0] - a[0];
+    const k = (rt - a[0]) / span;
+    s.drift = [(b[1] - a[1]) / span, (b[2] - a[2]) / span, lerpAngle(0, b[3] - a[3], 1) / span];
     s.x = lerp(a[1], b[1], k);
     s.z = lerp(a[2], b[2], k);
     s.rot = lerpAngle(a[3], b[3], k);
     s.speed = lerp(a[4], b[4], k);
     s.hp = b[5];
-    return true;
+  } else {
+    // Ingen nyere bilder: pakkene er forsinket. Skipet seiler videre i samme bue til de kommer.
+    const age = Math.min(GLIDE, rt - a[0]);
+    const [vx, vz, turn] = s.drift || [Math.sin(a[3]) * a[4], Math.cos(a[3]) * a[4], 0];
+    const [c, d] = [Math.cos((turn * age) / 2), Math.sin((turn * age) / 2)];
+    s.x = a[1] + (vx * c + vz * d) * age;
+    s.z = a[2] + (vz * c - vx * d) * age;
+    s.rot = a[3] + turn * age;
+    s.speed = a[4];
+    s.hp = a[5];
   }
-  // Ingen nyere bilder: pakkene er forsinket. Skipet glir litt videre og blir så liggende til de kommer.
-  const age = Math.min(0.3, rt - a[0]);
-  s.x = a[1] + Math.sin(a[3]) * a[4] * age;
-  s.z = a[2] + Math.cos(a[3]) * a[4] * age;
-  s.rot = a[3];
-  s.speed = a[4];
-  s.hp = a[5];
+  // Når nye bilder erstatter gjetningen, glir skipet på plass i stedet for å hoppe. Er det langt unna, er det flyttet.
+  if (s.guess && (next || a[0] !== s.guess)) {
+    const [vx, vz, turn] = s.drift || [0, 0, 0]; // det vises et nytt bilde nå, så skipet skal også ha seilt litt videre
+    s.off = [shownX + vx * dt - s.x, shownZ + vz * dt - s.z, lerpAngle(0, shownRot + turn * dt - s.rot, 1)];
+    if (Math.hypot(s.off[0], s.off[1]) > 30) s.off = null;
+  }
+  s.guess = next ? 0 : a[0];
+  if (s.off) {
+    s.off = s.off.map((v) => v * Math.exp(-dt * 3));
+    s.x += s.off[0];
+    s.z += s.off[1];
+    s.rot += s.off[2];
+    if (Math.abs(s.off[0]) + Math.abs(s.off[1]) + Math.abs(s.off[2]) < 0.01) s.off = null;
+  }
   return true;
 }
 
 function updateShip(s, rt, t, dt) {
-  const alive = sampleShip(s, rt);
+  const alive = sampleShip(s, rt, dt);
+  if (!alive) s.guess = s.off = s.drift = null;
   const view = s.view;
   if (alive && !s.alive) {
     // Nytt eller gjenoppstått skip
