@@ -520,6 +520,13 @@ export const MISSIONS = {
   post: { text: 'Deliver the letter to {name}', n: 1, pay: 130 },
   treasure: { text: 'Find the treasure at the cross', n: 1, pay: 150 },
 };
+// Flaska viser hvor godt oppdraget betaler. `glow` er skjæret rundt den, `odds` andelen av flaskene, og `pay`
+// ganges med lønnen.
+export const BOTTLES = [
+  { name: 'Bronze', color: '#b0582c', glow: 0xb03c10, odds: 0.7, pay: 1 },
+  { name: 'Silver', color: '#d9e4f2', glow: 0x9fc4ff, odds: 0.23, pay: 2 },
+  { name: 'Gold', color: '#ffd23f', glow: 0xffa000, odds: 0.07, pay: 4 },
+];
 
 export const PLAYER_COLORS = [
   0xd8362f, 0x2f7fd8, 0xe8a81c, 0x35a85a, 0x9b4fd6, 0xe8672a, 0x24b5b5, 0xd64f9b,

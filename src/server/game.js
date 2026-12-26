@@ -42,6 +42,7 @@ import {
   LOB_BLAST,
   PLAYER_COLORS,
   MISSIONS,
+  BOTTLES,
   levelCap,
   gunOffset,
   shipStats,
@@ -308,9 +309,11 @@ export class Game {
 
   spawnBottle(sea) {
     const p = this.freeSpot(6, sea);
-    const b = { id: this.nextId++, x: r1(p.x), z: r1(p.z) };
+    const r = Math.random();
+    const tier = r < BOTTLES[2].odds ? 2 : r < BOTTLES[2].odds + BOTTLES[1].odds ? 1 : 0;
+    const b = { id: this.nextId++, x: r1(p.x), z: r1(p.z), tier };
     this.bottles.set(b.id, b);
-    this.events.push(['f+', b.id, b.x, b.z]);
+    this.events.push(['f+', b.id, b.x, b.z, tier]);
   }
 
   spawnBarrel(sea) {
@@ -990,14 +993,14 @@ export class Game {
   }
 
   // De vanlige oppdragene ligger i flaskepost og går ved siden av historien. De er alltid av en annen type enn
-  // steget i den.
-  newTask(s) {
+  // steget i den. `tier` er flaska det lå i: bronse, sølv eller gull.
+  newTask(s, tier = 0) {
     const last = s.lastTask;
     const sea = seaOf(s.x);
     const far = this.islands.filter((o) => !o.side && seaOf(o.x) === sea && Math.hypot(o.x - s.x, o.z - s.z) > o.r + 200);
     const kinds = Object.keys(MISSIONS).filter((k) => k !== last && k !== s.mission?.k && (k !== 'navy' || s.score >= 4 * SEASONED_SCORE) && (k !== 'post' || far.length));
     const k = kinds[Math.floor(Math.random() * kinds.length)];
-    const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay };
+    const m = { k, n: MISSIONS[k].n, have: 0, pay: MISSIONS[k].pay, tier };
     if (k === 'post') {
       const o = far[Math.floor(Math.random() * far.length)];
       Object.assign(m, { x: r1(o.x), z: r1(o.z), r: islandBlockRadius(o) + 26, name: o.name });
@@ -1008,7 +1011,7 @@ export class Game {
     }
     // Lange turer betaler bedre, og større skuter får større oppdrag.
     if (m.r) m.pay += Math.hypot(m.x - s.x, m.z - s.z) * 0.12;
-    m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls) * (sea ? FAR_PAY : 1)) / 10) * 10;
+    m.pay = Math.round((m.pay * (1 + 0.75 * s.st.cls) * (sea ? FAR_PAY : 1) * BOTTLES[tier].pay) / 10) * 10;
     s.task = m;
     s.lastTask = k;
     this.events.push(['q', s.id, { ...m }]);
@@ -1079,7 +1082,7 @@ export class Game {
         if ((b.x - s.x) ** 2 + (b.z - s.z) ** 2 > (s.st.reach + 1) ** 2) continue;
         this.bottles.delete(b.id);
         this.events.push(['f-', b.id, s.id]);
-        this.newTask(s);
+        this.newTask(s, b.tier);
         break;
       }
     }
@@ -1134,7 +1137,7 @@ export class Game {
       ships: [...this.ships.values()].map((s) => this.meta(s)),
       coins: [...this.coins.values()].map(coinData),
       barrels: [...this.barrels.values()].map((b) => [b.id, b.x, b.z]),
-      bottles: [...this.bottles.values()].map((b) => [b.id, b.x, b.z]),
+      bottles: [...this.bottles.values()].map((b) => [b.id, b.x, b.z, b.tier]),
       mines: [...this.mines.values()].map((m) => [m.id, m.x, m.z, m.owner]),
       oil: this.oil.map((o) => [o.x, o.z, o.r, r2(o.until - this.time)]),
       smoke: this.smoke.map((o) => [o.x, o.z, o.r, r2(o.until - this.time), o.owner]),

@@ -126,7 +126,8 @@ av hver bok har to utfall, og hvert kapittel gir skuta ny pynt som alle kan se.
 Alt ligger i `src/story.js`. En ny bok legges til sist i `BOOKS`. Lagrede spill husker hvilket steg spilleren er på,
 så steg kan byttes ut, men ikke flyttes eller fjernes. **J** viser siste beskjed om igjen.
 
-De vanlige oppdragene ligger i flaskepost som flyter rundt i sjøen og synes på kartet. Seil over en flaske, så får du
+De vanlige oppdragene ligger i flaskepost som flyter rundt i sjøen og synes på kartet. Fargen på flaska viser hva
+oppdraget betaler: bronse er vanligst, sølv betaler det dobbelte, og gull er sjeldnest og betaler fire ganger så mye. Seil over en flaske, så får du
 ett oppdrag i sin egen boks ved siden av historien: fisk opp mynter, skyt tønner, senk skip, lever brev på en øy eller finn en
 skatt. Pilene i boksene viser veien, og kartet får et kryss: rødt for historien og lilla for oppdraget. **N** kaster oppdraget. Lønnen øker med skuteklassen.
 

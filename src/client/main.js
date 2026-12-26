@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './toon.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD, FAR, seaOf, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, rigged, canBoard, GRAVITY, MISSIONS, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
+import { WORLD, FAR, seaOf, NARROWS, UPGRADES, AMMO, LOB_MIN, LOB_TIME, LOB_BLAST, CANNON_Y, PLAYER_COLORS, SHIP, KEGS, OIL, SHIPS, MATERIALS, onDuty, rigged, canBoard, GRAVITY, MISSIONS, BOTTLES, shipStats, cannonRange, windFactor, makeIslands, savedArms, gunOffset, shoreDist, yardAt } from '../shared.js';
 import { createOcean, waveHeight } from './ocean.js';
 import { createSky, createIslands, createLife, createBorder, FAR_SEA } from './world.js';
 import { buildShip } from './ship.js';
@@ -154,7 +154,7 @@ const barrelGeo = (() => {
   return g.rotateZ(Math.PI / 2);
 })();
 const barrelMat = toon({ vertexColors: true });
-const bottleGeo = (() => {
+const bottleGeos = BOTTLES.map(({ color: glass }) => {
   const part = (g, color) => {
     const c = new THREE.Color(color);
     g = g.index ? g.toNonIndexed() : g;
@@ -162,18 +162,18 @@ const bottleGeo = (() => {
     return g;
   };
   return mergeGeometries([
-    part(new THREE.CylinderGeometry(0.8, 0.8, 1.9, 9), 0x3fb58a),
-    part(new THREE.CylinderGeometry(0.84, 0.84, 0.9, 9), 0xfdf0c8), // brevet
-    part(new THREE.CylinderGeometry(0.3, 0.8, 0.6, 9).translate(0, 1.25, 0), 0x3fb58a),
-    part(new THREE.CylinderGeometry(0.28, 0.28, 0.7, 9).translate(0, 1.85, 0), 0x2f8f6e),
-    part(new THREE.CylinderGeometry(0.24, 0.24, 0.45, 7).translate(0, 2.35, 0), 0xb87a45),
+    part(new THREE.CylinderGeometry(0.8, 0.8, 1.9, 9), glass),
+    part(new THREE.CylinderGeometry(0.84, 0.84, 0.4, 9), 0xfdf0c8), // brevet
+    part(new THREE.CylinderGeometry(0.3, 0.8, 0.6, 9).translate(0, 1.25, 0), glass),
+    part(new THREE.CylinderGeometry(0.28, 0.28, 0.7, 9).translate(0, 1.85, 0), new THREE.Color(glass).multiplyScalar(0.7)),
+    part(new THREE.CylinderGeometry(0.24, 0.24, 0.45, 7).translate(0, 2.35, 0), 0x7a4a2c),
   ]);
-})();
-const bottleMat = toon({ vertexColors: true, emissive: 0x1c3a30 });
+});
+const bottleMat = toon({ vertexColors: true, emissive: 0x2a2620 });
 // Krutttønner er mørke med en rød glød, så de kan skilles fra vanlige tønner.
 const mineMat = toon({ vertexColors: true, color: 0x6a5a5a, emissive: 0x5a0a00 });
 const mineGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff3b1f, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-const bottleGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0x9b6fe0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const bottleGlowMats = BOTTLES.map(({ glow }) => new THREE.SpriteMaterial({ map: glowTex, color: glow, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
 // Brennende olje: en mørk flekk på vannet med flammer over.
 const oilGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
 const oilMat = new THREE.MeshBasicMaterial({ color: 0x0c0705, transparent: true, opacity: 0.72, depthWrite: false, fog: false });
@@ -591,19 +591,19 @@ function addBarrel(id, x, z) {
   state.barrels.set(id, { x, z, mesh, phase: (id * 0.9) % 6.28 });
 }
 
-// Flaskepost: et vanlig oppdrag for den som seiler over den.
-function addBottle(id, x, z) {
+// Flaskepost: et vanlig oppdrag for den som seiler over den. Jo bedre det betaler, jo mer lyser flaska.
+function addBottle(id, x, z, tier) {
   if (state.bottles.has(id)) return;
   const group = new THREE.Group();
-  const mesh = new THREE.Mesh(bottleGeo, bottleMat);
+  const mesh = new THREE.Mesh(bottleGeos[tier], bottleMat);
   mesh.castShadow = true;
-  const glow = new THREE.Sprite(bottleGlowMat);
-  glow.scale.setScalar(7);
+  const glow = new THREE.Sprite(bottleGlowMats[tier]);
+  glow.scale.setScalar(6 + tier * 2);
   glow.position.y = 1.6;
   group.add(mesh, glow);
   group.position.set(x, 0, z);
   scene.add(group);
-  state.bottles.set(id, { x, z, group, phase: (id * 1.1) % 6.28 });
+  state.bottles.set(id, { x, z, tier, group, phase: (id * 1.1) % 6.28 });
 }
 let bottleTip = false;
 function updateBottles(me, t) {
@@ -855,7 +855,7 @@ function setMission(m, done, fresh) {
   const part = (name) => el.querySelector(`.${name}`);
   el.hidden = false;
   el.classList.toggle('done', done);
-  part('title').textContent = step ? `Book ${step.book}, chapter ${step.chapter}` : 'Quest';
+  part('title').textContent = step ? `Book ${step.book}, chapter ${step.chapter}` : `${BOTTLES[m.tier].name} quest`;
   // Den som skygger et skip, får vite det når avstanden er feil. Andre oppdrag har et nytt mål underveis.
   const next = !done && (m.k === 'race' && m.r ? `Go! Beat the “${step.ship.name}” to ${step.to}` : m.near === 2 && `The “${step.ship.name}” has surrendered. Lie alongside it`);
   const off = next || (!done && (m.near > 0 ? 'Too close! Drop back before you are seen' : m.near < 0 && m.have && 'Too far away! Catch up'));
@@ -1068,7 +1068,7 @@ function handleEvent(e, time, fresh) {
       break;
     }
     case 'f+':
-      addBottle(e[1], e[2], e[3]);
+      addBottle(e[1], e[2], e[3], e[4]);
       break;
     case 'f-': {
       const b = state.bottles.get(e[1]);
@@ -2429,10 +2429,10 @@ function drawMap({ ctx: map, S, W, x0, m, names, tags, chart }) {
   map.fillStyle = '#8a5a3c';
   for (const b of state.barrels.values()) map.fillRect(Math.round(X(b.x)), Math.round(Z(b.z)), dot, dot);
   for (const b of state.bottles.values()) {
-    const [x, y, r] = [Math.round(X(b.x)), Math.round(Z(b.z)), Math.round(m * 1.3)];
+    const [x, y, r] = [Math.round(X(b.x)), Math.round(Z(b.z)), Math.round(m * (1.3 + b.tier * 0.4))];
     map.fillStyle = '#3d2c4d';
     map.fillRect(x - r, y - r, r * 2, r * 2);
-    map.fillStyle = TASK_COLOR;
+    map.fillStyle = BOTTLES[b.tier].color;
     map.fillRect(x - r + dot, y - r + dot, (r - dot) * 2, (r - dot) * 2);
   }
   map.fillStyle = '#c23a3a';

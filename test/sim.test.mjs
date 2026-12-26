@@ -954,7 +954,7 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   assert.equal(a.task, null);
   a.missionAt = 1e9;
   g.bottles.clear();
-  const bottle = (x, z) => g.bottles.set(++g.nextId, { id: g.nextId, x, z });
+  const bottle = (x, z, tier = 0) => g.bottles.set(++g.nextId, { id: g.nextId, x, z, tier });
   a.task = { k: 'coins', n: 2, have: 0, pay: 80 };
   g.spawnCoin(2, 0, 5);
   let ev = run(g, 0.1);
@@ -996,6 +996,32 @@ const [CHAIN, FIRE, GRAPE, SHELL] = [1, 2, 3, 4];
   g.spawnTimer = 0;
   run(g, 14);
   assert.equal(g.bottles.size, 12);
+}
+
+// Bronse, sølv og gull: sølv er sjeldnere og betaler det dobbelte, gull er sjeldnest og betaler fire ganger så mye.
+{
+  const g = new Game();
+  const a = g.addPlayer('A');
+  a.missionAt = 1e9;
+  const count = [0, 0, 0];
+  g.bottles.clear();
+  for (let i = 0; i < 4000; i++) g.spawnBottle(0);
+  for (const b of g.bottles.values()) count[b.tier]++;
+  assert.ok(count[2] > 150 && count[1] > 2 * count[2] && count[0] > 2 * count[1], `fordelingen er ${count}`);
+  assert.ok(g.initMessage(a.id).bottles.every((b) => b[3] >= 0 && b[3] <= 2));
+  // Mynter ligger ikke et sted på kartet, så lønnen er den samme hver gang.
+  const pay = (tier) => {
+    do g.newTask(a, tier);
+    while (a.task.k !== 'coins');
+    return a.task.pay;
+  };
+  assert.deepEqual([pay(0), pay(1), pay(2)], [80, 160, 320]);
+  // Fargen på flaska følger med inn i oppdraget.
+  g.bottles.clear();
+  a.task = null;
+  g.bottles.set(1e6, { id: 1e6, x: a.x, z: a.z, tier: 2 });
+  g.updateMissions();
+  assert.equal(a.task.tier, 2);
 }
 
 // Alle oppdragstyper kan deles ut, brev går til en øy et stykke unna, og større skuter får bedre betalt.
